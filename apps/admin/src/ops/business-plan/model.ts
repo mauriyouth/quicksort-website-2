@@ -57,6 +57,8 @@ export type Hypotheses = {
   ticketsResto: number;
   /** Occupational health service, € per salaried employee per year. */
   medecine: number;
+  /** P&L view only: share of salaried consultants' working days spent on business development (CRA "internal"), %. */
+  pctBizdev: number;
 };
 
 export type HypothesisKey = keyof Hypotheses;
@@ -70,6 +72,7 @@ export const DEFAULT_HYPOTHESES: Hypotheses = {
   tresoDebut: 250000, dso: 60, tauxIS: 25,
   // Calibrated on the accountant's Jan–Jul 2026 statement (79 employee-months).
   tauxCharges: 30, mutuelle: 150, ticketsResto: 160, medecine: 120,
+  pctBizdev: 5,
 };
 
 export const HYPOTHESIS_KEYS = Object.keys(DEFAULT_HYPOTHESES) as HypothesisKey[];

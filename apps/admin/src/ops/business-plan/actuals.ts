@@ -49,7 +49,7 @@ export type InvoiceRow = {
   invoice_url?: string | null;
 };
 /** A CRA entry; rows without `status` (older loaders) count as client days. */
-export type CraRow = { employee_id: string; day: string; part?: string | null; status?: string | null };
+export type CraRow = { employee_id: string; day: string; part?: string | null; status?: string | null; project_id?: string | null };
 export type ExtensionRow = {
   project_id: string;
   status: string;
@@ -108,6 +108,35 @@ export type InvoiceLine = {
   /** Service month (YYYY-MM-01), null when the invoice has none. */
   periodMonth: string | null;
   url: string | null;
+  /** Consultant billed (null for invoices not tied to one person). */
+  employeeId: string | null;
+  /** Billed client, else the project's client. */
+  clientId: string | null;
+  /** The consultant billed is a freelancer. */
+  freelance: boolean;
+};
+
+/** A salaried consultant's days in a closed month, on their consultant share (P&L time split). */
+export type PersonTime = {
+  /** Working days of the consultant share. */
+  work: number;
+  /** client_project days (capped at `work`). */
+  client: number;
+  /** internal days, counted as business development (outside any structure period). */
+  internal: number;
+  /** Leave days (paid leave, RTT, unpaid leave) × consultant share. */
+  leave: number;
+};
+
+/** Days a person worked for a client in a closed month. */
+export type ClientWork = {
+  employeeId: string;
+  clientId: string | null;
+  client: string;
+  days: number;
+  freelance: boolean;
+  /** Freelancer without CRA: days estimated from the assignment's open days × allocation. */
+  estimated: boolean;
 };
 
 /** One salaried consultant's line in a closed month (drill-down). */
@@ -126,6 +155,8 @@ export type SalaryLine = {
   days?: [number, number];
   /** Listed in structure: working days of the period spent on a mission this month. */
   missionDays?: number;
+  /** Closed months, salaried consultants: the month's time split. */
+  time?: PersonTime;
 };
 
 /** One freelancer's line in a closed month (drill-down). */
@@ -180,6 +211,8 @@ export type Aggregate = {
   currentSalaried: SalaryLine[];
   /** Per-freelancer lines behind each closed month (null when open). */
   freelanceLines: (FreelanceLine[] | null)[];
+  /** Days worked per person and client in each closed month (null when open). */
+  clientWork: (ClientWork[] | null)[];
   /** Freelancers on the books today — the base the forecast projects from. */
   currentFreelancers: FreelanceLine[];
   /** Invoices behind each closed month's revenue (null when open). */
@@ -296,7 +329,10 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
   }
 
   // CRA days per employee per month (half-days count 0.5): client days, leave, everything filled.
-  type CraTally = { client: number; leave: number; cp: number; filled: number };
+  type CraTally = { client: number; leave: number; cp: number; filled: number; internal: number };
+  const employeeById = new Map(src.employees.map((e) => [e.id, e]));
+  // client_project days per month, employee and project ("" when the entry has none).
+  const craProject = new Map<string, Map<string, Map<string, number>>>();
   const LEAVE = new Set(["paid_leave", "rtt", "unpaid_leave"]);
   const craTally = new Map<string, Map<string, CraTally>>();
   const craDays = new Map<string, Map<string, number>>();
@@ -305,14 +341,24 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
     const d = e.part === "am" || e.part === "pm" ? 0.5 : 1;
     const status = e.status ?? "client_project";
     const byEmp = craTally.get(key) || new Map<string, CraTally>();
-    const t = byEmp.get(e.employee_id) || { client: 0, leave: 0, cp: 0, filled: 0 };
+    const t = byEmp.get(e.employee_id) || { client: 0, leave: 0, cp: 0, filled: 0, internal: 0 };
     t.filled += d;
+    // internal = business development, except inside a structure period (structure work).
+    if (status === "internal") {
+      const emp = employeeById.get(e.employee_id);
+      if (!emp || !inStructureOn(emp, e.day)) t.internal += d;
+    }
     if (status === "client_project") t.client += d;
     else if (LEAVE.has(status)) t.leave += d;
     if (status === "paid_leave") t.cp += d;
     byEmp.set(e.employee_id, t);
     craTally.set(key, byEmp);
     if (status !== "client_project") continue;
+    const projMonth = craProject.get(key) || new Map<string, Map<string, number>>();
+    const proj = projMonth.get(e.employee_id) || new Map<string, number>();
+    proj.set(e.project_id ?? "", (proj.get(e.project_id ?? "") || 0) + d);
+    projMonth.set(e.employee_id, proj);
+    craProject.set(key, projMonth);
     const client = craDays.get(key) || new Map<string, number>();
     client.set(e.employee_id, (client.get(e.employee_id) || 0) + d);
     craDays.set(key, client);
@@ -330,7 +376,6 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
   const nameOf = new Map((src.people ?? []).map((p) => [p.id, p.full_name]));
   const displayName = (e: Employee) =>
     nameOf.get(e.person_id) || [e.role, e.matricule].filter(Boolean).join(" · ") || "Consultant sans nom";
-  const employeeById = new Map(src.employees.map((e) => [e.id, e]));
   const clientName = new Map((src.clients ?? []).map((c) => [c.id, c.name]));
   const projectTitle = new Map(src.projects.map((p) => [p.id, p]));
   const invoiceLine = (inv: InvoiceRow, i: number): InvoiceLine => {
@@ -350,7 +395,14 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
       byIssueDate: revenueBasis === "period" && !inv.period_month,
       periodMonth: inv.period_month ? inv.period_month.slice(0, 10) : null,
       url: inv.invoice_url ?? null,
+      employeeId: inv.employee_id ?? null,
+      clientId,
+      freelance: !!(inv.employee_id && isFree.get(inv.employee_id)),
     };
+  };
+  const clientOfProject = (projectId: string) => {
+    const id = projectTitle.get(projectId)?.client_id ?? null;
+    return { clientId: id, client: (id && clientName.get(id)) || "" };
   };
   const months: (ActualMonth | null)[] = [];
   const invoiceLines: (InvoiceLine[] | null)[] = [];
@@ -399,6 +451,8 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
     );
   }
   const freelanceLines: (FreelanceLine[] | null)[] = [];
+  const clientWork: (ClientWork[] | null)[] = [];
+  let bizdevDays = 0, bizdevWork = 0;
   for (let m = 0; m < 12; m++) {
     if (m >= openFrom) {
       months.push(null);
@@ -406,6 +460,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
       encLines.push(null);
       salaryLines.push(null);
       freelanceLines.push(null);
+      clientWork.push(null);
       continue;
     }
     const key = monthKey(year, m), from = monthStart(year, m), to = monthEnd(year, m);
@@ -419,6 +474,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
     );
 
     let free = 0;
+    const work: ClientWork[] = [];
     const days = craDays.get(key);
     const fLines: FreelanceLine[] = [];
     const invoiced = invoicedByMonth.get(key);
@@ -437,6 +493,17 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
             const end = a.end_date && a.end_date < to ? a.end_date : to;
             return s + (openDaysBetween(start, end) * a.allocation_pct) / 100;
           }, 0);
+      const projDays = craProject.get(key)?.get(empId);
+      if (!estimated && projDays) {
+        for (const [projectId, n] of projDays)
+          work.push({ employeeId: empId, ...clientOfProject(projectId), days: n, freelance: true, estimated: false });
+      } else {
+        for (const a of inMonth.filter((x) => x.employee_id === empId)) {
+          const start = a.start_date > from ? a.start_date : from;
+          const end = a.end_date && a.end_date < to ? a.end_date : to;
+          work.push({ employeeId: empId, ...clientOfProject(a.project_id), days: (openDaysBetween(start, end) * a.allocation_pct) / 100, freelance: true, estimated: true });
+        }
+      }
       const cents = invoiced?.get(empId);
       const cost = cents != null ? cents / 100 : d * (rate ?? 0);
       free += cost;
@@ -492,6 +559,20 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
       // Client days only fall on mission days (already the consultant share); leave and
       // other entries are spread over the month, so only their consultant share counts.
       const client = Math.min(t?.client ?? 0, workDays);
+      const time: PersonTime = {
+        work: workDays,
+        client,
+        internal: Math.min(t?.internal ?? 0, Math.max(0, workDays - client)),
+        leave: (t?.leave ?? 0) * share,
+      };
+      bizdevDays += time.internal;
+      bizdevWork += workDays;
+      // Client days by client, scaled to the capped total.
+      const projDays = craProject.get(key)?.get(e.id);
+      const raw = projDays ? [...projDays.values()].reduce((x, y) => x + y, 0) : 0;
+      if (raw > 0 && client > 0)
+        for (const [projectId, n] of projDays!)
+          work.push({ employeeId: e.id, ...clientOfProject(projectId), days: (n * client) / raw, freelance: false, estimated: false });
       jo += workDays;
       jfs += client;
       abs += (t?.leave ?? 0) * share;
@@ -511,10 +592,12 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
         exitDate: e.end_date ?? e.planned_exit_date,
         ...(days ? { days } : {}),
         ...(split?.mission ? { missionDays: split.mission } : {}),
+        time,
       });
     }
     lines.sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name));
     salaryLines.push(lines);
+    clientWork.push(work);
 
     const ventes = venteLines[m].length;
     const departs = departLines[m].length;
@@ -619,6 +702,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
     .filter((d) => d >= 0);
   const dso = avg(delays);
   if (dso !== null) seeds.dso = Math.round(dso);
+  if (bizdevWork > 0) seeds.pctBizdev = Math.round((bizdevDays / bizdevWork) * 200) / 2;
 
   const staffedToday = new Set(staffedNow);
   const consultantNow = (e: Employee) => !inStructureOn(e, now) || staffedToday.has(e.id);
@@ -656,7 +740,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
 
   const recentStarts = staffedRows.filter((a) => a.start_date > yearAgo && a.start_date <= now).length;
 
-  return { revenueBasis, months, seeds, plannedDeparts, avgVentes: Math.round(recentStarts / 12), salaryLines, currentSalaried, freelanceLines, currentFreelancers, invoiceLines, encLines, structure, structureLines, venteLines, departLines };
+  return { revenueBasis, months, seeds, plannedDeparts, avgVentes: Math.round(recentStarts / 12), salaryLines, currentSalaried, freelanceLines, clientWork, currentFreelancers, invoiceLines, encLines, structure, structureLines, venteLines, departLines };
 }
 
 /* ── Loaders ────────────────────────────────────────────────────────── */
@@ -699,10 +783,10 @@ export async function loadCra(client: SupabaseClient, year: number): Promise<Cra
         .range(from, to),
     );
   try {
-    return await run("employee_id, day, part, status");
+    return await run("employee_id, day, part, status, project_id");
   } catch {
     // Databases without the half-day migration: every entry is a full day.
-    return run("employee_id, day, status");
+    return run("employee_id, day, status, project_id");
   }
 }
 

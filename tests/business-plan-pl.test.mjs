@@ -87,3 +87,79 @@ test("pctBizdev is seeded from closed months", () => {
   // a: 3 internal days; a + b: 42 working days → 7,1 % → 7 (rounded to 0,5).
   assert.equal(agg.seeds.pctBizdev, 7);
 });
+
+/* ── Task 2: margin cascade ─────────────────────────────────────────── */
+
+import { computePlan, DEFAULT_HYPOTHESES } from "../apps/admin/src/ops/business-plan/model.ts";
+import { socialCharges } from "../apps/admin/src/ops/business-plan/actuals.ts";
+import { computePl, personMonths, plRows, splitClosed, splitForecast } from "../apps/admin/src/ops/business-plan/pl.ts";
+
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg ?? ""} ${a} ≠ ${b}`);
+const H = { ...DEFAULT_HYPOTHESES, fAmort: 800 };
+const forecastMonths = () =>
+  Array.from({ length: 12 }, (_, i) => ({ actual: null, ventes: i % 3 === 0 ? 2 : 1, departs: i % 4 === 0 ? 1 : 0, structure: 30000 }));
+
+test("P&L reconciles with Plan every month (all forecast)", () => {
+  const plan = computePlan(H, forecastMonths(), 18, 2026);
+  const pl = computePl(plan, H, Array(12).fill(null));
+  pl.series.ebc.forEach((v, m) => near(v, plan.series.eb[m] - plan.series.da[m], `month ${m}`));
+  near(pl.totals.ebc, plan.totals.ex);
+});
+
+test("P&L reconciles on closed months built from aggregateActuals", () => {
+  const cra = [...JAN_CRA, ...days("f", "2026-02-03", 3, "client_project", "p1"), ...days("b", "2026-02-02", 4, "internal")];
+  const invoices = [{ id: "i1", status: "finalized", period_month: "2026-01-01", issue_date: "2026-02-01", paid_at: null, total_ht: 7000, project_id: "p1", employee_id: "a" }];
+  const agg = aggregateActuals(sources({ cra, invoices }), 2026, 2, new Date("2026-03-10"));
+  const months = agg.months.map((actual, m) => ({
+    actual, ventes: 1, departs: 0, structure: agg.structure[m],
+    cotConsultants: agg.salaryLines[m] ? socialCharges(agg.salaryLines[m], H) : undefined,
+    cotStructure: socialCharges(agg.structureLines[m], H),
+  }));
+  const plan = computePlan(H, months, 2, 2026);
+  const pl = computePl(plan, H, agg.salaryLines.map((l) => (l ? personMonths(l, H) : null)));
+  pl.series.ebc.forEach((v, m) => near(v, plan.series.eb[m] - plan.series.da[m], `month ${m}`));
+  assert.deepEqual(pl.actual.slice(0, 3), [true, true, false]);
+  // January: a has 10 prod days and 3 biz dev days, b none.
+  assert.equal(pl.series.dProd[0], 10);
+  assert.equal(pl.series.dBiz[0], 3);
+});
+
+test("time split: prod, biz dev, bench and leave absorbed", () => {
+  const s = splitClosed([{ employeeId: "a", weight: 1900, time: { work: 21, client: 10, internal: 3, leave: 2 } }], 0);
+  near(s.prod, 1000); near(s.bizdev, 300); near(s.bench, 600);
+  near(s.cjmByEmployee.a, 100);
+  assert.deepEqual([s.dProd, s.dBizdev, s.dBench], [10, 3, 6]);
+});
+
+test("a month fully on leave goes to bench", () => {
+  const s = splitClosed([{ employeeId: "a", weight: 500, time: { work: 20, client: 0, internal: 0, leave: 20 } }], 0);
+  assert.deepEqual([s.prod, s.bizdev, s.bench], [0, 0, 500]);
+  assert.equal(s.cjmByEmployee.a, 0);
+});
+
+test("missing CRA days fall into bench", () => {
+  const s = splitClosed([{ employeeId: "a", weight: 2000, time: { work: 20, client: 5, internal: 0, leave: 0 } }], 0);
+  near(s.bench, 1500);
+});
+
+test("cp provision follows the split", () => {
+  const s = splitClosed([{ employeeId: "a", weight: 1000, time: { work: 10, client: 5, internal: 0, leave: 0 } }], 100);
+  near(s.prod, 550); near(s.bench, 550);
+  near(s.cjmByEmployee.a, 110);
+});
+
+test("forecast biz dev is capped by availability", () => {
+  const s = splitForecast(3000, 20, 18, 2, 50);
+  assert.equal(s.dBizdev, 0); assert.equal(s.dBench, 0); near(s.prod, 3000);
+  const t = splitForecast(2000, 20, 10, 0, 10);
+  assert.deepEqual([t.dProd, t.dBizdev, t.dBench], [10, 2, 8]);
+  near(t.prod, 1000); near(t.bizdev, 200); near(t.bench, 800);
+});
+
+test("P&L rows: order and labels", () => {
+  const plan = computePlan(H, forecastMonths(), 18, 2026);
+  const labels = plRows(computePl(plan, H, Array(12).fill(null))).map((r) => r.label);
+  assert.deepEqual(labels.slice(0, 3), ["Chiffre d’affaires", "Coûts directs (DC)", "Temps collaborateurs en prod"]);
+  for (const l of ["Marge de production", "Coûts indirects (IDC)", "Marge brute", "Business development (BDC)", "Coûts de structure (SFC)", "EBITDA cash"])
+    assert.ok(labels.includes(l), l);
+});

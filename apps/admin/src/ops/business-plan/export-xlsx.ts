@@ -8,7 +8,8 @@
  * hypotheses the forecast months were computed from.
  */
 import { strToU8, zipSync } from "fflate";
-import { MONTH_NAMES, planRows, type Hypotheses, type HypothesisKey, type PlanResult, type RowKind } from "./model.ts";
+import { MONTH_NAMES, planRows, type Hypotheses, type HypothesisKey, type PlanResult, type PlanRow, type RowKind } from "./model.ts";
+import { plRows, type ClientMargins, type MarginCell, type PlResult } from "./pl.ts";
 
 export type ExportField = { key: HypothesisKey; label: string; unit: string };
 export type ExportGroup = { title: string; fields: ExportField[] };
@@ -191,23 +192,35 @@ export function buildWorkbook(sheets: Sheet[]): Uint8Array {
 }
 
 /** One year of the export: its computed plan and the hypotheses behind it. */
-export type ExportYear = { year: number; plan: PlanResult; h: Hypotheses };
+export type ExportYear = {
+  year: number;
+  plan: PlanResult;
+  h: Hypotheses;
+  /** P&L view (margin cascade): adds a "P&L" sheet after the year's grid. */
+  pl?: PlResult;
+  margins?: ClientMargins | null;
+};
 
 /** The monthly P&L grid of one year, as on screen. */
 function gridSheet({ year, plan }: ExportYear): Sheet {
-  const months = plan.series.cons.length;
-  const header: Cell[] = [{ v: `Business plan ${year} · € HT`, s: HEAD.label }];
+  return monthlySheet(`Business plan ${year}`, `Business plan ${year} · € HT`, year, plan.actual, planRows(plan), (r) => r.values === plan.series.cons);
+}
+
+/** A monthly grid: header, Réel / Prévisionnel status, one row per plan row. */
+function monthlySheet(name: string, title: string, year: number, actual: boolean[], planRowsList: PlanRow[], decimal: (r: PlanRow) => boolean = () => false): Sheet {
+  const months = actual.length;
+  const header: Cell[] = [{ v: title, s: HEAD.label }];
   const status: Cell[] = [{ v: "", s: STATUS.blank }];
   for (let m = 0; m < months; m++) {
     header.push({ v: `${MONTH_NAMES[m]} ${year}`, s: HEAD.col });
-    status.push(plan.actual[m] ? { v: "Réel", s: STATUS.actual } : { v: "Prévisionnel", s: STATUS.forecast });
+    status.push(actual[m] ? { v: "Réel", s: STATUS.actual } : { v: "Prévisionnel", s: STATUS.forecast });
   }
   header.push({ v: `Total ${year}`, s: HEAD.total });
   status.push({ v: "", s: STATUS.total });
 
   const rows: Cell[][] = [header, status];
   const heights = [26, 16];
-  for (const r of planRows(plan)) {
+  for (const r of planRowsList) {
     if (r.kind === "section") {
       rows.push([
         { v: r.label, s: SECTION },
@@ -218,7 +231,7 @@ function gridSheet({ year, plan }: ExportYear): Sheet {
       continue;
     }
     const kind = r.kind;
-    const fmt = kind === "pct" ? FMT.pct : r.values === plan.series.cons ? FMT.dec : FMT.int;
+    const fmt = kind === "pct" ? FMT.pct : decimal(r) ? FMT.dec : FMT.int;
     const label = r.kind === "sub" ? r.label.replace(/^—\s*/, "") : r.label;
     if (r.kind === "key") heights[rows.length] = 20;
     rows.push([
@@ -228,9 +241,52 @@ function gridSheet({ year, plan }: ExportYear): Sheet {
     ]);
   }
   return {
-    name: `Business plan ${year}`, rows, heights, tab: C.stone,
+    name, rows, heights, tab: C.stone,
     widths: [42, ...Array(months).fill(12.5), 14], freeze: { cols: 1, rows: 2 },
   };
+}
+
+/** The P&L view: margin cascade by month, then production margin by client on the closed months. */
+function plSheet(y: ExportYear & { pl: PlResult }): Sheet {
+  const sheet = monthlySheet(`P&L ${y.year}`, `P&L ${y.year} · cascade de marges · € HT`, y.year, y.pl.actual, plRows(y.pl));
+  sheet.rows.push([{ v: "" }], [{ v: "L’EBITDA cash inclut les amortissements (en coûts de structure) : il correspond à l’EBIT du business plan.", s: NOTE }]);
+  const mg = y.margins;
+  if (!mg || mg.months === 0 || !mg.rows.length) return sheet;
+  const heights = (sheet.heights ??= []);
+  const width = y.pl.actual.length + 1;
+  const SUB = ["Jours", "CA", "TJM", "CJM", "Marge"];
+  sheet.rows.push([{ v: "" }]);
+  sheet.rows.push([
+    { v: `Marge de production par client · ${mg.months} mois`, s: SECTION },
+    ...Array.from({ length: width }, (_, i) => ({ v: null, s: i === width - 1 ? SECTION_TOTAL : SECTION })),
+  ]);
+  heights[sheet.rows.length - 1] = 22;
+  sheet.rows.push([
+    { v: "Client", s: HEAD.label },
+    ...SUB.map((s) => ({ v: `Interne · ${s}`, s: HEAD.col })),
+    ...SUB.map((s) => ({ v: `Externe · ${s}`, s: HEAD.col })),
+    { v: "Non affecté", s: HEAD.col },
+    ...[...SUB, "Marge %"].map((s) => ({ v: `Total · ${s}`, s: HEAD.total })),
+  ]);
+  heights[sheet.rows.length - 1] = 30;
+  const cells = (c: MarginCell, kind: Kind, withPct = false): Cell[] => [
+    { v: c.days, s: numSty(kind, FMT.dec) },
+    { v: c.ca, s: numSty(kind, FMT.int) },
+    { v: c.days ? c.ca / c.days : null, s: numSty(kind, FMT.int) },
+    { v: c.days ? c.cost / c.days : null, s: numSty(kind, FMT.int) },
+    { v: c.ca - c.cost, s: numSty(kind, FMT.int) },
+    ...(withPct ? [{ v: c.ca ? (c.ca - c.cost) / c.ca : null, s: numSty(kind, FMT.pct) }] : []),
+  ];
+  for (const [r, kind] of [...mg.rows.map((r) => [r, "line"] as const), [mg.total, "key"] as const]) {
+    sheet.rows.push([
+      { v: r.client, s: labelSty(kind) },
+      ...cells(r.interne, kind),
+      ...cells(r.externe, kind),
+      { v: r.nonAffecte, s: numSty(kind, FMT.int) },
+      ...cells(r.total, kind, true),
+    ]);
+  }
+  return sheet;
 }
 
 const ratio = (a: number, b: number) => (b ? a / b : 0);
@@ -349,5 +405,6 @@ function hypothesesSheet(ys: ExportYear[], groups: ExportGroup[]): Sheet {
 /** The business plan of one or several consecutive years as an .xlsx file. */
 export function businessPlanXlsx(years: ExportYear[], groups: ExportGroup[], exportedAt = new Date()): Uint8Array {
   if (!years.length) throw new Error("businessPlanXlsx: no year to export");
-  return buildWorkbook([summarySheet(years, exportedAt), ...years.map(gridSheet), hypothesesSheet(years, groups)]);
+  const grids = years.flatMap((y) => (y.pl ? [gridSheet(y), plSheet({ ...y, pl: y.pl })] : [gridSheet(y)]));
+  return buildWorkbook([summarySheet(years, exportedAt), ...grids, hypothesesSheet(years, groups)]);
 }

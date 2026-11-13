@@ -636,12 +636,14 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
     setExporting(true);
     setError("");
     try {
-      const years: ExportYear[] = [{ year, plan, h: H }];
+      const years: ExportYear[] = [{ year, plan, h: H, pl: pl ?? undefined, margins }];
       const cov = bankStatus?.state.backfillDone ? bankStatus.state.coverageStart : null;
       const next = await Promise.all(Array.from({ length: count - 1 }, (_, i) => loadYear(untyped(), bankApi, year + 1 + i)));
       for (const p of next) {
         const prevEnd = years[years.length - 1].plan.totals;
-        years.push({ year: p.year, ...projectYear(base, basis.id, today, cov, p, prevEnd.consFin, prevEnd.treso) });
+        const later = projectYear(base, basis.id, today, cov, p, prevEnd.consFin, prevEnd.treso);
+        // Later years: forecast months only, split on the average consultant.
+        years.push({ year: p.year, ...later, pl: computePl(later.plan, later.h, Array(12).fill(null)) });
       }
       const bytes = businessPlanXlsx(years, GROUPS);
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));

@@ -241,3 +241,22 @@ test("unknown client is kept and listed last", () => {
   assert.equal(last.nonAffecte, 300);
   assert.equal(last.interne.days, 2);
 });
+
+/* ── Task 5: Excel export ───────────────────────────────────────────── */
+
+test("businessPlanXlsx adds a P&L sheet with the cascade and the client margins", async () => {
+  const { businessPlanXlsx } = await import("../apps/admin/src/ops/business-plan/export-xlsx.ts");
+  const { unzipSync, strFromU8 } = await import("../apps/admin/node_modules/fflate/esm/index.mjs");
+  const cra = [...JAN_CRA, ...days("a", "2026-02-02", 15, "client_project", "p1")];
+  const invoices = [inv("i1", "2026-01-01", 7000, { project_id: "p1", employee_id: "a" })];
+  const { pl, margins } = marginsOf({ cra, invoices }, 2);
+  const plan = computePlan(H, forecastMonths(), 18, 2026);
+  const files = unzipSync(businessPlanXlsx([{ year: 2026, plan, h: H, pl, margins }], [{ title: "Activité", fields: [{ key: "tjm", label: "TJM", unit: "€" }] }]));
+  const names = [...strFromU8(files["xl/workbook.xml"]).matchAll(/name="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names, ["Synthèse", "Business plan 2026", "P&amp;L 2026", "Hypothèses"]);
+  const sheet = strFromU8(files["xl/worksheets/sheet3.xml"]);
+  assert.match(sheet, /EBITDA cash/);
+  assert.match(sheet, /Marge de production par client · 2 mois/);
+  assert.match(sheet, /Client 1/);
+  assert.ok(sheet.includes(`<v>${pl.totals.ebc}</v>`), "EBITDA cash total exported as a number");
+});

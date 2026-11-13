@@ -59,13 +59,16 @@ export function splitClosed(people: PersonMonth[], cpc: number): TimeSplit {
     weight += p.weight;
     const { work, client, internal, leave } = p.time;
     const avail = work - leave;
-    if (avail <= 0) {
+    // Days actually spread over: client + internal can exceed work − leave (CRA on a
+    // weekend or holiday, leave prorated on a structure share): the cost is never split more than once.
+    const spread = Math.max(avail, client + internal);
+    if (spread <= 0) {
       s.bench += p.weight;
       daily[p.employeeId] = 0;
       continue;
     }
     const bench = Math.max(0, avail - client - internal);
-    const cjm = p.weight / avail;
+    const cjm = p.weight / spread;
     s.prod += cjm * client; s.bizdev += cjm * internal; s.bench += cjm * bench;
     s.dProd += client; s.dBizdev += internal; s.dBench += bench;
     daily[p.employeeId] = cjm;

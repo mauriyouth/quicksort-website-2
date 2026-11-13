@@ -260,3 +260,16 @@ test("businessPlanXlsx adds a P&L sheet with the cascade and the client margins"
   assert.match(sheet, /Client 1/);
   assert.ok(sheet.includes(`<v>${pl.totals.ebc}</v>`), "EBITDA cash total exported as a number");
 });
+
+/* ── Final review fixes ─────────────────────────────────────────────── */
+
+test("client + internal days beyond availability never allocate more than the cost", () => {
+  // Structure-period share or client days on a weekend: client 17 > work 21 − leave 5.
+  const s = splitClosed([{ employeeId: "a", weight: 6000, time: { work: 21, client: 17, internal: 0, leave: 5 } }], 300);
+  near(s.prod + s.bench + s.bizdev, 6300);
+  near(s.prod, 6300);
+  near(s.cjmByEmployee.a * 17, s.prod, "client table cost = prod");
+  const t = splitClosed([{ employeeId: "a", weight: 1000, time: { work: 10, client: 6, internal: 4, leave: 2 } }], 0);
+  near(t.prod + t.bizdev + t.bench, 1000);
+  near(t.prod, 600); near(t.bizdev, 400);
+});

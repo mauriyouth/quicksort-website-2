@@ -4,6 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, RefreshCw, RotateCcw } from "lucide-react";
 import { DetailPanel, type DetailKind } from "./DetailPanel";
+import { ACTUAL, CELL, DRILL, LAB, LAB_BG, ROW, SectionRow, SectionTitle, TOT } from "./table-styles";
+import { PlView } from "./PlView";
+import { clientMargins, computePl, personMonths } from "./pl";
 import { businessPlanXlsx, type ExportYear } from "./export-xlsx";
 import { db, errorMessage, isMissingRelationError } from "@quicksort/hr-db";
 import { cn } from "cn";
@@ -115,6 +118,7 @@ const GROUPS: { title: string; fields: Field[] }[] = [
     { key: "congesAn", label: "Congés payés par salarié / an", unit: "j" },
     { key: "rttAn", label: "RTT par salarié / an", unit: "j" },
     { key: "pctFree", label: "Part de freelances", unit: "%" },
+    { key: "pctBizdev", label: "Temps biz dev des consultants (jours internal, vue P&L)", unit: "%", step: 0.5 },
   ] },
   { title: "Coûts de production", fields: [
     { key: "coutFree", label: "Coût journalier freelance", unit: "€" },
@@ -145,6 +149,8 @@ const GROUPS: { title: string; fields: Field[] }[] = [
     { key: "tauxIS", label: "Taux d'IS appliqué", unit: "%", step: 0.5 },
   ] },
 ];
+
+type View = "plan" | "pl" | "hyp";
 
 type Loaded = Omit<PlanSources, "cra" | "cjmMultiplier"> & { salariesVisible: boolean };
 
@@ -257,12 +263,13 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
   const [year, setYear] = useState(today.getFullYear());
   // Plan (P&L + chart) or Hypothèses, kept in the URL so the tab is linkable.
   const [params, setParams] = useSearchParams();
-  const view: "plan" | "hyp" = params.get("vue") === "hypotheses" ? "hyp" : "plan";
-  const setView = (v: "plan" | "hyp") =>
+  const view: View = params.get("vue") === "hypotheses" ? "hyp" : params.get("vue") === "pl" ? "pl" : "plan";
+  const setView = (v: View) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         if (v === "hyp") next.set("vue", "hypotheses");
+        else if (v === "pl") next.set("vue", "pl");
         else next.delete("vue");
         return next;
       },
@@ -552,6 +559,22 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
       year,
     );
   }, [agg, draft, H, bank, vat, start, year]);
+
+  /** P&L view: the same plan read as a margin cascade, and production margin by client on closed months. */
+  const pl = useMemo(
+    () => (plan && H && agg ? computePl(plan, H, agg.salaryLines.map((l) => (l ? personMonths(l, H) : null))) : null),
+    [plan, H, agg],
+  );
+  const margins = useMemo(() => {
+    if (!pl || !agg) return null;
+    const closed = Array.from({ length: Math.min(openFrom, 12) }, (_, m) => m);
+    return clientMargins({
+      invoices: closed.map((m) => agg.invoiceLines[m]),
+      freelances: closed.map((m) => agg.freelanceLines[m]),
+      work: closed.map((m) => agg.clientWork[m]),
+      cjm: closed.map((m) => pl.cjm[m]),
+    });
+  }, [pl, agg, openFrom]);
 
   const edit = (fn: (d: Draft) => Draft) => {
     setDraft((d) => (d ? fn(d) : d));
@@ -863,10 +886,11 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
             </Card>
           </TooltipProvider>
 
-          <Tabs value={view} onValueChange={(v) => setView(v === "hyp" ? "hyp" : "plan")} className="gap-8">
+          <Tabs value={view} onValueChange={(v) => setView(v === "hyp" || v === "pl" ? v : "plan")} className="gap-8">
             <div className="border-b border-border">
               <TabsList variant="line" aria-label="Vues du business plan" className="h-10 gap-5">
                 <TabsTrigger value="plan">Plan</TabsTrigger>
+                <TabsTrigger value="pl">P&amp;L</TabsTrigger>
                 <TabsTrigger value="hyp" className="gap-1.5">
                   Hypothèses
                   {overrides > 0 && (
@@ -1161,22 +1185,6 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                 </Card>
               </section>
 
-              {detail && (
-                <DetailPanel
-                  kind={detail.kind}
-                  year={year}
-                  month={detail.month}
-                  onMonth={(m) => setDetail({ ...detail, month: m })}
-                  onClose={() => setDetail(null)}
-                  plan={plan}
-                  agg={agg}
-                  hypotheses={H!}
-                  multiplier={multiplier}
-                  structure={{ employees: staffChoices, entries: base.structureStaff, onSave: saveStructure }}
-                  bank={{ lines: bank.lines, unclassified: bank.unclassified, fixed: bank.fixed, onClassify: classifyBank }}
-                  vat={vat}
-                />
-              )}
 
               <footer className="border-t border-border pt-5 text-xs leading-relaxed text-muted-foreground">
                 Mois réels : CA = factures finalisées ou payées {basis.text} · encaissements = factures payées par date de paiement ·
@@ -1189,7 +1197,34 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                 encaissements décalés du délai client, les coûts sont payés le mois même.
               </footer>
             </TabsContent>
+
+            <TabsContent value="pl" className="flex min-w-0 flex-col gap-12">
+              {pl && (
+                <PlView
+                  year={year}
+                  pl={pl}
+                  margins={margins}
+                  onDetail={(kind, month) => setDetail({ kind, month })}
+                />
+              )}
+            </TabsContent>
           </Tabs>
+          {detail && (
+            <DetailPanel
+              kind={detail.kind}
+              year={year}
+              month={detail.month}
+              onMonth={(m) => setDetail({ ...detail, month: m })}
+              onClose={() => setDetail(null)}
+              plan={plan}
+              agg={agg}
+              hypotheses={H!}
+              multiplier={multiplier}
+              structure={{ employees: staffChoices, entries: base.structureStaff, onSave: saveStructure }}
+              bank={{ lines: bank.lines, unclassified: bank.unclassified, fixed: bank.fixed, onClassify: classifyBank }}
+              vat={vat}
+            />
+          )}
         </>
       )}
 
@@ -1219,46 +1254,8 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
 
 const sumOf = (a: number[]) => a.reduce((t, v) => t + v, 0);
 
-/* ── P&L table styling ──────────────────────────────────────────────── */
-
-type RowKind = "line" | "sub" | "total" | "key" | "pct";
-/** Closed ("Réel") months: a light overlay that works on every row tint. */
-const ACTUAL = "bg-foreground/[0.035]";
-const CELL = "h-auto px-2 py-2 first:pl-2 last:pr-2";
-const TOT = "h-auto border-l border-border px-3 py-2 font-medium first:pl-3 last:pr-3";
-/** Sticky first column; its background must be opaque (see LAB_BG). */
-const LAB = "sticky left-0 z-10 border-r border-border px-3 py-2 text-left text-[13px] whitespace-nowrap";
-const TINT = "bg-[color-mix(in_srgb,var(--muted)_55%,var(--card))]";
-const ROW: Record<RowKind, string> = {
-  line: "bg-card hover:bg-card",
-  sub: "bg-card italic text-muted-foreground hover:bg-card",
-  total: cn(TINT, "font-medium hover:bg-[color-mix(in_srgb,var(--muted)_55%,var(--card))]"),
-  key: "bg-muted font-semibold hover:bg-muted [&_td]:text-[14px]",
-  pct: "bg-card text-muted-foreground hover:bg-card [&_td]:text-xs",
-};
-const LAB_BG: Record<RowKind, string> = { line: "bg-card font-normal", sub: "bg-card font-normal", total: cn(TINT, "font-medium"), key: "bg-muted text-sm font-semibold", pct: "bg-card text-xs font-normal" };
-const DRILL =
-  "block w-full cursor-pointer py-2 text-[13px] text-inherit transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 const STRIPES = "bg-[repeating-linear-gradient(135deg,var(--chart-1)_0_3px,transparent_3px_6px)]";
 const STRIPES_SM = "bg-[repeating-linear-gradient(135deg,var(--chart-1)_0_2px,transparent_2px_4px)]";
-
-function SectionRow({ label }: { label: string }) {
-  return (
-    <TableRow className="bg-secondary hover:bg-secondary">
-      <th scope="rowgroup" className={cn(LAB, "label-mono bg-secondary py-2.5 text-foreground")}>{label}</th>
-      <td colSpan={13} />
-    </TableRow>
-  );
-}
-
-function SectionTitle({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
-  return (
-    <div className="flex max-w-[72ch] flex-col gap-1.5">
-      <h2 id={id} className="m-0 text-2xl font-medium tracking-tight">{title}</h2>
-      {children && <p className="m-0 text-sm text-muted-foreground">{children}</p>}
-    </div>
-  );
-}
 
 /** "971 k€" → figure + unit. */
 function Figure({ value }: { value: string }) {

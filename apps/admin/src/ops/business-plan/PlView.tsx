@@ -1,0 +1,203 @@
+import { Badge, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@quicksort-sas/ui";
+import { cn } from "cn";
+import type { DetailKind } from "./DetailPanel";
+import { fmt, MONTH_NAMES, pct } from "./model";
+import { plRows, type ClientMargin, type ClientMargins, type MarginCell, type PlResult } from "./pl";
+import { ACTUAL, CELL, DRILL, LAB, LAB_BG, ROW, SectionRow, SectionTitle, TOT } from "./table-styles";
+
+/**
+ * Business plan › P&L tab: the plan read as the margin cascade of the
+ * "Marge opérationnelle" spreadsheet, then production margin by client on
+ * the closed months. Figures come from pl.ts (pure, unit-tested).
+ */
+export function PlView({
+  year,
+  pl,
+  margins,
+  onDetail,
+}: {
+  year: number;
+  pl: PlResult;
+  margins: ClientMargins | null;
+  onDetail: (kind: DetailKind, month: number) => void;
+}) {
+  const rows = plRows(pl);
+  const actualCount = pl.actual.filter(Boolean).length;
+  const lastActual = Math.max(0, actualCount - 1);
+  const partial = pl.craIncomplete.some(Boolean);
+  return (
+    <>
+      <section aria-labelledby="bp-marges" className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <SectionTitle id="bp-marges" title="P&L en cascade de marges">
+            Temps des consultants salariés valorisé à leur CJM : jours client en coûts directs, jours sans mission en bench,
+            jours « interne » en business development. Les congés sont absorbés dans le CJM.
+          </SectionTitle>
+          <span className="ml-auto text-xs text-muted-foreground">Faites défiler horizontalement →</span>
+        </div>
+        <Card className="py-0">
+          <Table aria-labelledby="bp-marges" className="min-w-[1356px] table-fixed">
+            <colgroup>
+              <col className="w-[240px]" />
+              {MONTH_NAMES.map((name) => <col key={name} className="w-[84px]" />)}
+              <col className="w-[112px]" />
+            </colgroup>
+            <TableHeader>
+              <TableRow className="bg-card hover:bg-card">
+                <th scope="col" className={cn(LAB, "num h-auto bg-card py-2.5 text-sm font-medium")}>{year}</th>
+                {MONTH_NAMES.map((name, m) => (
+                  <TableHead key={name} numeric className={cn("h-auto px-2 py-2 align-bottom first:pl-2 last:pr-3", pl.actual[m] && ACTUAL)}>
+                    <span className="flex flex-col items-end gap-1">
+                      <span>{name}</span>
+                      {pl.actual[m] ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">Réel</Badge> : <span className="text-faint">{`T${Math.floor(m / 3) + 1}`}</span>}
+                    </span>
+                  </TableHead>
+                ))}
+                <TableHead numeric className="h-auto border-l border-border px-3 py-2 align-bottom">Total</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) =>
+                r.kind === "section" ? (
+                  <SectionRow key={r.label} label={r.label} />
+                ) : (
+                  <TableRow key={r.label} className={ROW[r.kind]}>
+                    {r.key ? (
+                      <th scope="row" className={cn(LAB, LAB_BG[r.kind], "p-0")}>
+                        <button
+                          type="button"
+                          className={cn(DRILL, "px-3 text-left underline decoration-muted-foreground decoration-dotted underline-offset-[3px]")}
+                          onClick={() => onDetail(r.key!, lastActual)}
+                          title="Voir le détail"
+                        >
+                          {r.label} <span className="text-muted-foreground no-underline" aria-hidden="true">›</span>
+                        </button>
+                      </th>
+                    ) : (
+                      <th scope="row" className={cn(LAB, LAB_BG[r.kind])}>{r.label}</th>
+                    )}
+                    {r.values.map((v, m) =>
+                      r.key ? (
+                        <TableCell key={m} numeric className={cn("h-auto p-0 first:pl-0 last:pr-0", pl.actual[m] && ACTUAL)}>
+                          <button
+                            type="button"
+                            className={cn(DRILL, "num px-2 text-right")}
+                            onClick={() => onDetail(r.key!, m)}
+                            aria-label={`${r.label}, détail ${MONTH_NAMES[m]}`}
+                          >
+                            {fmt(v)}
+                          </button>
+                        </TableCell>
+                      ) : (
+                        <TableCell
+                          key={m}
+                          numeric
+                          className={cn(CELL, pl.actual[m] && ACTUAL)}
+                          title={r.indicator && pl.craIncomplete[m] ? "CRA incomplet : jours non saisis comptés en bench" : undefined}
+                        >
+                          {r.indicator && pl.craIncomplete[m] && <span className="mr-1 text-muted-foreground" aria-label="CRA incomplet">*</span>}
+                          {r.kind === "pct" ? pct(v) : fmt(v)}
+                        </TableCell>
+                      ),
+                    )}
+                    <TableCell numeric className={TOT}>
+                      {r.total === null ? "" : r.kind === "pct" ? pct(r.total) : fmt(r.total)}
+                    </TableCell>
+                  </TableRow>
+                ),
+              )}
+            </TableBody>
+          </Table>
+        </Card>
+        <p className="m-0 max-w-[96ch] text-xs leading-relaxed text-muted-foreground">
+          L’EBITDA cash inclut les amortissements (en coûts de structure) : il correspond à l’EBIT de l’onglet Plan.
+          Mois réels : jours lus dans les CRA, coût chargé de chaque consultant (salaire, cotisations, provision congés payés)
+          réparti au prorata de ses jours{partial ? " ; * CRA incomplet, les jours non saisis sont comptés en bench" : ""}.
+          Prévisionnel : jours en prod selon le TACI, biz dev selon l’hypothèse « Temps biz dev », le reste en bench.
+        </p>
+      </section>
+
+      <ClientMarginsTable margins={margins} />
+    </>
+  );
+}
+
+const MONEY = "h-auto px-2 py-2 first:pl-2 last:pr-2";
+const GROUP_START = "border-l border-border";
+
+/** TJM, CJM and margin derived from a cell. */
+const derived = (c: MarginCell) => ({
+  tjm: c.days > 0 ? c.ca / c.days : null,
+  cjm: c.days > 0 ? c.cost / c.days : null,
+  marge: c.ca - c.cost,
+});
+
+function Cells({ c, withPct }: { c: MarginCell; withPct?: boolean }) {
+  const d = derived(c);
+  const neg = d.marge < 0;
+  return (
+    <>
+      <TableCell numeric className={cn(MONEY, GROUP_START)}>{c.days ? fmt(c.days) : "—"}</TableCell>
+      <TableCell numeric className={MONEY}>{fmt(c.ca)}</TableCell>
+      <TableCell numeric className={MONEY}>{d.tjm === null ? "—" : fmt(d.tjm)}</TableCell>
+      <TableCell numeric className={MONEY}>{d.cjm === null ? "—" : fmt(d.cjm)}</TableCell>
+      <TableCell numeric className={cn(MONEY, neg && "text-destructive")}>{fmt(d.marge)}</TableCell>
+      {withPct && (
+        <TableCell numeric className={cn(MONEY, neg && "text-destructive")}>{c.ca > 0 ? pct(d.marge / c.ca) : "—"}</TableCell>
+      )}
+    </>
+  );
+}
+
+function MarginRow({ r, total }: { r: ClientMargin; total?: boolean }) {
+  return (
+    <TableRow className={total ? ROW.key : ROW.line}>
+      <th scope="row" className={cn(LAB, total ? LAB_BG.key : LAB_BG.line, "whitespace-normal")}>{r.client}</th>
+      <Cells c={r.interne} />
+      <Cells c={r.externe} />
+      <TableCell numeric className={cn(MONEY, GROUP_START)}>{r.nonAffecte ? fmt(r.nonAffecte) : "—"}</TableCell>
+      <Cells c={r.total} withPct />
+    </TableRow>
+  );
+}
+
+const SUB = ["Jours", "CA", "TJM", "CJM", "Marge"];
+
+function ClientMarginsTable({ margins }: { margins: ClientMargins | null }) {
+  const n = margins?.months ?? 0;
+  return (
+    <section aria-labelledby="bp-clients" className="flex min-w-0 flex-col gap-4">
+      <SectionTitle id="bp-clients" title={`Marge de production par client${n ? ` · ${n} mois` : ""}`}>
+        Mois réels uniquement. Interne = consultants salariés (jours CRA × CJM), externe = freelances (leur coût du mois).
+        Un client travaillé mais pas encore facturé garde sa ligne, avec une marge négative.
+      </SectionTitle>
+      {!margins || n === 0 || margins.rows.length === 0 ? (
+        <p className="m-0 text-sm text-muted-foreground">{n === 0 ? "Aucun mois clos sur l’année." : "Aucune facture ni aucun jour client sur les mois clos."}</p>
+      ) : (
+        <Card className="overflow-x-auto py-0">
+          <Table aria-labelledby="bp-clients" className="min-w-[1480px]">
+            <TableHeader>
+              <TableRow className="bg-card hover:bg-card">
+                <th scope="col" rowSpan={2} className={cn(LAB, "h-auto bg-card py-2.5 text-sm font-medium")}>Client</th>
+                <TableHead colSpan={5} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>Interne (salariés)</TableHead>
+                <TableHead colSpan={5} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>Externe (freelances)</TableHead>
+                <TableHead rowSpan={2} numeric className={cn("h-auto px-2 py-2 align-bottom", GROUP_START)}>Non affecté</TableHead>
+                <TableHead colSpan={6} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>Total</TableHead>
+              </TableRow>
+              <TableRow className="bg-card hover:bg-card">
+                {[0, 1].flatMap((g) =>
+                  SUB.map((s, i) => <TableHead key={`${g}${s}`} numeric className={cn("h-auto px-2 py-2", i === 0 && GROUP_START)}>{s}</TableHead>),
+                )}
+                {[...SUB, "Marge %"].map((s, i) => <TableHead key={`t${s}`} numeric className={cn("h-auto px-2 py-2", i === 0 && GROUP_START)}>{s}</TableHead>)}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {margins.rows.map((r) => <MarginRow key={r.clientId ?? ""} r={r} />)}
+              <MarginRow r={margins.total} total />
+            </TableBody>
+          </Table>
+        </Card>
+      )}
+    </section>
+  );
+}

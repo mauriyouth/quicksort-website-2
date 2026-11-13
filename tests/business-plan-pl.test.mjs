@@ -163,3 +163,81 @@ test("P&L rows: order and labels", () => {
   for (const l of ["Marge de production", "Coûts indirects (IDC)", "Marge brute", "Business development (BDC)", "Coûts de structure (SFC)", "EBITDA cash"])
     assert.ok(labels.includes(l), l);
 });
+
+/* ── Task 3: production margin by client ────────────────────────────── */
+
+import { clientMargins } from "../apps/admin/src/ops/business-plan/pl.ts";
+
+/** Plan + P&L + client margins over the fixture, `closed` months closed. */
+function marginsOf(over, closed) {
+  const agg = aggregateActuals(sources(over), 2026, closed, new Date(2026, closed, 10));
+  const months = agg.months.map((actual, m) => ({
+    actual, ventes: 0, departs: 0, structure: agg.structure[m],
+    cotConsultants: agg.salaryLines[m] ? socialCharges(agg.salaryLines[m], H) : undefined,
+    cotStructure: socialCharges(agg.structureLines[m], H),
+  }));
+  const plan = computePlan(H, months, 2, 2026);
+  const pl = computePl(plan, H, agg.salaryLines.map((l) => (l ? personMonths(l, H) : null)));
+  const idx = [...Array(closed).keys()];
+  const margins = clientMargins({
+    invoices: idx.map((m) => agg.invoiceLines[m]),
+    freelances: idx.map((m) => agg.freelanceLines[m]),
+    work: idx.map((m) => agg.clientWork[m]),
+    cjm: idx.map((m) => pl.cjm[m]),
+  });
+  return { agg, pl, margins, idx };
+}
+const inv = (id, period, amount, over = {}) => ({ id, status: "finalized", period_month: period, issue_date: period, paid_at: null, total_ht: amount, ...over });
+
+test("client margins split interne / externe and sum to the cascade", () => {
+  const cra = [...JAN_CRA, ...days("f", "2026-02-03", 3, "client_project", "p1"), ...days("a", "2026-02-02", 15, "client_project", "p1")];
+  const invoices = [
+    inv("i1", "2026-01-01", 7000, { project_id: "p1", employee_id: "a" }),
+    inv("i2", "2026-02-01", 2100, { project_id: "p1", employee_id: "f" }),
+    inv("i3", "2026-02-01", 10500, { project_id: "p1", employee_id: "a" }),
+  ];
+  const { pl, margins, idx } = marginsOf({ cra, invoices }, 2);
+  assert.equal(margins.months, 2);
+  const c1 = margins.rows.find((r) => r.clientId === "c1");
+  assert.equal(c1.interne.ca, 17500); assert.equal(c1.externe.ca, 2100);
+  assert.equal(c1.interne.days, 25); assert.equal(c1.externe.days, 3);
+  near(c1.externe.cost, 1500); // 3 CRA days × 500
+  near(margins.total.total.ca, idx.reduce((t, m) => t + pl.series.ca[m], 0));
+  near(margins.total.total.cost, idx.reduce((t, m) => t + pl.series.tProd[m] + pl.series.free[m], 0));
+});
+
+test("a worked client without invoice keeps its row with a negative margin", () => {
+  const cra = days("a", "2026-01-05", 10, "client_project", "p2");
+  const { margins, pl } = marginsOf({ cra }, 1);
+  const c2 = margins.rows.find((r) => r.clientId === "c2");
+  assert.equal(c2.total.ca, 0);
+  assert.equal(c2.interne.days, 10);
+  near(c2.interne.cost, pl.series.tProd[0]);
+  assert.ok(c2.total.ca - c2.total.cost < 0);
+});
+
+test("freelancer costed without CRA goes to its assignment's client", () => {
+  const { margins, pl } = marginsOf({}, 3); // f: no CRA, staffed on p1 from February
+  const c1 = margins.rows.find((r) => r.clientId === "c1");
+  near(c1.externe.cost, pl.series.free[1] + pl.series.free[2]);
+  assert.ok(c1.externe.days > 0);
+});
+
+test("invoices without employee go to 'Non affecté'", () => {
+  const { margins } = marginsOf({ invoices: [inv("i9", "2026-01-01", 1200, { billed_client_id: "c2" })] }, 1);
+  const c2 = margins.rows.find((r) => r.clientId === "c2");
+  assert.equal(c2.nonAffecte, 1200);
+  assert.equal(c2.total.ca, 1200);
+  assert.equal(c2.interne.ca + c2.externe.ca, 0);
+});
+
+test("unknown client is kept and listed last", () => {
+  const invoices = [inv("i1", "2026-01-01", 300), inv("i2", "2026-01-01", 5000, { project_id: "p1", employee_id: "a" })];
+  const cra = days("a", "2026-01-05", 2, "client_project"); // no project
+  const { margins } = marginsOf({ invoices, cra }, 1);
+  const last = margins.rows[margins.rows.length - 1];
+  assert.equal(last.clientId, null);
+  assert.equal(last.client, "Client inconnu");
+  assert.equal(last.nonAffecte, 300);
+  assert.equal(last.interne.days, 2);
+});

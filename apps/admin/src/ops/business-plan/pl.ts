@@ -16,7 +16,7 @@
  * consultant (TACI + `pctBizdev`). EBITDA cash = Plan EBITDA − depreciation.
  */
 
-import { socialChargesOf, type PersonTime, type SalaryLine } from "./actuals.ts";
+import { socialChargesOf, type ClientWork, type FreelanceLine, type InvoiceLine, type PersonTime, type SalaryLine } from "./actuals.ts";
 import { chargesTotal, type Hypotheses, type PlanResult, type PlanRow, type RowKind } from "./model.ts";
 
 /** A salaried consultant of a closed month: weight = loaded cost + employer charges (Σ = sal + cotc). */
@@ -203,4 +203,95 @@ export function plRows(r: PlResult): PlanRow[] {
     line("line", "CJM moyen", "cjm", ind),
     line("line", "TJM moyen réalisé", "tjmR", ind),
   ];
+}
+
+/* ── Production margin by client (closed months) ────────────────────── */
+
+/** Days, revenue and production cost; TJM, CJM and margin are derived when shown. */
+export type MarginCell = { days: number; ca: number; cost: number };
+export type ClientMargin = {
+  clientId: string | null;
+  client: string;
+  /** Salaried consultants. */
+  interne: MarginCell;
+  /** Freelancers. */
+  externe: MarginCell;
+  /** Revenue of invoices tied to no consultant (no cost). */
+  nonAffecte: number;
+  total: MarginCell;
+};
+/** One element per closed month. */
+export type ClientMarginInput = {
+  invoices: (InvoiceLine[] | null)[];
+  freelances: (FreelanceLine[] | null)[];
+  work: (ClientWork[] | null)[];
+  cjm: (Record<string, number> | null)[];
+};
+export type ClientMargins = { rows: ClientMargin[]; total: ClientMargin; months: number };
+
+export const UNKNOWN_CLIENT = "Client inconnu";
+const cell = (): MarginCell => ({ days: 0, ca: 0, cost: 0 });
+
+/**
+ * Revenue by billed client (salaried / freelance by the invoice's consultant),
+ * cost where the work was done: salaried client days × their CJM, freelance
+ * cost spread over their days by client (CRA, else assignments). A client
+ * worked for but not invoiced keeps its row, with a negative margin.
+ */
+export function clientMargins(input: ClientMarginInput): ClientMargins {
+  const rows = new Map<string, ClientMargin>();
+  const row = (clientId: string | null, name: string) => {
+    const k = clientId ?? "";
+    let r = rows.get(k);
+    if (!r) {
+      r = { clientId, client: clientId ? name || UNKNOWN_CLIENT : UNKNOWN_CLIENT, interne: cell(), externe: cell(), nonAffecte: 0, total: cell() };
+      rows.set(k, r);
+    }
+    if (clientId && name && r.client === UNKNOWN_CLIENT) r.client = name;
+    return r;
+  };
+  const months = input.invoices.length;
+  for (let m = 0; m < months; m++) {
+    for (const inv of input.invoices[m] ?? []) {
+      const r = row(inv.clientId, inv.client);
+      if (!inv.employeeId) r.nonAffecte += inv.amount;
+      else (inv.freelance ? r.externe : r.interne).ca += inv.amount;
+    }
+    const work = input.work[m] ?? [];
+    const cjm = input.cjm[m] ?? {};
+    for (const w of work) {
+      if (w.freelance) continue;
+      const r = row(w.clientId, w.client);
+      r.interne.days += w.days;
+      r.interne.cost += w.days * (cjm[w.employeeId] ?? 0);
+    }
+    for (const f of input.freelances[m] ?? []) {
+      const mine = work.filter((w) => w.freelance && w.employeeId === f.employeeId);
+      const total = mine.reduce((t, w) => t + w.days, 0);
+      if (total <= 0) {
+        row(null, "").externe.cost += f.cost;
+        continue;
+      }
+      for (const w of mine) {
+        const r = row(w.clientId, w.client);
+        r.externe.days += w.days;
+        r.externe.cost += (f.cost * w.days) / total;
+      }
+    }
+  }
+  const all: ClientMargin = { clientId: null, client: "Total", interne: cell(), externe: cell(), nonAffecte: 0, total: cell() };
+  const add = (a: MarginCell, b: MarginCell) => { a.days += b.days; a.ca += b.ca; a.cost += b.cost; };
+  for (const r of rows.values()) {
+    add(r.total, r.interne);
+    add(r.total, r.externe);
+    r.total.ca += r.nonAffecte;
+    add(all.interne, r.interne);
+    add(all.externe, r.externe);
+    all.nonAffecte += r.nonAffecte;
+    add(all.total, r.total);
+  }
+  const sorted = [...rows.values()].sort(
+    (a, b) => Number(a.clientId === null) - Number(b.clientId === null) || b.total.ca - a.total.ca || a.client.localeCompare(b.client),
+  );
+  return { rows: sorted, total: all, months };
 }

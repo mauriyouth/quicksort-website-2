@@ -70,7 +70,9 @@ async function loadSources(craFrom: string, invoicingStart: string | null): Prom
     rows<CheckSources["assignments"][number]>(client.from("employee_project_assignments").select("employee_id,project_id,start_date,end_date,status")),
     rows<CheckSources["projects"][number]>(client.from("sales_projects").select("id,title,pricing_model")),
     paged<CheckCra>((from, to) =>
-      client.from("cra_entries").select("employee_id,day,part,status,project_id").gte("day", `${craFrom}-01`).order("day").range(from, to)),
+      client.from("cra_entries").select("employee_id,day,part,status,project_id").gte("day", `${craFrom}-01`)// Order by the full primary key: with "day" alone, rows sharing a day can
+      // swap across page boundaries and one gets skipped (a false "not filled").
+      .order("day").order("employee_id").order("part").range(from, to)),
     rows<CheckCraMonth>(client.from("cra_months").select("employee_id,month,version").gte("month", `${craFrom}-01`)),
     paged<CheckInvoice>((from, to) =>
       client.from("invoices")

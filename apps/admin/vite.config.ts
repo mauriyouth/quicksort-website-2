@@ -37,10 +37,11 @@ function legacyCssLayer(): Plugin {
 // Serves the Vercel-style api/ routes during `vite dev` so the CV analyzer and
 // candidate intake work locally exactly as they do when deployed. Each handler
 // is loaded through Vite's SSR pipeline (TypeScript + workspace imports) and
-// adapted to connect's req/res.
+// given connect's req/res with Vercel's request/response helpers added.
 function apiRoutes(): Plugin {
   const routes: Record<string, string> = {
     '/api/hr-assist': '/api/hr-assist.ts',
+    '/api/assistant': '/api/assistant.ts',
     '/api/analyze': '/api/analyze.ts',
     '/api/parse-candidate': '/api/parse-candidate.ts',
     '/api/ai-settings': '/api/ai-settings.ts',
@@ -84,18 +85,19 @@ function apiRoutes(): Plugin {
               // The stream is already consumed above; replay its bytes for raw-body readers.
               async *[Symbol.asyncIterator]() { if (bytes.length) yield bytes; },
             },
-            {
-              setHeader: (name, value) => void res.setHeader(name, value),
-              status(code) { res.statusCode = code; return this as never; },
-              json(body) {
+            // The real Node response with Vercel's helpers added, so streaming
+            // handlers (the assistant) can writeHead/write like on Vercel.
+            Object.assign(res, {
+              status(code: number) { res.statusCode = code; return res; },
+              json(body: unknown) {
                 if (!res.hasHeader('content-type')) res.setHeader('content-type', 'application/json');
                 res.end(JSON.stringify(body));
               },
-              send(body) {
+              send(body: unknown) {
                 res.end(body);
-                return this as never;
+                return res;
               },
-            },
+            }),
           );
           if (!res.writableEnded) res.end();
         } catch (error) {

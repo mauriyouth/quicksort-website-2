@@ -1,0 +1,84 @@
+import type { ServerResponse } from "node:http";
+import { createClient } from "@supabase/supabase-js";
+import { createOpenAI } from "@ai-sdk/openai";
+import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
+import { z } from "zod";
+import { classifyAiFailure } from "../server/ai-failure.ts";
+import { loadAiSettings } from "../server/ai-settings.ts";
+import { buildInstructions } from "../server/assistant/instructions.ts";
+import { createTools } from "../server/assistant/tools.ts";
+
+export const config = { maxDuration: 120 };
+type Request = { method?: string; headers: Record<string, string | string[] | undefined>; body: unknown };
+type Response = ServerResponse & { status(code: number): Response; json(body: unknown): void };
+
+const requestSchema = z.object({
+  messages: z.array(z.object({
+    id: z.string(),
+    role: z.enum(["user", "assistant"]),
+    parts: z.array(z.looseObject({ type: z.string() })),
+  })).min(1).max(200),
+  context: z.object({
+    page: z.string().max(200),
+    record: z.object({ type: z.enum(["employee", "project"]), id: z.string().max(100), label: z.string().max(200) }).optional(),
+  }),
+});
+const actionResultSchema = z.object({ id: z.string(), outcome: z.string(), detail: z.string().default("") });
+const FALLBACK = "The assistant could not answer. Try again.";
+
+/** Card outcomes the browser reports back (Task 6) reach the model as plain text. */
+function convertDataPart(part: { type: string; data: unknown }) {
+  if (part.type !== "data-action-result") return undefined;
+  const result = actionResultSchema.safeParse(part.data);
+  if (!result.success) return undefined;
+  return { type: "text" as const, text: `Card ${result.data.id}: ${result.data.outcome} — ${result.data.detail}` };
+}
+
+export function createAssistant(deps = { createClient, streamText, loadAiSettings }) {
+  return async (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "Use POST." }); }
+    const authorization = req.headers.authorization;
+    if (typeof authorization !== "string" || !authorization.startsWith("Bearer ")) return res.status(401).json({ error: "Sign in to use the assistant." });
+    const input = requestSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: "The assistant request is invalid." });
+    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+    const key = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    if (!url || !key) return res.status(503).json({ error: "The portal connection is not configured." });
+    let model: string | null = null;
+    try {
+      const client = deps.createClient(url, key, { accessToken: async () => authorization.slice(7) });
+      const identity = await client.rpc("sync_clerk_profile");
+      if (identity.error || !identity.data) return res.status(401).json({ error: "Your session expired. Sign in again." });
+      const role = await client.from("user_roles").select("role").eq("user_id", identity.data).single();
+      if (role.error || !["admin", "hr"].includes(role.data?.role || "")) return res.status(403).json({ error: "Admin or HR access is required." });
+      const settings = await deps.loadAiSettings(client);
+      if (!settings.apiKey) return res.status(503).json({ error: "Add an OpenAI API key in Settings → AI configuration." });
+      model = settings.model;
+      const result = deps.streamText({
+        model: createOpenAI({ apiKey: settings.apiKey })(settings.model),
+        system: buildInstructions(input.data.context, new Date().toISOString().slice(0, 10)),
+        messages: await convertToModelMessages(input.data.messages as UIMessage[], { convertDataPart }),
+        tools: createTools(client),
+        stopWhen: stepCountIs(8),
+        maxRetries: 1,
+        abortSignal: AbortSignal.timeout(110000),
+        providerOptions: { openai: { store: false } },
+      });
+      // Awaited so the dev server (and Vercel) only end the response once the stream is done.
+      await result.pipeUIMessageStreamToResponse(res, {
+        onError: failure => {
+          const { log, client: message } = classifyAiFailure(failure, { model, fallback: FALLBACK });
+          console.error(`[assistant] ${log}`);
+          return message;
+        },
+      });
+    } catch (failure) {
+      // Log only a sanitized signature — never prompts, records, tokens or provider bodies.
+      const { log, client: message } = classifyAiFailure(failure, { model, fallback: FALLBACK });
+      console.error(`[assistant] ${log}`);
+      if (!res.headersSent) return res.status(502).json({ error: message });
+    }
+  };
+}
+export default createAssistant();

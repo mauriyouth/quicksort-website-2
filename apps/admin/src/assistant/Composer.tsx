@@ -18,20 +18,9 @@ import {
   Textarea,
 } from "@quicksort-sas/ui";
 import type { SpotlightEmployee, SpotlightProject } from "../SpotlightSearch.tsx";
-import { filterMentions, mentionToken, type Mention } from "./mentions.ts";
+import { filterMentions, findMentionToken, serialiseMentions, type Mention } from "./mentions.ts";
 
 const keyOf = (m: Mention) => `${m.type}:${m.id}`;
-
-/** Replaces each mention's first "@Label" still in the text with its token; drops mentions the user deleted. */
-function serialise(text: string, mentions: Mention[]): string {
-  let out = text;
-  for (const m of mentions) {
-    const plain = `@${m.label}`;
-    const at = out.indexOf(plain);
-    if (at >= 0) out = out.slice(0, at) + mentionToken(m) + out.slice(at + plain.length);
-  }
-  return out.trim();
-}
 
 export function Composer({
   textareaRef,
@@ -68,7 +57,9 @@ export function Composer({
   const results = useMemo(() => (query ? filterMentions(query.text, employees, projects) : []), [query, employees, projects]);
   const listOpen = !!query && results.length > 0;
   const activeKey = results.some((m) => keyOf(m) === active) ? active : results[0] ? keyOf(results[0]) : "";
-  const present = mentions.filter((m) => text.includes(`@${m.label}`));
+  // Mentions whose whole "@Label" is still in the box; deleted ones are dropped.
+  const serialised = useMemo(() => serialiseMentions(text, mentions), [text, mentions]);
+  const present = serialised.used;
 
   function track(value: string, caret: number) {
     const match = /(^|\s)@([^\s@]{0,40})$/.exec(value.slice(0, caret));
@@ -88,11 +79,16 @@ export function Composer({
     });
   }
   function removeMention(m: Mention) {
-    setText((t) => t.replace(`@${m.label} `, "").replace(`@${m.label}`, ""));
+    setText((t) => {
+      const at = findMentionToken(t, m.label);
+      if (at < 0) return t;
+      const end = at + m.label.length + 1;
+      return t.slice(0, at) + t.slice(t[end] === " " ? end + 1 : end);
+    });
     setMentions((all) => all.filter((x) => keyOf(x) !== keyOf(m)));
   }
   function submit() {
-    const body = serialise(text, present);
+    const body = serialised.text;
     if (!body || busy) return;
     onSend(body);
     setText("");

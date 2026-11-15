@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, filterMentions, mentionToken, parseMentionTokens } from '../apps/admin/src/assistant/mentions.ts';
+import { norm, filterMentions, mentionToken, parseMentionTokens, serialiseMentions, findMentionToken } from '../apps/admin/src/assistant/mentions.ts';
 
 const emp = (id, person_id, full_name) => ({ id, person_id, full_name, email: `${id}@x.fr`, stage: 'active' });
 const employees = [
@@ -54,4 +54,19 @@ test('labels containing ] or ) stay round-trip safe', () => {
   assert.equal(parsed.mentions[0].id, 'j9');
   assert.equal(parsed.mentions[0].label, 'Lot 2 phase');
   assert.equal(parsed.text, 'x @Lot 2 phase y');
+});
+
+test('serialiseMentions matches whole "@Label" tokens, longest label first', () => {
+  const sam = { type: 'employee', id: 'p1', label: 'Sam' };
+  const rivera = { type: 'employee', id: 'p2', label: 'Sam Rivera' };
+  // "@Sam" must not take the prefix of "@Sam Rivera", whichever was picked first.
+  const out = serialiseMentions('Leave for @Sam Rivera, and @Sam.', [sam, rivera]);
+  assert.equal(out.text, 'Leave for @[Sam Rivera](employee:p2), and @[Sam](employee:p1).');
+  assert.deepEqual(out.used, [sam, rivera]);
+  // A mention whose exact token is gone (here only "@Sammy" remains) is dropped.
+  const gone = serialiseMentions('Ask @Sammy and @Sam Rivera', [sam, rivera]);
+  assert.equal(gone.text, 'Ask @Sammy and @[Sam Rivera](employee:p2)');
+  assert.deepEqual(gone.used, [rivera]);
+  assert.equal(findMentionToken('@Sammy @Sam', 'Sam'), 7);
+  assert.equal(findMentionToken('@Sammy', 'Sam'), -1);
 });

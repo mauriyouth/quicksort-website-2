@@ -58,3 +58,32 @@ export function parseMentionTokens(text: string): { text: string; mentions: Ment
   });
   return { text: out, mentions };
 }
+
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+/** Index of the first whole "@Label" in the text (followed by the end, a space or punctuation), or -1. */
+export function findMentionToken(text: string, label: string): number {
+  const plain = `@${label}`;
+  for (let at = text.indexOf(plain); at >= 0; at = text.indexOf(plain, at + 1)) {
+    const next = text[at + plain.length];
+    if (next === undefined || !WORD_CHAR.test(next)) return at;
+  }
+  return -1;
+}
+
+/**
+ * Replaces each mention's first whole "@Label" with its token, longest labels
+ * first so "@Sam" never takes the prefix of "@Sam Rivera". `used` lists the
+ * mentions still in the text (in their original order); the rest are dropped.
+ */
+export function serialiseMentions(text: string, mentions: Mention[]): { text: string; used: Mention[] } {
+  let out = text;
+  const used = new Set<Mention>();
+  for (const m of [...mentions].sort((a, b) => b.label.length - a.label.length)) {
+    const at = findMentionToken(out, m.label);
+    if (at < 0) continue;
+    out = out.slice(0, at) + mentionToken(m) + out.slice(at + m.label.length + 1);
+    used.add(m);
+  }
+  return { text: out.trim(), used: mentions.filter((m) => used.has(m)) };
+}

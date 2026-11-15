@@ -214,3 +214,22 @@ test('a failure after headers were sent ends the response', async () => {
   assert.equal(res.ended, true);
   assert.equal(res.body, null);
 });
+
+test('the model call is aborted when the client disconnects (Stop), not when the reply finishes', async () => {
+  const { EventEmitter } = await import('node:events');
+  const calls = [];
+  const handler = createAssistant({
+    createClient: () => mockClient(),
+    loadAiSettings: async () => ({ apiKey: 'sk-test-key', model: 'gpt-4.1-mini' }),
+    streamText: args => { calls.push(args); return { async pipeUIMessageStreamToResponse(res) { res.write('partial'); res.emit('close'); } }; },
+  });
+  const res = Object.assign(new EventEmitter(), response(), { writableFinished: false });
+  await handler({ method: 'POST', headers: { authorization: 'Bearer test' }, body: validBody() }, res);
+  assert.equal(calls[0].abortSignal.aborted, true);
+
+  // A reply that finished normally closes the response too: that is not a disconnect.
+  const done = Object.assign(new EventEmitter(), response(), { writableFinished: true });
+  await handler({ method: 'POST', headers: { authorization: 'Bearer test' }, body: validBody() }, done);
+  done.emit('close');
+  assert.equal(calls[1].abortSignal.aborted, false);
+});

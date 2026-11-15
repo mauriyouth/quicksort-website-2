@@ -36,6 +36,18 @@ function convertDataPart(part: { type: string; data: unknown }) {
   return { type: "text" as const, text: `Card ${result.data.id}: ${result.data.outcome} — ${result.data.detail}` };
 }
 
+/**
+ * Aborts when the browser goes away (Stop, closed tab) so the model call stops too.
+ * Listens on the response: req "close" fires once the body is read on Node 16+, and
+ * the dev adapter passes a plain object as req. A response that finished normally
+ * also closes, which is not a disconnect. Guarded for responses without `on`.
+ */
+function disconnected(res: Response): AbortSignal {
+  const controller = new AbortController();
+  if (typeof res.on === "function") res.on("close", () => { if (!res.writableFinished) controller.abort(); });
+  return controller.signal;
+}
+
 export function createAssistant(deps = { createClient, streamText, loadAiSettings }) {
   return async (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "no-store");
@@ -64,7 +76,7 @@ export function createAssistant(deps = { createClient, streamText, loadAiSetting
         tools: createTools(client),
         stopWhen: stepCountIs(8),
         maxRetries: 1,
-        abortSignal: AbortSignal.timeout(110000),
+        abortSignal: AbortSignal.any([AbortSignal.timeout(110000), disconnected(res)]),
         providerOptions: { openai: { store: false } },
       });
       // Awaited so the dev server (and Vercel) only end the response once the stream is done.

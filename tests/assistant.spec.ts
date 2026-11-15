@@ -198,8 +198,8 @@ test('@ mentions, a read step, cards that approve and skip, and results sent bac
   const last = requests[1].body.messages.at(-1)!;
   expect(last.role).toBe('user');
   expect(last.parts.filter(p => p.type === 'data-action-result').map(p => p.data)).toEqual([
-    { id: proposals[0].id, outcome: 'done', detail: 'Leave saved' },
-    { id: proposals[1].id, outcome: 'skipped', detail: '' },
+    { id: proposals[0].id, card: `t2:${proposals[0].id}`, outcome: 'done', detail: 'Leave saved' },
+    { id: proposals[1].id, card: `t2:${proposals[1].id}`, outcome: 'skipped', detail: '' },
   ]);
   // Results are sent once.
   await composer(page).fill('Again');
@@ -243,13 +243,49 @@ test('outcomes survive a failed request and go with the next one', async ({ page
   await composer(page).fill('Done');
   await page.keyboard.press('Enter');
   await expect(panel(page).getByRole('alert')).toContainText('The assistant could not answer. Try again.');
-  expect(dataParts(requests[1].body)).toEqual([{ id: proposals[0].id, outcome: 'skipped', detail: '' }]);
+  expect(dataParts(requests[1].body)).toEqual([{ id: proposals[0].id, card: `t2:${proposals[0].id}`, outcome: 'skipped', detail: '' }]);
   await composer(page).fill('Retry');
   await page.keyboard.press('Enter');
   await expect(panel(page).getByText('Noted.')).toBeVisible();
   // Sent once, on the new message.
-  expect(dataParts(requests[2].body)).toEqual([{ id: proposals[0].id, outcome: 'skipped', detail: '' }]);
+  expect(dataParts(requests[2].body)).toEqual([{ id: proposals[0].id, card: `t2:${proposals[0].id}`, outcome: 'skipped', detail: '' }]);
   expect(requests[2].body.messages.at(-1)!.parts.some(p => p.type === 'data-action-result')).toBe(true);
+});
+
+// A later turn proposing the same leave again: same proposal ids, new tool call.
+const repeatReply = sse([
+  { type: 'start', messageId: 'a4' },
+  { type: 'tool-input-available', toolCallId: 't4', toolName: 'propose_leave', input: { person_id: PERSON, status: 'paid_leave', from: '2026-11-30', to: '2026-12-01' } },
+  { type: 'tool-output-available', toolCallId: 't4', output: proposals },
+  { type: 'finish' },
+]);
+
+test('a card re-proposed in a later turn starts pending, not with the earlier card\'s outcome', async ({ page }) => {
+  const { requests, saves } = await mock(page, [{ body: firstReply }, { body: repeatReply }]);
+  await page.goto(harness.url);
+  await page.getByRole('button', { name: /^Ask/ }).click();
+  await composer(page).fill('Leave for Amadou');
+  await page.keyboard.press('Enter');
+  const earlier = panel(page).getByRole('region', { name: /^1 · ADD LEAVE/ });
+  await expect(earlier).toHaveCount(1);
+  await earlier.getByRole('button', { name: 'Approve' }).click();
+  await expect(earlier.getByText('Leave saved')).toBeVisible();
+  expect(saves).toHaveLength(1);
+
+  await composer(page).fill('Do it again');
+  await page.keyboard.press('Enter');
+  const cards = panel(page).getByRole('region', { name: /^1 · ADD LEAVE/ });
+  await expect(cards).toHaveCount(2);
+  const again = cards.nth(1);
+  await expect(again.getByText('Leave saved')).toHaveCount(0);
+  await expect(again.getByRole('button', { name: 'Approve' })).toBeEnabled();
+  await expect(cards.nth(0).getByText('Leave saved')).toBeVisible();
+  await again.getByRole('button', { name: 'Approve' }).click();
+  await expect(again.getByText('Leave saved')).toBeVisible();
+  expect(saves).toHaveLength(2);
+  expect(requests[1].body.messages.at(-1)!.parts.filter(p => p.type === 'data-action-result').map(p => p.data)).toEqual([
+    { id: proposals[0].id, card: `t2:${proposals[0].id}`, outcome: 'done', detail: 'Leave saved' },
+  ]);
 });
 
 test('ask() while a reply is streaming waits for it, then sends', async ({ page }) => {

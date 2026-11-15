@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
 import { Check, Plus, Sparkles, X } from "lucide-react";
 import { Alert, AlertDescription, Badge, Button, Sheet, SheetContent, Spinner, useSidebar } from "@quicksort-sas/ui";
-import { useAssistantInternal } from "./AssistantProvider.tsx";
+import { cardKey, useAssistantInternal } from "./AssistantProvider.tsx";
 import { ActionCard } from "./ActionCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { parseMentionTokens } from "./mentions.ts";
@@ -122,8 +122,9 @@ function PanelBody() {
       if (!found || !("proposals" in found) || !found.proposals.length) continue;
       lastWithCards = message.id;
       for (const p of found.proposals) {
-        const status = a.card(p.id).status;
-        if (!firstOpen && (status === "pending" || status === "running" || status === "failed")) firstOpen = p.id;
+        const key = cardKey(part.toolCallId, p);
+        const status = a.card(key).status;
+        if (!firstOpen && (status === "pending" || status === "running" || status === "failed")) firstOpen = key;
       }
     }
   }
@@ -170,16 +171,17 @@ function PanelBody() {
       }
       found.proposals.forEach((p) => {
         step += 1;
+        const key = cardKey(part.toolCallId, p);
         out.push(
           <ActionCard
-            key={p.id}
+            key={key}
             proposal={p}
             step={step}
-            first={p.id === firstOpen}
-            state={a.card(p.id)}
-            onApprove={() => a.approve(p)}
-            onSkip={() => a.skip(p)}
-            onEdit={(key, value) => a.edit(p.id, key, value)}
+            first={key === firstOpen}
+            state={a.card(key)}
+            onApprove={() => a.approve(key, p)}
+            onSkip={() => a.skip(key, p)}
+            onEdit={(field, value) => a.edit(key, field, value)}
           />,
         );
       });

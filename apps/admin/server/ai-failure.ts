@@ -1,6 +1,8 @@
 import { APICallError } from "ai";
 
 export type AiFailure = { log: string; client: string };
+/** Caller-specific copy; the defaults are worded for CV/profile extraction. */
+export type AiFailureMessages = { timeout?: string; unreadableFile?: string };
 
 /**
  * Turns a thrown provider/SDK error into a sanitized server log line plus an
@@ -10,8 +12,9 @@ export type AiFailure = { log: string; client: string };
  */
 export function classifyAiFailure(
   failure: unknown,
-  options: { model: string | null; fallback: string },
+  options: { model: string | null; fallback: string; messages?: AiFailureMessages },
 ): AiFailure {
+  const messages = options.messages ?? {};
   const model = options.model ?? "unknown";
   const detail = (failure instanceof Error ? failure.message : String(failure))
     .replace(/\s+/g, " ")
@@ -29,12 +32,12 @@ export function classifyAiFailure(
       return { log, client: "OpenAI rate-limited the request (plan limit or heavy usage). Wait a moment and try again." };
     }
     if (status === 408 || status === 504 || /\btimeout\b/i.test(detail)) {
-      return { log, client: "The extraction took too long and was cut off. Try again, or paste the profile text instead." };
+      return { log, client: messages.timeout ?? "The extraction took too long and was cut off. Try again, or paste the profile text instead." };
     }
     if (status === 400 && /input_file|pdf|file|image/i.test(detail)) {
       return {
         log,
-        client: `The configured model${options.model ? ` (${options.model})` : ""} cannot read PDF files. Switch to a PDF-capable model such as gpt-4.1 or gpt-4o in Settings → AI configuration — or paste the profile text instead.`,
+        client: messages.unreadableFile ?? `The configured model${options.model ? ` (${options.model})` : ""} cannot read PDF files. Switch to a PDF-capable model such as gpt-4.1 or gpt-4o in Settings → AI configuration — or paste the profile text instead.`,
       };
     }
     return { log, client: options.fallback };
@@ -42,7 +45,7 @@ export function classifyAiFailure(
   const name = failure instanceof Error ? failure.name : typeof failure;
   const log = `error=${name} model=${model}: ${detail}`;
   if (failure instanceof Error && /abort|timeout/i.test(failure.name)) {
-    return { log, client: "The extraction timed out. Try again, or paste the profile text instead." };
+    return { log, client: messages.timeout ?? "The extraction timed out. Try again, or paste the profile text instead." };
   }
   return { log, client: options.fallback };
 }

@@ -67,17 +67,19 @@ function response() {
     status(code) { this.code = code; return this; },
     json(body) { this.body = body; },
     write(chunk) { this.written += chunk; return true; },
-    end(chunk) { if (chunk) this.written += chunk; },
+    ended: false, headersSent: false,
+    end(chunk) { if (chunk) this.written += chunk; this.ended = true; },
   };
 }
 
-function assistant({ role = 'admin', apiKey = 'sk-test-key' } = {}) {
+const okStream = { pipeUIMessageStreamToResponse(res) { res.write('ok'); res.end(); } };
+function assistant({ role = 'admin', apiKey = 'sk-test-key', stream = () => okStream } = {}) {
   const calls = [];
   const client = mockClient({ role });
   const handler = createAssistant({
     createClient: () => client,
     loadAiSettings: async () => ({ apiKey, model: 'gpt-4.1-mini' }),
-    streamText: args => { calls.push(args); return { pipeUIMessageStreamToResponse(res) { res.write('ok'); res.end(); } }; },
+    streamText: args => { calls.push(args); return stream(args); },
   });
   return {
     calls, client,
@@ -188,4 +190,27 @@ test('resolveEmployment picks the active employment, asks when two are active', 
   const noneActive = { ...snapshot, employees: snapshot.employees.map(e => ({ ...e, status: 'ended' })) };
   const recent = await resolveEmployment(mockClient({ workspace: noneActive }), personId);
   assert.equal(recent.employee?.id, employeeId);
+});
+
+const silenced = async run => {
+  const original = console.error;
+  console.error = () => {};
+  try { return await run(); } finally { console.error = original; }
+};
+
+test('a model timeout returns the assistant copy, never CV-analyser wording', async () => {
+  const timeout = new Error('The operation was aborted due to timeout');
+  timeout.name = 'TimeoutError';
+  const app = assistant({ stream: () => { throw timeout; } });
+  const res = await silenced(() => app.run());
+  assert.equal(res.code, 502);
+  assert.deepEqual(res.body, { error: 'The assistant took too long. Try a shorter question.' });
+  assert.doesNotMatch(res.body.error, /extraction|PDF|profile/i);
+});
+
+test('a failure after headers were sent ends the response', async () => {
+  const app = assistant({ stream: () => ({ async pipeUIMessageStreamToResponse(res) { res.headersSent = true; res.write('partial'); throw new Error('socket closed'); } }) });
+  const res = await silenced(() => app.run());
+  assert.equal(res.ended, true);
+  assert.equal(res.body, null);
 });

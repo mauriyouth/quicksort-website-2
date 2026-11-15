@@ -25,6 +25,7 @@ const requestSchema = z.object({
 });
 const actionResultSchema = z.object({ id: z.string(), outcome: z.string(), detail: z.string().default("") });
 const FALLBACK = "The assistant could not answer. Try again.";
+const failureCopy = { timeout: "The assistant took too long. Try a shorter question.", unreadableFile: FALLBACK };
 
 /** Card outcomes the browser reports back (Task 6) reach the model as plain text. */
 function convertDataPart(part: { type: string; data: unknown }) {
@@ -68,16 +69,18 @@ export function createAssistant(deps = { createClient, streamText, loadAiSetting
       // Awaited so the dev server (and Vercel) only end the response once the stream is done.
       await result.pipeUIMessageStreamToResponse(res, {
         onError: failure => {
-          const { log, client: message } = classifyAiFailure(failure, { model, fallback: FALLBACK });
+          const { log, client: message } = classifyAiFailure(failure, { model, fallback: FALLBACK, messages: failureCopy });
           console.error(`[assistant] ${log}`);
           return message;
         },
       });
     } catch (failure) {
       // Log only a sanitized signature — never prompts, records, tokens or provider bodies.
-      const { log, client: message } = classifyAiFailure(failure, { model, fallback: FALLBACK });
+      const { log, client: message } = classifyAiFailure(failure, { model, fallback: FALLBACK, messages: failureCopy });
       console.error(`[assistant] ${log}`);
       if (!res.headersSent) return res.status(502).json({ error: message });
+      // Mid-stream: the status is already sent; close the stream so the function does not hang.
+      res.end();
     }
   };
 }

@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { fixtureSupabaseURL, startComponentHarness } from './component-harness';
 import { buildLeaveProposals } from '../apps/admin/src/assistant/leave';
+import { buildAssignmentProposal } from '../apps/admin/src/assistant/staffing';
 import type { Proposal } from '../apps/admin/src/assistant/proposal';
 
 test.use({ channel: 'chromium' });
@@ -14,7 +15,7 @@ test.beforeAll(async () => {
     import { useState } from 'react';
     import { Users } from '${process.cwd()}/apps/admin/node_modules/lucide-react';
     import { AdminShell } from '@app/AdminShell';
-    import { AssistantProvider, useAssistantPage } from '@app/assistant/AssistantProvider';
+    import { AssistantProvider, useAssistant, useAssistantPage } from '@app/assistant/AssistantProvider';
     const enabled = new URLSearchParams(location.search).get('disabled') !== '1';
     const employees = [
       { id: '${EMPLOYEE}', person_id: '${PERSON}', full_name: 'Amadou DIALLO', email: 'amadou@example.invalid', stage: 'active' },
@@ -24,7 +25,9 @@ test.beforeAll(async () => {
     function Page() {
       const [reloads, setReloads] = useState(0);
       useAssistantPage({ page: 'People', record: { type: 'employee', id: '${PERSON}', label: 'Amadou DIALLO' }, reload: () => setReloads(n => n + 1) });
-      return <p>Reloaded {reloads} times</p>;
+      const { ask } = useAssistant();
+      // Stands in for Spotlight's "Ask" (Task 7).
+      return <><p>Reloaded {reloads} times</p><button onClick={() => ask('Who is free next month?')}>Page question</button></>;
     }
     createRoot(document.getElementById('root')).render(
       <AssistantProvider enabled={enabled} employees={employees} projects={projects}>
@@ -72,13 +75,33 @@ const okReply = sse([
   { type: 'finish' },
 ]);
 
+// Task 2 builder: a project with two pricing lines makes the card require a pick.
+const staffing = buildAssignmentProposal({
+  action: 'assign',
+  employee: { id: EMPLOYEE, full_name: 'Amadou DIALLO', role: 'Data Engineer', start_date: '2025-01-06', end_date: null, status: 'active' },
+  project: { id: '84000000-0000-4000-8000-000000000001', title: 'ProjetX', start_date: '2026-01-01', end_date: '2026-12-31', tjm_profiles: [{ name: 'Data Engineer', tjm: 700 }, { name: 'Tech Lead', tjm: 800 }] },
+  allocation_pct: 50, start_date: '2026-01-05', end_date: '2026-03-31',
+} as Parameters<typeof buildAssignmentProposal>[0], []) as Proposal;
+const staffingReply = sse([
+  { type: 'start', messageId: 'a3' },
+  { type: 'tool-input-available', toolCallId: 't3', toolName: 'propose_assignment', input: { action: 'assign' } },
+  { type: 'tool-output-available', toolCallId: 't3', output: staffing },
+  { type: 'finish' },
+]);
+type Reply = { status?: number; body: string; delayMs?: number };
+const failure: Reply = { status: 503, body: JSON.stringify({ error: 'The assistant could not answer. Try again.' }) };
+
 type AssistantBody = { messages: { role: string; parts: { type: string; text?: string; data?: unknown }[] }[]; context: { page: string; record?: { type: string; id: string; label: string } } };
-async function mock(page: Page) {
+async function mock(page: Page, replies: Reply[] = [{ body: firstReply }]) {
   const requests: { body: AssistantBody; auth: string | undefined }[] = [];
   const saves: unknown[] = [];
+  const commands: unknown[] = [];
   await page.route('**/api/assistant', async (route: Route) => {
     requests.push({ body: route.request().postDataJSON(), auth: route.request().headers().authorization });
-    await route.fulfill({ status: 200, headers: streamHeaders, body: requests.length === 1 ? firstReply : okReply });
+    const reply = replies[requests.length - 1] ?? { body: okReply };
+    if (reply.delayMs) await new Promise(resolve => setTimeout(resolve, reply.delayMs));
+    if (reply.status) return route.fulfill({ status: reply.status, contentType: 'application/json', body: reply.body });
+    await route.fulfill({ status: 200, headers: streamHeaders, body: reply.body });
   });
   await page.route(`${fixtureSupabaseURL}/**`, async route => {
     const path = new URL(route.request().url()).pathname;
@@ -89,10 +112,16 @@ async function mock(page: Page) {
       saves.push(body);
       return reply({ version: body.expected_version + 1, entries: body.entries, updated_at: '2026-11-15T10:00:00Z', updated_by: 'admin@example.invalid', invoiced: false });
     }
+    if (path.endsWith('/hr_command')) {
+      const body = route.request().postDataJSON();
+      commands.push(body.command);
+      return reply({ request_id: body.command.request_id, assignment_id: '85000000-0000-4000-8000-000000000001' });
+    }
     return reply({ message: `Unexpected endpoint ${path}` }, 404);
   });
-  return { requests, saves };
+  return { requests, saves, commands };
 }
+const dataParts = (body: AssistantBody) => body.messages.flatMap(m => m.parts.filter(p => p.type === 'data-action-result').map(p => p.data));
 
 const panel = (page: Page) => page.locator('aside[aria-label="Assistant"]');
 const composer = (page: Page) => panel(page).getByRole('textbox', { name: 'Message' });
@@ -178,6 +207,58 @@ test('API errors render inline with the server text', async ({ page }) => {
   await composer(page).fill('Hello');
   await page.keyboard.press('Enter');
   await expect(panel(page).getByRole('alert')).toHaveText(/Add an OpenAI API key in Settings → AI configuration\./);
+});
+
+test('a card with several pricing lines cannot be approved until one is picked', async ({ page }) => {
+  const { commands } = await mock(page, [{ body: staffingReply }]);
+  await page.goto(harness.url);
+  await page.getByRole('button', { name: /^Ask/ }).click();
+  await composer(page).fill('Staff Amadou on ProjetX');
+  await page.keyboard.press('Enter');
+  const card = panel(page).getByRole('region', { name: /^1 · ASSIGN/ });
+  await expect(card.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  await card.getByRole('combobox', { name: 'Pricing line' }).selectOption('Tech Lead');
+  await expect(card.getByRole('button', { name: 'Approve' })).toBeEnabled();
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect(card.getByText('Assignment saved')).toBeVisible();
+  expect(commands).toHaveLength(1);
+  expect(commands[0]).toMatchObject({ ...(staffing.execute as { command: object }).command, pricing_line: 'Tech Lead' });
+});
+
+test('outcomes survive a failed request and go with the next one', async ({ page }) => {
+  const { requests } = await mock(page, [{ body: firstReply }, failure, { body: okReply }]);
+  await page.goto(harness.url);
+  await page.getByRole('button', { name: /^Ask/ }).click();
+  await composer(page).fill('Leave for Amadou');
+  await page.keyboard.press('Enter');
+  await panel(page).getByRole('region', { name: /^1 · ADD LEAVE/ }).getByRole('button', { name: 'Skip' }).click();
+  await composer(page).fill('Done');
+  await page.keyboard.press('Enter');
+  await expect(panel(page).getByRole('alert')).toContainText('The assistant could not answer. Try again.');
+  expect(dataParts(requests[1].body)).toEqual([{ id: proposals[0].id, outcome: 'skipped', detail: '' }]);
+  await composer(page).fill('Retry');
+  await page.keyboard.press('Enter');
+  await expect(panel(page).getByText('Noted.')).toBeVisible();
+  // Sent once, on the new message.
+  expect(dataParts(requests[2].body)).toEqual([{ id: proposals[0].id, outcome: 'skipped', detail: '' }]);
+  expect(requests[2].body.messages.at(-1)!.parts.some(p => p.type === 'data-action-result')).toBe(true);
+});
+
+test('ask() while a reply is streaming waits for it, then sends', async ({ page }) => {
+  const { requests } = await mock(page, [{ body: okReply, delayMs: 1500 }, { body: okReply }]);
+  await page.goto(harness.url);
+  await page.getByRole('button', { name: /^Ask/ }).click();
+  await composer(page).fill('Hello');
+  await page.keyboard.press('Enter');
+  await expect(panel(page).getByRole('button', { name: 'Stop' })).toBeVisible();
+  await page.getByRole('button', { name: 'Page question' }).click();
+  await page.waitForTimeout(300);
+  expect(requests).toHaveLength(1);
+  await expect.poll(() => requests.length).toBe(2);
+  const last = requests[1].body.messages.at(-1)!;
+  expect(last.parts[0].text).toBe('Who is free next month?');
+  // The first exchange completed before the queued question went out.
+  expect(requests[1].body.messages.map(m => m.role)).toEqual(['user', 'assistant', 'user']);
 });
 
 test('disabled: no Ask button and ⌘J does nothing', async ({ page }) => {

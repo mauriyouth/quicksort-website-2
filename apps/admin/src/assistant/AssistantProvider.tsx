@@ -90,6 +90,11 @@ export function AssistantProvider({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const reloadRef = useRef<(() => void) | undefined>(undefined);
   const results = useRef(new Map<string, ActionResult>());
+  // Outcomes riding on the request in flight: put back in the queue if it fails.
+  const inFlight = useRef<ActionResult[]>([]);
+  // Messages asked for while a reply is still coming; sent one by one once it is done.
+  const waiting = useRef<string[]>([]);
+  const setMessagesRef = useRef<(update: (messages: UIMessage[]) => UIMessage[]) => void>(() => {});
 
   const record = pageInfo?.record && pageInfo.record.id !== dismissedRecord ? pageInfo.record : undefined;
   const context = { page: pageInfo?.page || DEFAULT_PAGE, ...(record ? { record: { type: record.type, id: record.id, label: record.label } } : {}) };
@@ -105,8 +110,29 @@ export function AssistantProvider({
       }),
     [],
   );
-  const chat = useChat({ transport });
+  const chat = useChat({
+    transport,
+    onFinish: ({ isError }) => {
+      if (!isError) inFlight.current = [];
+    },
+    onError: () => {
+      const failed = inFlight.current;
+      inFlight.current = [];
+      if (!failed.length) return;
+      for (const r of failed) if (!results.current.has(r.data.id)) results.current.set(r.data.id, r);
+      // The failed message keeps its text; the outcomes move to the next message instead of being sent twice.
+      const ids = new Set(failed.map((r) => r.data.id));
+      setMessagesRef.current((messages) =>
+        messages.map((m) =>
+          m.role !== "user" ? m : { ...m, parts: m.parts.filter((p) => !(p.type === "data-action-result" && ids.has((p.data as ActionResult["data"]).id))) },
+        ),
+      );
+    },
+  });
+  setMessagesRef.current = chat.setMessages;
   const busy = chat.status === "submitted" || chat.status === "streaming";
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
   const setOpen = useCallback((v: boolean) => setOpenState(v), []);
   const close = useCallback(() => {
@@ -130,16 +156,29 @@ export function AssistantProvider({
   }, [enabled, toggle]);
 
   const { sendMessage } = chat;
-  const send = useCallback(
-    (text: string) => {
-      const body = text.trim();
-      if (!body) return;
+  const dispatch = useCallback(
+    (body: string) => {
       const queued = [...results.current.values()];
       results.current.clear();
+      inFlight.current = queued;
+      busyRef.current = true;
       void sendMessage({ parts: [{ type: "text", text: body }, ...queued] });
     },
     [sendMessage],
   );
+  /** Sends now, or once the current reply is done (never mid-stream). */
+  const send = useCallback(
+    (text: string) => {
+      const body = text.trim();
+      if (!body) return;
+      if (busyRef.current) waiting.current.push(body);
+      else dispatch(body);
+    },
+    [dispatch],
+  );
+  useEffect(() => {
+    if (!busy && waiting.current.length) dispatch(waiting.current.shift()!);
+  }, [busy, dispatch]);
   const ask = useCallback(
     (text: string) => {
       if (!enabled) return;
@@ -185,16 +224,19 @@ export function AssistantProvider({
     setMessages([]);
     setCards({});
     results.current.clear();
+    inFlight.current = [];
+    waiting.current = [];
     setHighlight(null);
     setDismissedRecord(null);
   }, [setMessages, stop]);
 
+  // Pages read this one (useAssistant): memoised so streaming tokens do not re-render them.
+  const publicValue = useMemo<AssistantValue>(
+    () => ({ enabled, open: enabled && open, setOpen, ask, highlight }),
+    [enabled, open, setOpen, ask, highlight],
+  );
   const value: InternalValue = {
-    enabled,
-    open: enabled && open,
-    setOpen,
-    ask,
-    highlight,
+    ...publicValue,
     close,
     toggle,
     triggerRef,
@@ -223,20 +265,20 @@ export function AssistantProvider({
   }, []);
   return (
     <RegisterContext.Provider value={register}>
-      <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>
+      <PublicContext.Provider value={publicValue}>
+        <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>
+      </PublicContext.Provider>
     </RegisterContext.Provider>
   );
 }
 
 const RegisterContext = createContext<((info: PageInfo | null) => void) | null>(null);
+const PublicContext = createContext<AssistantValue | null>(null);
 
 const DISABLED: AssistantValue = { enabled: false, open: false, setOpen: () => {}, ask: () => {}, highlight: null };
 
 export function useAssistant(): AssistantValue {
-  const value = useContext(AssistantContext);
-  if (!value) return DISABLED;
-  const { enabled, open, setOpen, ask, highlight } = value;
-  return { enabled, open, setOpen, ask, highlight };
+  return useContext(PublicContext) ?? DISABLED;
 }
 
 /** For the shell and the panel: the full assistant state, or null outside the provider. */

@@ -31,6 +31,8 @@ export function ActionCard({
   const badge = `${step} · ${proposal.verb.toUpperCase()}`;
   const running = state.status === "running";
   const note = proposal.fields.find((f) => f.editable === "note");
+  // A project with several pricing lines needs one picked before anything is sent.
+  const needsLine = proposal.fields.some((f) => f.editable === "pricing_line" && f.options?.length) && !state.edits.pricing_line;
 
   if (state.status === "skipped") {
     return (
@@ -106,7 +108,7 @@ export function ActionCard({
           </CardFooter>
         ) : (
           <CardFooter className="gap-2 px-4 py-3">
-            <Button size="sm" variant={first ? "pivot" : "default"} disabled={running} onClick={onApprove}>
+            <Button size="sm" variant={first ? "pivot" : "default"} disabled={running || needsLine} title={needsLine ? "Pick the pricing line first." : undefined} onClick={onApprove}>
               {running ? "Approving…" : "Approve"}
             </Button>
             {note && (

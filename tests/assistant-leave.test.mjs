@@ -94,3 +94,13 @@ test('proposalSchema accepts every returned proposal', () => {
   const results = [run({}), run({ from: '2026-11-30', to: '2026-12-01', months: { '2026-11': { ...december(), entries: [] }, '2026-12': december() } }), run({ from: '2026-12-10', to: '2026-12-10', part: 'am' })];
   for (const proposals of results) for (const p of proposals) proposalSchema.parse(p);
 });
+
+test('skipped-days warning lands on the first emitted proposal', () => {
+  const result = run({
+    employee: { ...employee, start_date: '2026-12-01' },
+    from: '2026-11-30', to: '2026-12-02',
+    months: { '2026-12': december() },
+  });
+  assert.equal(result.length, 1);
+  assert.ok(result[0].warnings.includes('Skips 1 day outside employment.'));
+});

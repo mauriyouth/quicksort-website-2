@@ -33,6 +33,15 @@ export async function executeProposal(p: Proposal, edits: Record<string, string>
     await deps.executeCommand(command);
     return { status: 'done', detail: 'Assignment saved' };
   } catch (error) {
-    return { status: 'failed', detail: await deps.errorMessage(error) };
+    return { status: 'failed', detail: await describe(error, deps) };
+  }
+}
+
+/** errorMessage is lazily imported; if that import fails, the card still gets a message. */
+async function describe(error: unknown, deps: ExecuteDeps): Promise<string> {
+  try {
+    return await deps.errorMessage(error);
+  } catch {
+    return 'Something went wrong. Try again.';
   }
 }

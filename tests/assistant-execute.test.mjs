@@ -74,3 +74,11 @@ test('executeCommand rejection fails with the server message', async () => {
   const { deps } = makeDeps({ executeCommand: async () => { throw new Error('line taken'); } });
   assert.deepEqual(await executeProposal(hr(), {}, deps), { status: 'failed', detail: 'msg:line taken' });
 });
+
+test('a failing errorMessage (lazy import failure) still resolves to a failed outcome', async () => {
+  for (const errorMessage of [() => { throw new Error('import failed'); }, async () => { throw new Error('import failed'); }]) {
+    const { deps } = makeDeps({ saveMonth: async () => { throw new Error('conflict'); }, errorMessage });
+    const out = await executeProposal(cra(), {}, deps);
+    assert.deepEqual(out, { status: 'failed', detail: 'Something went wrong. Try again.' });
+  }
+});

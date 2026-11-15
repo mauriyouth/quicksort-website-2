@@ -20,6 +20,7 @@ import {
   CommandShortcut,
   Kbd,
 } from "@quicksort-sas/ui";
+import { norm } from "./assistant/mentions.ts";
 
 /* Loose structural shapes — real rows from @quicksort/hr-db satisfy these. */
 export type SpotlightNavItem = {
@@ -94,8 +95,6 @@ const GROUP_ORDER = [
   "Tool requests",
 ];
 
-const norm = (s: string) =>
-  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /**
  * Spotlight-style command palette for the admin workspace, on the

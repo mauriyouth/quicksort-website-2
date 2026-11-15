@@ -67,7 +67,7 @@ export function buildLeaveProposals(input: {
     const warnings: string[] = [];
     for (const [projectId, count] of replaced) warnings.push(`Replaces ${plural(count)} on ${projects[projectId] ?? 'a client project'}`);
     if (snapshot.invoiced) warnings.push(`${monthLabel(month)} is already invoiced.`);
-    if (skipped && month === range[0]) warnings.push(`Skips ${plural(skipped)} outside employment.`);
+    if (skipped && !proposals.length) warnings.push(`Skips ${plural(skipped)} outside employment.`);
     let then = 'Counts in CRA and margins';
     if (kind) {
       const after = available - total;

@@ -3,6 +3,7 @@ import {
   Briefcase,
   FolderKanban,
   GraduationCap,
+  Sparkles,
   Target,
   UserCheck,
   Users,
@@ -21,6 +22,7 @@ import {
   Kbd,
 } from "@quicksort-sas/ui";
 import { norm } from "./assistant/mentions.ts";
+import { useAssistant } from "./assistant/AssistantProvider.tsx";
 
 /* Loose structural shapes — real rows from @quicksort/hr-db satisfy these. */
 export type SpotlightNavItem = {
@@ -129,6 +131,8 @@ export function SpotlightSearch({
   projects?: SpotlightProject[];
 }) {
   const [query, setQuery] = useState("");
+  const assistant = useAssistant();
+  const asked = query.trim();
   const openRef = useRef(open);
   openRef.current = open;
 
@@ -331,6 +335,21 @@ export function SpotlightSearch({
           className="border-0 shadow-none focus-visible:border-0 focus-visible:shadow-none"
         />
         <CommandList className="max-h-[min(60vh,28rem)]">
+          {assistant.enabled && asked && (
+            <CommandGroup heading="Ask the assistant">
+              <CommandItem
+                value="assistant:ask"
+                onSelect={() => {
+                  onOpenChange(false);
+                  assistant.ask(asked);
+                }}
+              >
+                <Sparkles />
+                <span className="min-w-0 flex-1 truncate">“{asked}” — ask the assistant</span>
+                <CommandShortcut>↵</CommandShortcut>
+              </CommandItem>
+            </CommandGroup>
+          )}
           <CommandEmpty>
             <div className="flex flex-col gap-1">
               <span className="font-medium text-foreground">No results for "{query.trim()}"</span>

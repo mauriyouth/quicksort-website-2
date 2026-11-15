@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Lock, RefreshCw, Save, Search } from 'lucide-react';
 import { Alert, AlertDescription, Button, Field, FieldLabel, InputGroup, InputGroupAddon, InputGroupInput } from '@quicksort-sas/ui';
 import { cn } from 'cn';
+import { useAssistant, useAssistantPage } from '../assistant/AssistantProvider';
 import { errorMessage } from '@quicksort/hr-db';
 import { z } from 'zod';
 import { EmptyState, PageAlerts } from '../ui';
@@ -210,6 +211,8 @@ export function CraScreen({ audience, draftOwner, linkBase, fixedEmployeeId, bas
     return () => window.removeEventListener('keydown', step);
   });
   return <section className="@container flex min-w-0 flex-col gap-6 tabular-nums">
+    {/* An embed (fixedEmployeeId) leaves the registration to its host, which knows the person. */}
+    {manageUrl && <CraAssistantPage reload={() => setRetry(value => value + 1)} />}
     {error && <div className="flex flex-col items-start gap-3">
       <PageAlerts error={error} />
       <Button variant="outline" onClick={() => setRetry(value => value + 1)}>Retry loading CRA</Button>
@@ -224,6 +227,12 @@ export function CraScreen({ audience, draftOwner, linkBase, fixedEmployeeId, bas
       <MonthEditor key={`${employeeId}:${month}`} employee={employee} month={month} months={monthChoices} onMonth={changeMonth} assignments={context.assignments} draftOwner={draftOwner} audience={audience} />
     </>}
   </section>;
+}
+
+/** Tells the assistant this is the CRA screen and how to reload it; renders nothing. */
+function CraAssistantPage({ reload }: { reload: () => void }) {
+  useAssistantPage({ page: 'CRA', reload });
+  return null;
 }
 
 function EmployeePicker({ employees, selectedId, onSelect }: { employees: Employee[]; selectedId: string; onSelect: (id: string) => void }) {
@@ -318,6 +327,7 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const { highlight } = useAssistant();
   const [duration, setDuration] = useState<Part>('full');
   const [weekends, setWeekends] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -632,7 +642,7 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
       {/* Side by side once the screen itself has room (≥ 48rem); the apply
           panel stacks under the calendar on narrow screens. */}
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_17rem] @5xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <section className="flex min-w-0 flex-col gap-2" aria-label="Calendar">
+        <section className={cn('flex min-w-0 flex-col gap-2', employee.id === highlight && 'bg-pivot/5 shadow-[inset_2px_0_0_var(--pivot)]')} aria-label="Calendar">
           <div className="grid gap-1.5 px-1 text-xs font-medium text-muted-foreground @lg:gap-2" style={gridColumns}>
             <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div>
             {weekends && <><div>Sat</div><div>Sun</div></>}

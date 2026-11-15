@@ -2900,6 +2900,8 @@ function ProjectForm({
           <aside className="grid min-w-0 items-start gap-4 @3xl:grid-cols-2 @5xl:grid-cols-1">
             {staffing && (
               <ProjectTeamCard
+                project={editing}
+                onChanged={onStaffingChanged}
                 team={staffing.assignments
                   .map((a) => ({
                     employeeId: a.employee_id,

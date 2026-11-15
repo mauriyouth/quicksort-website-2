@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useAssistant, useAssistantPage } from '../assistant/AssistantProvider';
 import { useSession } from '@clerk/react';
 import { Check, CheckCircle2, ChevronRight, Circle, Eye, Lock, Plus, Sparkles, AlertCircle, Search } from 'lucide-react';
 import { db, errorMessage } from '@quicksort/hr-db';
@@ -171,6 +172,14 @@ export function PersonWorkspace({
   const isEmployee = employees.length > 0;
   const assignments = context.workspace.assignments.filter(assignment => employees.some(employee => employee.id === assignment.employee_id));
   const craCount = useCraMonthCount(employees);
+  // The assistant reloads the workspace after an approved card; the CRA tab keeps its own month state, so it is remounted too.
+  const [craReload, setCraReload] = useState(0);
+  useAssistantPage({
+    page: 'People',
+    // The record id is the person's id: the server resolves the employment from it.
+    record: isEmployee ? { type: 'employee', id: person.id, label: person.full_name } : undefined,
+    reload: () => { void context.reload(); setCraReload(value => value + 1); }
+  });
   const tabs = [{
     key: 'profile',
     title: 'Profile'
@@ -213,7 +222,7 @@ export function PersonWorkspace({
       {activeTab === 'applications' && <Applications person={person} context={context} initialId={initialApplication} />}
       {activeTab === 'employment' && <Employments person={person} context={context} initialId={initialEmployment} />}
       {activeTab === 'projects' && <Assignments person={person} context={context} />}
-      {activeTab === 'cra' && <PersonCra person={person} context={context} />}
+      {activeTab === 'cra' && <PersonCra key={craReload} person={person} context={context} />}
       {activeTab === 'history' && <History person={person} context={context} />}
     </div>
   </div>;
@@ -1986,6 +1995,7 @@ function Assignments({
     count: history.filter(assignment => assignment.status === 'cancelled').length
   }];
   const projectTitle = (id: string) => workspace.projects.find(project => project.id === id)?.title ?? 'Project';
+  const { highlight } = useAssistant();
   return <>
     <Card role="region" aria-label="Staffing overview">
       <CardContent>
@@ -2045,7 +2055,7 @@ function Assignments({
           <AssignForm employee={employee} workspace={workspace} run={run} busy={busy} onDraft={setDraft} />
         </CardContent>
       </Card>)}
-      {open.map(assignment => <AssignmentCard key={assignment.id} assignment={assignment} workspace={workspace} run={run} busy={busy} openProject={openProject} />)}
+      {open.map(assignment => <AssignmentCard key={assignment.id} highlighted={assignment.employee_id === highlight} assignment={assignment} workspace={workspace} run={run} busy={busy} openProject={openProject} />)}
       {!open.length && <Empty>No active assignment. Use "Assign to project" above to commit this person to a project.</Empty>}
     </section>
     <Section title="Past assignments" detail="Ended and cancelled periods, including repeats.">
@@ -2115,12 +2125,14 @@ const durationLabel = (assignment: Assignment, day: string) => {
 };
 function AssignmentCard({
   assignment,
+  highlighted,
   workspace,
   run,
   busy,
   openProject
 }: {
   assignment: Assignment;
+  highlighted?: boolean;
   workspace: Workspace;
   run: RunCommand;
   busy: boolean;
@@ -2146,7 +2158,7 @@ function AssignmentCard({
   const limePct = endTime === null ? 0 : overdue
     ? Math.max(0, Math.min(100, Math.round(100 * plannedDays / Math.max(1, elapsedDays))))
     : Math.max(0, Math.min(100, Math.round(100 * Math.min(elapsedDays, plannedDays) / plannedDays)));
-  return <Card size="sm">
+  return <Card size="sm" className={highlighted ? 'bg-pivot/5 shadow-[inset_2px_0_0_var(--pivot)]' : undefined}>
     <CardHeader>
       <CardHeading level={3} className="flex min-w-0 flex-wrap items-center gap-2">
         {project && openProject ? <button type="button" className="cursor-pointer text-left underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => openProject(project.id)} title="Open project in Sales">{project.title}</button> : project?.title ?? 'Project'}

@@ -39,6 +39,7 @@ import {
   type Assignment,
 } from "../hr/data";
 import { DateField } from "../DateField";
+import { useAssistant, useAssistantPage } from "../assistant/AssistantProvider";
 import { money } from "./data";
 import { cappedBillableDays } from "./billable-cap";
 import { lineDays, openDaysBetween, type PricingLine } from "./pricing-lines";
@@ -240,6 +241,7 @@ export function LineStaffingPanel({
   onChanged: () => void;
 }) {
   const today = todayISO();
+  const { highlight } = useAssistant();
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState("");
   const [query, setQuery] = useState("");
@@ -485,7 +487,12 @@ export function LineStaffingPanel({
                 : 0;
             return (
               <li className="flex min-w-0 flex-col gap-2" key={a.id}>
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg border border-border px-2.5 py-2">
+                <div
+                  className={cn(
+                    "flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg border border-border px-2.5 py-2",
+                    a.employee_id === highlight && "bg-pivot/5 shadow-[inset_2px_0_0_var(--pivot)]",
+                  )}
+                >
                   <Initials name={name} />
                   <span className="min-w-0 flex-[1_1_120px] truncate text-[13px] font-medium">
                     {name}
@@ -1178,9 +1185,14 @@ function AssignmentEditForm({
  * assignment, plus the days no one covers yet.
  */
 export function ProjectTeamCard({
+  project,
+  onChanged,
   team,
   unstaffedDays,
 }: {
+  project: { id: string; title: string };
+  /** Reloads the project after the assistant changes its staffing. */
+  onChanged: () => void;
   team: {
     employeeId: string;
     name: string;
@@ -1191,6 +1203,12 @@ export function ProjectTeamCard({
   }[];
   unstaffedDays: number;
 }) {
+  useAssistantPage({
+    page: "Projects",
+    record: { type: "project", id: project.id, label: project.title },
+    reload: onChanged,
+  });
+  const { highlight } = useAssistant();
   return (
     <Card size="sm" role="region" aria-label="Team on this contract">
       <CardHeader>
@@ -1211,7 +1229,10 @@ export function ProjectTeamCard({
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {team.map((t, i) => (
               <li
-                className="flex min-w-0 items-center gap-2.5 rounded-lg bg-muted/60 px-2.5 py-2"
+                className={cn(
+                  "flex min-w-0 items-center gap-2.5 rounded-lg bg-muted/60 px-2.5 py-2",
+                  t.employeeId === highlight && "bg-pivot/5 shadow-[inset_2px_0_0_var(--pivot)]",
+                )}
                 key={`${t.employeeId}-${t.line}-${i}`}
               >
                 <Initials name={t.name} />

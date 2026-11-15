@@ -16,6 +16,7 @@ test.beforeAll(async () => {
     import { Users } from '${process.cwd()}/apps/admin/node_modules/lucide-react';
     import { AdminShell } from '@app/AdminShell';
     import { AssistantProvider, useAssistant, useAssistantPage } from '@app/assistant/AssistantProvider';
+    import { SpotlightSearch } from '@app/SpotlightSearch';
     const enabled = new URLSearchParams(location.search).get('disabled') !== '1';
     const employees = [
       { id: '${EMPLOYEE}', person_id: '${PERSON}', full_name: 'Amadou DIALLO', email: 'amadou@example.invalid', stage: 'active' },
@@ -25,13 +26,18 @@ test.beforeAll(async () => {
     function Page() {
       const [reloads, setReloads] = useState(0);
       useAssistantPage({ page: 'People', record: { type: 'employee', id: '${PERSON}', label: 'Amadou DIALLO' }, reload: () => setReloads(n => n + 1) });
-      const { ask } = useAssistant();
+      const { ask, highlight } = useAssistant();
       // Stands in for Spotlight's "Ask" (Task 7).
-      return <><p>Reloaded {reloads} times</p><button onClick={() => ask('Who is free next month?')}>Page question</button></>;
+      return <><p>Reloaded {reloads} times</p><p data-testid="highlight">{highlight ?? 'none'}</p><button onClick={() => ask('Who is free next month?')}>Page question</button></>;
+    }
+    function Spot() {
+      const [open, setOpen] = useState(false);
+      return <SpotlightSearch open={open} onOpenChange={setOpen} onNavigate={() => {}} nav={[{ id: 'people', href: '/hr/people', label: 'People', icon: Users }]} salesPeople={[]} candidates={[]} employees={employees} opportunities={[]} jobs={[]} requests={[]} projects={projects} />;
     }
     createRoot(document.getElementById('root')).render(
       <AssistantProvider enabled={enabled} employees={employees} projects={projects}>
         <AdminShell portal="Admin" email="admin@example.invalid" nav={[{ id: 'people', href: '/hr/people', label: 'People', icon: Users }]} current="people" onNavigate={() => {}}>
+          <Spot />
           <Page />
         </AdminShell>
       </AssistantProvider>
@@ -176,6 +182,8 @@ test('@ mentions, a read step, cards that approve and skip, and results sent bac
   await expect(first.getByText('Leave saved')).toBeVisible();
   expect(saves).toEqual([{ target_employee: EMPLOYEE, target_month: '2026-11-01', expected_version: 3, entries: (proposals[0].execute as { entries: unknown[] }).entries }]);
   await expect(page.getByText('Reloaded 1 times')).toBeVisible();
+  // Rows are matched on the employment id (refresh.employeeId), not the person id.
+  await expect(page.getByTestId('highlight')).toHaveText(EMPLOYEE);
   await expect(second.getByRole('button', { name: 'Approve' })).toHaveClass(/bg-pivot/);
 
   await second.getByRole('button', { name: 'Skip' }).click();
@@ -259,6 +267,48 @@ test('ask() while a reply is streaming waits for it, then sends', async ({ page 
   expect(last.parts[0].text).toBe('Who is free next month?');
   // The first exchange completed before the queued question went out.
   expect(requests[1].body.messages.map(m => m.role)).toEqual(['user', 'assistant', 'user']);
+});
+
+test('Spotlight: the Ask group comes first and ↵ sends the query to the assistant', async ({ page }) => {
+  const { requests } = await mock(page, [{ body: okReply }]);
+  await page.goto(harness.url);
+  await page.keyboard.press('ControlOrMeta+k');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox').fill('congés Amadou');
+  const groups = dialog.locator('[cmdk-group]');
+  await expect(groups.first()).toContainText('Ask the assistant');
+  await expect(groups.first().getByRole('option')).toHaveText(/“congés Amadou” — ask the assistant/);
+  await expect(groups.first().getByRole('option')).toContainText('↵');
+  await expect(groups).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0].body.messages.at(-1)!.parts[0].text).toBe('congés Amadou');
+  expect(requests[0].body.context).toEqual({ page: 'People', record: { type: 'employee', id: PERSON, label: 'Amadou DIALLO' } });
+  await expect(panel(page).getByText('Noted.')).toBeVisible();
+});
+
+test('Spotlight: the Ask group stays above record results', async ({ page }) => {
+  await mock(page);
+  await page.goto(harness.url);
+  await page.keyboard.press('ControlOrMeta+k');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox').fill('amadou');
+  const groups = dialog.locator('[cmdk-group]');
+  await expect(groups).toHaveCount(2);
+  await expect(groups.nth(0)).toContainText('Ask the assistant');
+  await expect(groups.nth(1)).toContainText('Employees');
+});
+
+test('Spotlight: no Ask group when the assistant is disabled', async ({ page }) => {
+  await page.goto(`${harness.url}?disabled=1`);
+  await expect(page.getByText('Reloaded 0 times')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox').fill('congés Amadou');
+  await expect(dialog.getByText('No results for')).toBeVisible();
+  await expect(dialog.getByText('Ask the assistant')).toHaveCount(0);
 });
 
 test('disabled: no Ask button and ⌘J does nothing', async ({ page }) => {

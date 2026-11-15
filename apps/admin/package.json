@@ -21,6 +21,7 @@
   "private": true,
   "dependencies": {
     "@ai-sdk/openai": "4.0.60",
+    "@ai-sdk/react": "4.0.96",
     "@clerk/react": "6.15.1",
     "@quicksort-sas/ui": "0.1.0",
     "@quicksort/candidate-db": "workspace:*",

@@ -16,6 +16,7 @@ import { CompanyAdmin } from "./ops/CompanyAdmin";
 import { PipelineBoard } from "./sales/PipelineBoard";
 import { SalesDashboard } from "./sales/SalesDashboard";
 import { AdminShell } from "./AdminShell";
+import { AssistantProvider } from "./assistant/AssistantProvider";
 import { SectionHeader, SALES_TABS, HR_TABS, OPS_TABS, type SectionTab } from "./SectionHeader";
 import { SettingsPage, type SettingsSection } from "./SettingsPage";
 import { Clients } from "./sales/Clients";
@@ -543,7 +544,9 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         : tab === "account"
           ? role === "admin" ? SETTINGS_TABS : SETTINGS_TABS.filter((t) => t.id !== "signatures")
           : [];
+  const spotlightEmployees = (hr?.employees || []).map(e => ({ id: e.id, person_id: e.person_id, full_name: hrPeople.find(p => p.id === e.person_id)?.full_name || "Person", email: hrPeople.find(p => p.id === e.person_id)?.email || "", stage: e.status, status: e.status }));
   return (
+    <AssistantProvider enabled={role === "admin" || role === "hr"} employees={spotlightEmployees} projects={projects}>
     <AdminShell
       portal="Admin"
       email={email}
@@ -567,7 +570,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         nav={workspaceNav}
         salesPeople={salesPeople}
         candidates={pipeline.map(a => ({ id: a.id, person_id: a.person_id, full_name: hrPeople.find(p => p.id === a.person_id)?.full_name || "Person", email: hrPeople.find(p => p.id === a.person_id)?.email || "", stage: a.stage }))}
-        employees={(hr?.employees || []).map(e => ({ id: e.id, person_id: e.person_id, full_name: hrPeople.find(p => p.id === e.person_id)?.full_name || "Person", email: hrPeople.find(p => p.id === e.person_id)?.email || "", stage: e.status, status: e.status }))}
+        employees={spotlightEmployees}
         opportunities={opportunities}
         jobs={jobs}
         requests={requests}
@@ -1165,5 +1168,6 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         </p>
       )}
     </AdminShell>
+    </AssistantProvider>
   );
 }

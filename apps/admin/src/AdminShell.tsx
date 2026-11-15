@@ -10,7 +10,7 @@
  */
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { useClerk } from "@clerk/react";
-import { LogOut, Moon, Search, Sun } from "lucide-react";
+import { LogOut, Moon, Search, Sparkles, Sun } from "lucide-react";
 import {
   Button,
   Kbd,
@@ -35,6 +35,8 @@ import {
 } from "@quicksort-sas/ui";
 import { Empty, Notice, getTheme, setTheme, type ShellNavItem } from "@quicksort/hr-ui";
 import { errorMessage } from "@quicksort/hr-db";
+import { useAssistantInternal } from "./assistant/AssistantProvider.tsx";
+import { AssistantPanel } from "./assistant/AssistantPanel.tsx";
 
 const COLLAPSED_KEY = "qs-shell-collapsed";
 
@@ -80,19 +82,24 @@ export function AdminShell({
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
           <SidebarTrigger className="-ml-1 text-muted-foreground" />
           <div className="min-w-0 flex-1 self-stretch">{header}</div>
+          <AskButton />
           <ThemeSwitch />
         </header>
-        {/* my-0: legacy .content uses `margin: auto`, which would centre short
-            pages vertically inside the flex-column inset. */}
-        <main className="content admin-content my-0 w-full">
-          {current === "not-found" ? (
-            <Empty title="Page not found" action={<a href={nav[0].href}>Return to your workspace</a>}>
-              Choose a section from the navigation.
-            </Empty>
-          ) : (
-            children
-          )}
-        </main>
+        {/* The assistant docks as a right column beside the page. */}
+        <div className="flex min-w-0 flex-1">
+          {/* my-0: legacy .content uses `margin: auto`, which would centre short
+              pages vertically inside the flex-column inset. */}
+          <main className="content admin-content my-0 w-full min-w-0">
+            {current === "not-found" ? (
+              <Empty title="Page not found" action={<a href={nav[0].href}>Return to your workspace</a>}>
+                Choose a section from the navigation.
+              </Empty>
+            ) : (
+              children
+            )}
+          </main>
+          <AssistantPanel />
+        </div>
       </SidebarInset>
     </SidebarProvider>
   );
@@ -193,6 +200,26 @@ function AdminSidebar({
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
+  );
+}
+
+/** Opens the assistant (⌘J); only rendered when the assistant is enabled for this role. */
+function AskButton() {
+  const assistant = useAssistantInternal();
+  if (!assistant?.enabled) return null;
+  return (
+    <Button
+      ref={assistant.triggerRef}
+      variant="outline"
+      size="sm"
+      aria-pressed={assistant.open}
+      onClick={assistant.toggle}
+      className={assistant.open ? "bg-accent" : undefined}
+    >
+      <Sparkles />
+      Ask
+      <Kbd className="hidden sm:inline-flex">⌘J</Kbd>
+    </Button>
   );
 }
 

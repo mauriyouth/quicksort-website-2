@@ -1,0 +1,262 @@
+/**
+ * The in-app assistant's state: the chat (AI SDK useChat against
+ * /api/assistant), the open/closed panel and its ⌘J shortcut, the page the
+ * user is on (registered by pages through useAssistantPage), and the state of
+ * every action card. Card outcomes are queued and travel to the model as
+ * `data-action-result` parts on the next user message.
+ */
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import { getSessionToken } from "@quicksort/hr-db";
+import type { SpotlightEmployee, SpotlightProject } from "../SpotlightSearch.tsx";
+import type { Mention } from "./mentions.ts";
+import type { Proposal } from "./proposal.ts";
+import { executeProposal } from "./execute.ts";
+
+export type CardStatus = "pending" | "running" | "done" | "failed" | "skipped";
+export type CardState = { status: CardStatus; detail: string; edits: Record<string, string> };
+type PageInfo = { page: string; record?: Mention; reload?: () => void };
+type ActionResult = { type: "data-action-result"; data: { id: string; outcome: "done" | "failed" | "skipped"; detail: string } };
+
+type AssistantValue = {
+  enabled: boolean;
+  open: boolean;
+  setOpen(v: boolean): void;
+  ask(text: string): void;
+  highlight: string | null;
+};
+type InternalValue = AssistantValue & {
+  close(): void;
+  toggle(): void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  employees: SpotlightEmployee[];
+  projects: SpotlightProject[];
+  messages: UIMessage[];
+  busy: boolean;
+  error: string | null;
+  send(text: string): void;
+  stop(): void;
+  newChat(): void;
+  page: string;
+  record: Mention | undefined;
+  removeRecord(): void;
+  card(id: string): CardState;
+  approve(p: Proposal): void;
+  skip(p: Proposal): void;
+  edit(id: string, key: string, value: string): void;
+};
+
+const AssistantContext = createContext<InternalValue | null>(null);
+const DEFAULT_PAGE = "Workspace";
+const PENDING: CardState = { status: "pending", detail: "", edits: {} };
+
+/** Non-2xx replies are JSON `{ error }`; the transport surfaces the raw body as the message. */
+function errorText(error: Error | undefined): string | null {
+  if (!error) return null;
+  try {
+    const body = JSON.parse(error.message) as { error?: unknown };
+    if (typeof body.error === "string") return body.error;
+  } catch { /* not JSON: a stream error already carries the copy */ }
+  return error.message || "The assistant could not answer. Try again.";
+}
+
+export function AssistantProvider({
+  enabled,
+  employees,
+  projects,
+  children,
+}: {
+  enabled: boolean;
+  employees: SpotlightEmployee[];
+  projects: SpotlightProject[];
+  children: ReactNode;
+}) {
+  const [open, setOpenState] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
+  const [dismissedRecord, setDismissedRecord] = useState<string | null>(null);
+  const [cards, setCards] = useState<Record<string, CardState>>({});
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const reloadRef = useRef<(() => void) | undefined>(undefined);
+  const results = useRef(new Map<string, ActionResult>());
+
+  const record = pageInfo?.record && pageInfo.record.id !== dismissedRecord ? pageInfo.record : undefined;
+  const context = { page: pageInfo?.page || DEFAULT_PAGE, ...(record ? { record: { type: record.type, id: record.id, label: record.label } } : {}) };
+  const contextRef = useRef(context);
+  contextRef.current = context;
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/assistant",
+        headers: async () => ({ Authorization: `Bearer ${(await getSessionToken()) ?? ""}` }),
+        body: () => ({ context: contextRef.current }),
+      }),
+    [],
+  );
+  const chat = useChat({ transport });
+  const busy = chat.status === "submitted" || chat.status === "streaming";
+
+  const setOpen = useCallback((v: boolean) => setOpenState(v), []);
+  const close = useCallback(() => {
+    setOpenState(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }, []);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const toggle = useCallback(() => (openRef.current ? close() : setOpenState(true)), [close]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        toggle();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [enabled, toggle]);
+
+  const { sendMessage } = chat;
+  const send = useCallback(
+    (text: string) => {
+      const body = text.trim();
+      if (!body) return;
+      const queued = [...results.current.values()];
+      results.current.clear();
+      void sendMessage({ parts: [{ type: "text", text: body }, ...queued] });
+    },
+    [sendMessage],
+  );
+  const ask = useCallback(
+    (text: string) => {
+      if (!enabled) return;
+      setOpenState(true);
+      send(text);
+    },
+    [enabled, send],
+  );
+
+  const update = (id: string, next: Partial<CardState>) =>
+    setCards((all) => ({ ...all, [id]: { ...(all[id] ?? PENDING), ...next } }));
+  const queue = (id: string, outcome: ActionResult["data"]["outcome"], detail: string) =>
+    results.current.set(id, { type: "data-action-result", data: { id, outcome, detail } });
+
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
+  const approve = useCallback(async (p: Proposal) => {
+    const current = cardsRef.current[p.id] ?? PENDING;
+    if (current.status === "running" || current.status === "done") return;
+    update(p.id, { status: "running", detail: "" });
+    const outcome = await executeProposal(p, current.edits);
+    update(p.id, { status: outcome.status, detail: outcome.detail });
+    queue(p.id, outcome.status, outcome.detail);
+    if (outcome.status === "done") {
+      reloadRef.current?.();
+      setHighlight(p.refresh.employeeId);
+    }
+  }, []);
+  const skip = useCallback((p: Proposal) => {
+    update(p.id, { status: "skipped", detail: "" });
+    queue(p.id, "skipped", "");
+  }, []);
+  const edit = useCallback((id: string, key: string, value: string) => {
+    setCards((all) => {
+      const card = all[id] ?? PENDING;
+      return { ...all, [id]: { ...card, edits: { ...card.edits, [key]: value } } };
+    });
+  }, []);
+
+  const { setMessages, stop } = chat;
+  const newChat = useCallback(() => {
+    void stop();
+    setMessages([]);
+    setCards({});
+    results.current.clear();
+    setHighlight(null);
+    setDismissedRecord(null);
+  }, [setMessages, stop]);
+
+  const value: InternalValue = {
+    enabled,
+    open: enabled && open,
+    setOpen,
+    ask,
+    highlight,
+    close,
+    toggle,
+    triggerRef,
+    employees,
+    projects,
+    messages: chat.messages,
+    busy,
+    error: errorText(chat.error),
+    send,
+    stop: () => void stop(),
+    newChat,
+    page: context.page,
+    record,
+    removeRecord: () => record && setDismissedRecord(record.id),
+    card: (id) => cards[id] ?? PENDING,
+    approve: (p) => void approve(p),
+    skip,
+    edit,
+  };
+  // Pages register through this setter; kept stable so their effects do not loop.
+  const register = useCallback((info: PageInfo | null) => {
+    reloadRef.current = info?.reload;
+    setPageInfo((prev) =>
+      prev?.page === info?.page && prev?.record?.id === info?.record?.id && prev?.record?.label === info?.record?.label ? prev : info,
+    );
+  }, []);
+  return (
+    <RegisterContext.Provider value={register}>
+      <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>
+    </RegisterContext.Provider>
+  );
+}
+
+const RegisterContext = createContext<((info: PageInfo | null) => void) | null>(null);
+
+const DISABLED: AssistantValue = { enabled: false, open: false, setOpen: () => {}, ask: () => {}, highlight: null };
+
+export function useAssistant(): AssistantValue {
+  const value = useContext(AssistantContext);
+  if (!value) return DISABLED;
+  const { enabled, open, setOpen, ask, highlight } = value;
+  return { enabled, open, setOpen, ask, highlight };
+}
+
+/** For the shell and the panel: the full assistant state, or null outside the provider. */
+export function useAssistantInternal(): InternalValue | null {
+  return useContext(AssistantContext);
+}
+
+/** Pages call this so the assistant knows where the user is and can reload the page after an action. */
+export function useAssistantPage(page: { page: string; record?: Mention; reload?: () => void }): void {
+  const register = useContext(RegisterContext);
+  const reload = useRef(page.reload);
+  reload.current = page.reload;
+  const { type, id, label } = page.record ?? {};
+  useEffect(() => {
+    if (!register) return;
+    register({
+      page: page.page,
+      record: type && id && label ? { type, id, label } : undefined,
+      reload: () => reload.current?.(),
+    });
+    return () => register(null);
+  }, [register, page.page, type, id, label]);
+}

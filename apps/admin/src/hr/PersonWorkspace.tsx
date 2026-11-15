@@ -172,7 +172,7 @@ export function PersonWorkspace({
   const isEmployee = employees.length > 0;
   const assignments = context.workspace.assignments.filter(assignment => employees.some(employee => employee.id === assignment.employee_id));
   const craCount = useCraMonthCount(employees);
-  // The assistant reloads the workspace after an approved card; the CRA tab keeps its own month state, so it is remounted too.
+  // The assistant reloads the workspace after an approved card; the CRA tab keeps its own month state, so it is told to refetch in place.
   const [craReload, setCraReload] = useState(0);
   useAssistantPage({
     page: 'People',
@@ -222,7 +222,7 @@ export function PersonWorkspace({
       {activeTab === 'applications' && <Applications person={person} context={context} initialId={initialApplication} />}
       {activeTab === 'employment' && <Employments person={person} context={context} initialId={initialEmployment} />}
       {activeTab === 'projects' && <Assignments person={person} context={context} />}
-      {activeTab === 'cra' && <PersonCra key={craReload} person={person} context={context} />}
+      {activeTab === 'cra' && <PersonCra reloadSignal={craReload} person={person} context={context} />}
       {activeTab === 'history' && <History person={person} context={context} />}
     </div>
   </div>;
@@ -2452,10 +2452,12 @@ function AssignmentClose({
 }
 function PersonCra({
   person,
-  context
+  context,
+  reloadSignal
 }: {
   person: Person;
   context: RecordContext;
+  reloadSignal: number;
 }) {
   const employees = context.workspace.employees.filter(employee => employee.person_id === person.id).sort((a, b) => b.start_date.localeCompare(a.start_date));
   const preferred = employees.find(employee => employee.status !== 'ended') ?? employees[0];
@@ -2469,7 +2471,7 @@ function PersonCra({
         {employees.map(employee => <NativeSelectOption value={employee.id} key={employee.id}>{employee.role} · {date(employee.start_date)}{employee.end_date && ` to ${date(employee.end_date)}`} · {label(employee.status)}</NativeSelectOption>)}
       </NativeSelect>
     </UiField>}
-    <CraScreen audience="admin" draftOwner={context.actorEmail} fixedEmployeeId={current.id} basePath={`/hr/people/${person.id}/cra`} />
+    <CraScreen audience="admin" draftOwner={context.actorEmail} fixedEmployeeId={current.id} basePath={`/hr/people/${person.id}/cra`} reloadSignal={reloadSignal} />
   </>;
 }
 function History({

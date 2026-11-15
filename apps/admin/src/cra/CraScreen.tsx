@@ -88,7 +88,7 @@ function activityName(value: ActivityValue, projects: Assignment[], labels: Stat
   return project ? `Client Project ${project.title} (${project.client_name})` : 'Client Project';
 }
 
-export function CraScreen({ audience, draftOwner, linkBase, fixedEmployeeId, basePath }: { audience: 'admin' | 'employee'; draftOwner: string; linkBase?: string; fixedEmployeeId?: string; basePath?: string }) {
+export function CraScreen({ audience, draftOwner, linkBase, fixedEmployeeId, basePath, reloadSignal }: { audience: 'admin' | 'employee'; draftOwner: string; linkBase?: string; fixedEmployeeId?: string; basePath?: string; reloadSignal?: number }) {
   // Shareable selection links: standalone screens use the /hr/cra/<id> path,
   // embedded screens (People view) keep the current page and store the id in
   // the ?cra= query parameter. A record-level embedding pins one employee and
@@ -131,6 +131,13 @@ export function CraScreen({ audience, draftOwner, linkBase, fixedEmployeeId, bas
   const [month, setMonthState] = useState(() => readPathMonth() || readQueryMonth() || currentMonth());
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  // A host bumps reloadSignal to refetch in place: the viewed month and employee are kept.
+  const seenSignal = useRef(reloadSignal);
+  useEffect(() => {
+    if (seenSignal.current === reloadSignal) return;
+    seenSignal.current = reloadSignal;
+    setRetry(value => value + 1);
+  }, [reloadSignal]);
   useEffect(() => {
     let cancelled = false;
     setError(''); setContext(null);

@@ -5,6 +5,7 @@ import { accruesLeave, listMonths, monthSchema, partSchema } from "../../src/cra
 import { storedPricingLines } from "../../src/sales/pricing-lines.ts";
 import { buildLeaveProposals } from "../../src/assistant/leave.ts";
 import { buildAssignmentProposal } from "../../src/assistant/staffing.ts";
+import { parisDate } from "./dates.ts";
 import { loadBalances, loadCraMonth, loadSalesProjects, loadWorkspace, resolveEmployment, type Workspace } from "./reads.ts";
 
 /**
@@ -25,7 +26,6 @@ const matches = (query: string, ...fields: (string | null | undefined)[]) => {
   const haystack = fold(fields.filter(Boolean).join(" "));
   return fold(query).split(/\s+/).filter(Boolean).every(token => haystack.includes(token));
 };
-const today = () => new Date().toISOString().slice(0, 10);
 const covers = (a: { start_date: string; end_date: string | null }, day: string) => a.start_date <= day && (a.end_date ?? "9999-12-31") >= day;
 // hr_command counts these toward the 100% cap.
 const CONSUMES_CAPACITY = ["reserved", "confirmed", "active", "completed"];
@@ -115,7 +115,7 @@ export function createTools(client: SupabaseClient): ToolSet {
         const { employee, workspace } = found;
         const titles = new Map(workspace.projects.map(p => [p.id, p.title]));
         const mine = workspace.assignments.filter(a => a.employee_id === employee.id);
-        const day = today();
+        const day = parisDate();
         const load = mine.filter(a => CONSUMES_CAPACITY.includes(a.status) && covers(a, day)).reduce((sum, a) => sum + a.allocation_pct, 0);
         return {
           employee_id: employee.id, today: day, allocation_today_pct: load, free_today_pct: Math.max(0, 100 - load),

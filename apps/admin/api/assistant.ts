@@ -5,6 +5,7 @@ import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from 
 import { z } from "zod";
 import { classifyAiFailure } from "../server/ai-failure.ts";
 import { loadAiSettings } from "../server/ai-settings.ts";
+import { parisDate } from "../server/assistant/dates.ts";
 import { buildInstructions } from "../server/assistant/instructions.ts";
 import { createTools } from "../server/assistant/tools.ts";
 
@@ -58,7 +59,7 @@ export function createAssistant(deps = { createClient, streamText, loadAiSetting
       model = settings.model;
       const result = deps.streamText({
         model: createOpenAI({ apiKey: settings.apiKey })(settings.model),
-        system: buildInstructions(input.data.context, new Date().toISOString().slice(0, 10)),
+        system: buildInstructions(input.data.context, parisDate()),
         messages: await convertToModelMessages(input.data.messages as UIMessage[], { convertDataPart }),
         tools: createTools(client),
         stopWhen: stepCountIs(8),

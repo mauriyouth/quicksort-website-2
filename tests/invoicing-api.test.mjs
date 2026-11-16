@@ -37,21 +37,22 @@ function remoteInvoice(overrides = {}) {
 }
 
 // In-memory Supabase: tables are arrays, filters are applied, writes are logged in `ops`.
-function memoryClient(tables, ops, { failures = {}, hooks = {} } = {}) {
+function memoryClient(tables, ops, { failures = {}, hooks = {}, reads = [] } = {}) {
   let seq = 0;
   const copy = (r) => ({ ...r });
   return {
     rpc: async () => ({ data: "user-1", error: null }),
     from(table) {
       const filters = [];
+      const used = []; // filters applied, as [op, column, value]: lets tests check a select is bounded
       let mode = "select", payload, options, returning = false, single = null, orderBy = null, window = null;
-      const cmp = (fn) => (c, v) => { filters.push((r) => fn(r[c], v)); return q; };
+      const cmp = (op, fn) => (c, v) => { used.push([op, c, v]); filters.push((r) => fn(r[c], v)); return q; };
       const q = {
         select() { if (mode !== "select") returning = true; return q; },
-        eq: cmp((a, b) => a === b), neq: cmp((a, b) => a !== b), in: cmp((a, b) => b.includes(a)),
-        gte: cmp((a, b) => a != null && a >= b), lte: cmp((a, b) => a != null && a <= b),
-        gt: cmp((a, b) => a != null && a > b), lt: cmp((a, b) => a != null && a < b),
-        is: cmp((a, b) => (a ?? null) === b),
+        eq: cmp("eq", (a, b) => a === b), neq: cmp("neq", (a, b) => a !== b), in: cmp("in", (a, b) => b.includes(a)),
+        gte: cmp("gte", (a, b) => a != null && a >= b), lte: cmp("lte", (a, b) => a != null && a <= b),
+        gt: cmp("gt", (a, b) => a != null && a > b), lt: cmp("lt", (a, b) => a != null && a < b),
+        is: cmp("is", (a, b) => (a ?? null) === b),
         order(c, o = {}) { orderBy = { c, asc: o.ascending !== false }; return q; },
         limit() { return q; },
         range(from, to) { window = [from, to + 1]; return q; },
@@ -76,6 +77,7 @@ function memoryClient(tables, ops, { failures = {}, hooks = {} } = {}) {
         const failure = failures[`${table}.${mode}`];
         if (failure) return { data: null, error: failure };
         if (mode === "select") {
+          reads.push({ table, filters: used, range: window });
           const list = rows.filter(match).map(copy);
           if (orderBy) list.sort((a, b) => ((a[orderBy.c] ?? "") < (b[orderBy.c] ?? "") ? -1 : (a[orderBy.c] ?? "") > (b[orderBy.c] ?? "") ? 1 : 0) * (orderBy.asc ? 1 : -1));
           return shape(window ? list.slice(...window) : list);
@@ -146,7 +148,8 @@ function fixture({ admin = true, saved = true, accountsError = null, productLink
   };
   const ops = [];
   const calls = [];
-  const client = memoryClient(tables, ops, { failures, hooks });
+  const reads = [];
+  const client = memoryClient(tables, ops, { failures, hooks, reads });
   const base = {
     name: "qonto",
     listPaymentAccounts: async () => { if (accountsError) throw accountsError; return [{ iban: "FR76", name: "Main" }]; },
@@ -167,7 +170,7 @@ function fixture({ admin = true, saved = true, accountsError = null, productLink
   const provider = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, typeof v === "function" ? (...args) => { calls.push({ name: k, args }); return v(...args); } : v]));
   const count = (name) => calls.filter((c) => c.name === name).length;
   const handler = createInvoicingHandler({ createClient: () => client, createProvider: () => provider, now: () => new Date("2026-10-28T09:00:00Z") });
-  return { ops, tables, calls, count, async request(method, { query, body } = {}) {
+  return { ops, tables, calls, reads, count, async request(method, { query, body } = {}) {
     const response = { code: 0, body: null, setHeader() {}, status(code) { this.code = code; return this; }, json(b) { this.body = b; } };
     await handler({ method, query, body, headers: { authorization: "Bearer t" } }, response);
     return response;
@@ -568,7 +571,8 @@ test("invoice resource returns lines and events", async () => {
 const credit = (o = {}) => ({ id: "t1", settledAt: "2026-11-12T10:00:00Z", amountCents: 720000, currency: "EUR", counterparty: "Acme", label: "VIR", reference: null, note: null, ...o });
 const openInvoice = (o = {}) => craInvoice({ status: "finalized", number: "F-2026-041", issue_date: "2026-10-31", total_ttc: 7200, ...o });
 const payFixture = (o = {}) => fixture({
-  invoices: [openInvoice(o.invoice ?? {})],
+  invoices: o.invoices ?? [openInvoice(o.invoice ?? {})],
+  failures: o.failures,
   provider: { listCredits: async () => ({ credits: [credit()], truncated: false }), getCredit: async () => credit(), ...(o.provider ?? {}) },
 });
 const PAY = { action: "mark_paid_from_credit", invoiceId: "inv-1", creditId: "t1" };
@@ -588,7 +592,7 @@ test("payments lists credits with ranked candidates", async () => {
 });
 test("payments skips credits already used in a marked_paid event", async () => {
   const f = payFixture();
-  f.tables.invoice_events.push({ invoice_id: "inv-x", kind: "marked_paid", detail: { creditId: "t1" } });
+  f.tables.invoice_events.push({ invoice_id: "inv-x", kind: "marked_paid", created_at: "2026-11-13T09:00:00.000Z", detail: { creditId: "t1" } });
   const r = await f.request("GET", { query: { resource: "payments" } });
   assert.equal(r.body.matched.length, 0);
   assert.equal(r.body.unmatched.length, 0);
@@ -638,7 +642,7 @@ test("mark_paid_from_credit needs a finalized invoice", async () => {
 });
 test("mark_paid_from_credit refuses a credit already used", async () => {
   const f = payFixture();
-  f.tables.invoice_events.push({ invoice_id: "inv-x", kind: "marked_paid", detail: { creditId: "t1" } });
+  f.tables.invoice_events.push({ invoice_id: "inv-x", kind: "marked_paid", created_at: "2026-11-13T09:00:00.000Z", detail: { creditId: "t1" } });
   const r = await f.request("POST", { body: PAY });
   assert.equal(r.code, 409);
   assert.equal(f.count("markPaid"), 0);
@@ -657,4 +661,68 @@ test("mark_paid_from_credit: unknown or non-completed credit is 404", async () =
     assert.equal(r.code, 404);
     assert.equal(r.body.error, "Payment not found in Qonto.");
   }
+});
+
+// Every invoices / invoice_events read made by the payments code must be bounded (PostgREST caps at 1000 rows).
+const bounded = (read) => read.range !== null
+  || read.filters.some(([op, c]) => (op === "gte" || op === "gt") && ["created_at", "paid_at"].includes(c));
+test("payments reads only bounded slices of invoices and events", async () => {
+  const f = payFixture();
+  await f.request("GET", { query: { resource: "payments" } });
+  const reads = f.reads.filter((r) => r.table === "invoices" || r.table === "invoice_events");
+  assert.ok(reads.length >= 2);
+  for (const read of reads) assert.ok(bounded(read), `unbounded read of ${read.table}: ${JSON.stringify(read.filters)}`);
+  const events = reads.find((r) => r.table === "invoice_events");
+  assert.ok(events.filters.some(([op, c, v]) => op === "gte" && c === "created_at" && v <= "2026-08-29"));
+});
+test("payments: an old marked_paid event before the window changes nothing", async () => {
+  const f = payFixture();
+  f.tables.invoice_events.push({ invoice_id: "inv-old", kind: "marked_paid", created_at: "2025-01-10T09:00:00.000Z", detail: { creditId: "ancient" } });
+  const r = await f.request("GET", { query: { resource: "payments" } });
+  assert.equal(r.code, 200);
+  assert.equal(r.body.matched.length, 1);
+  assert.equal(r.body.matched[0].credit.id, "t1");
+});
+test("payments: paid invoices are read only near the window, open ones in pages", async () => {
+  const f = payFixture({ invoices: [
+    openInvoice(),
+    openInvoice({ id: "inv-paid-old", status: "paid", paid_at: "2025-03-01", total_ttc: 1 }),
+  ] });
+  const r = await f.request("GET", { query: { resource: "payments" } });
+  assert.equal(r.body.openInvoices.length, 1);
+  const invoiceReads = f.reads.filter((x) => x.table === "invoices");
+  assert.ok(invoiceReads.some((x) => x.filters.some(([op, c, v]) => op === "eq" && c === "status" && v === "finalized") && x.range));
+  assert.ok(invoiceReads.some((x) => x.filters.some(([op, c, v]) => op === "gte" && c === "paid_at" && v === "2026-08-24")));
+});
+test("payments: a credit with every candidate claimed elsewhere has topClaimed", async () => {
+  const f = payFixture({ provider: { listCredits: async () => ({ credits: [credit(), credit({ id: "t0", settledAt: "2026-11-01T10:00:00Z" })], truncated: false }) } });
+  const r = await f.request("GET", { query: { resource: "payments" } });
+  const byId = Object.fromEntries(r.body.matched.map((m) => [m.credit.id, m]));
+  assert.equal(byId.t0.topClaimed, false);
+  assert.equal(byId.t1.topClaimed, true);
+});
+test("mark_paid_from_credit reads only events since the credit settled", async () => {
+  const f = payFixture();
+  await f.request("POST", { body: PAY });
+  const events = f.reads.filter((r) => r.table === "invoice_events");
+  assert.equal(events.length, 1);
+  assert.ok(events[0].filters.some(([op, c, v]) => op === "eq" && c === "kind" && v === "marked_paid"));
+  const since = events[0].filters.find(([op, c]) => op === "gte" && c === "created_at");
+  assert.ok(since && since[2] <= "2026-11-12T10:00:00.000Z" && since[2] >= "2026-11-10");
+});
+test("mark_paid_from_credit still refuses a used credit among many old events", async () => {
+  const f = payFixture();
+  for (let i = 0; i < 1200; i++) f.tables.invoice_events.push({ invoice_id: `old-${i}`, kind: "marked_paid", created_at: "2025-06-01T09:00:00.000Z", detail: { creditId: `c-${i}` } });
+  f.tables.invoice_events.push({ invoice_id: "inv-x", kind: "marked_paid", created_at: "2026-11-12T11:00:00.000Z", detail: { creditId: "t1" } });
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 409);
+  assert.equal(r.body.error, "This payment is already linked to an invoice.");
+  assert.equal(f.count("markPaid"), 0);
+});
+test("mark_paid_from_credit warns specifically when the payment link cannot be saved", async () => {
+  const f = payFixture({ failures: { "invoice_events.insert": { message: "boom" } } });
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 200);
+  assert.equal(f.tables.invoices[0].status, "paid");
+  assert.equal(r.body.warning, "The invoice is marked paid, but the payment link could not be saved; this payment may reappear in Payments — don't link it again.");
 });

@@ -136,7 +136,8 @@ export type PaymentInvoice = {
 };
 export type PaymentCandidate = { invoiceId: string; why: "reference" | "name" | "amount"; invoice: PaymentInvoice };
 export type PaymentsResponse = {
-  matched: { credit: Credit; candidates: PaymentCandidate[] }[];
+  // topClaimed: every candidate is already the top suggestion of another payment; none is suggested here.
+  matched: { credit: Credit; candidates: PaymentCandidate[]; topClaimed: boolean }[];
   unmatched: Credit[];
   openInvoices: PaymentInvoice[];
   truncated: boolean;

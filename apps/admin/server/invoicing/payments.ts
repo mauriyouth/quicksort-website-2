@@ -1,7 +1,7 @@
 // Client payments: Qonto credits suggested against open invoices, and the mark-paid action.
 import { ProviderError } from "./provider.ts";
 import type { Credit } from "./provider.ts";
-import { cents, confirmed, HttpError, loadInvoice, many, record, updateInvoice, withWarnings } from "./lifecycle.ts";
+import { cents, confirmed, loadInvoice, many, updateInvoice, withWarnings } from "./lifecycle.ts";
 import type { LifecycleCtx, Result } from "./lifecycle.ts";
 import { matchCredits, parisDay } from "./payment-match.ts";
 import type { Candidate, MatchInvoice } from "./payment-match.ts";
@@ -11,7 +11,7 @@ export type PaymentInvoice = {
   issueDate: string | null; dueDate: string | null;
 };
 export type PaymentsResponse = {
-  matched: { credit: Credit; candidates: (Candidate & { invoice: PaymentInvoice })[] }[];
+  matched: { credit: Credit; candidates: (Candidate & { invoice: PaymentInvoice })[]; topClaimed: boolean }[];
   unmatched: Credit[];
   openInvoices: PaymentInvoice[];
   truncated: boolean;
@@ -22,20 +22,53 @@ type Row = Record<string, any>;
 const WINDOW_DAYS = 60;
 const DAY_MS = 86_400_000;
 
-async function usedCreditIds(ctx: LifecycleCtx): Promise<Set<string>> {
-  const events = await many(ctx.client.from("invoice_events").select("detail").eq("kind", "marked_paid"), "Could not read the invoice history.");
-  return new Set(events.map((e) => e.detail?.creditId).filter((id): id is string => typeof id === "string"));
+const READ_BATCH = 1000; // PostgREST caps a response at 1000 rows
+const PAID_BY_HAND_DAYS = 5; // matches payment-match.ts
+
+const dayBefore = (iso: string, days = 1) => new Date(Date.parse(iso) - days * DAY_MS).toISOString();
+const shiftDay = (day: string, days: number) => dayBefore(`${day}T00:00:00Z`, days).slice(0, 10);
+
+// Credits already linked by a marked_paid event created since `since` (ISO). A credit is only
+// linked after it settled, so callers bound `since` by the credit's settlement (with a day of slack).
+async function usedCreditIds(ctx: LifecycleCtx, since: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let from = 0; ; from += READ_BATCH) {
+    const events = await many(
+      ctx.client.from("invoice_events").select("id,detail").eq("kind", "marked_paid").gte("created_at", since)
+        .order("id").range(from, from + READ_BATCH - 1),
+      "Could not read the invoice history.",
+    );
+    for (const e of events) if (typeof e.detail?.creditId === "string") out.add(e.detail.creditId);
+    if (events.length < READ_BATCH) return out;
+  }
+}
+
+async function openInvoiceRows(ctx: LifecycleCtx): Promise<Row[]> {
+  const out: Row[] = [];
+  for (let from = 0; ; from += READ_BATCH) {
+    const rows = await many(
+      ctx.client.from("invoices").select("*").eq("status", "finalized").eq("ignored", false).order("id").range(from, from + READ_BATCH - 1),
+      "Could not read invoices.",
+    );
+    out.push(...rows);
+    if (rows.length < READ_BATCH) return out;
+  }
 }
 
 export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsResponse> {
   const windowStart = parisDay(new Date(ctx.now().getTime() - WINDOW_DAYS * DAY_MS).toISOString());
-  const [invoices, clients, links, projects, used] = await Promise.all([
-    many(ctx.client.from("invoices").select("*").in("status", ["finalized", "paid"]).eq("ignored", false), "Could not read invoices."),
+  const [open, paid, clients, links, projects, used] = await Promise.all([
+    openInvoiceRows(ctx),
+    // Only for "paid by hand" detection: paid within PAID_BY_HAND_DAYS of a credit in the window.
+    many(ctx.client.from("invoices").select("*").eq("status", "paid").eq("ignored", false)
+      .gte("paid_at", shiftDay(windowStart, PAID_BY_HAND_DAYS)), "Could not read invoices."),
     many(ctx.client.from("sales_clients").select("id,name"), "Could not read clients."),
     many(ctx.client.from("invoicing_client_links").select("client_id,provider_client_name"), "Could not read client links."),
     many(ctx.client.from("sales_projects").select("id,client_id,intermediary_client_id"), "Could not read projects."),
-    usedCreditIds(ctx),
+    // Day of slack: windowStart is a Paris day, created_at is UTC.
+    usedCreditIds(ctx, dayBefore(`${windowStart}T00:00:00Z`)),
   ]);
+  const invoices = [...open, ...paid];
   const clientName = new Map(clients.map((c) => [c.id as string, String(c.name ?? "")]));
   const linkName = new Map(links.map((l) => [l.client_id as string, String(l.provider_client_name ?? "")]));
   const projectById = new Map(projects.map((p) => [p.id as string, p]));
@@ -70,9 +103,10 @@ export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsRespo
     matched: matched.map((m) => ({
       credit: m.credit,
       candidates: m.candidates.map((c) => ({ ...c, invoice: toPaymentInvoice(byId.get(c.invoiceId) as Row) })),
+      topClaimed: m.topClaimed,
     })),
     unmatched,
-    openInvoices: invoices.filter((r) => r.status === "finalized").map(toPaymentInvoice),
+    openInvoices: open.map(toPaymentInvoice),
     truncated,
     windowStart,
   };
@@ -88,7 +122,7 @@ export async function markPaidFromCredit(ctx: LifecycleCtx, input: { invoiceId: 
   }
   if (!credit) return { status: 404, body: { error: "Payment not found in Qonto." } };
   if (credit.amountCents !== cents(row.total_ttc)) return { status: 409, body: { error: "The payment amount does not match this invoice." } };
-  if ((await usedCreditIds(ctx)).has(credit.id)) return { status: 409, body: { error: "This payment is already linked to an invoice." } };
+  if ((await usedCreditIds(ctx, dayBefore(credit.settledAt))).has(credit.id)) return { status: 409, body: { error: "This payment is already linked to an invoice." } };
 
   const id = row.provider_invoice_id;
   const day = parisDay(credit.settledAt);
@@ -100,8 +134,10 @@ export async function markPaidFromCredit(ctx: LifecycleCtx, input: { invoiceId: 
   const warnings: string[] = [];
   const saved = await updateInvoice(ctx, row.id, { status: "paid", paid_at: paidAt });
   if (!saved) warnings.push("The invoice was marked paid in Qonto but could not be saved here. Refresh the invoices list.");
-  await record(ctx, row.id, "marked_paid", {
-    creditId: credit.id, paidAt: day, counterparty: credit.counterparty, amount: (credit.amountCents / 100).toFixed(2),
-  }, warnings);
+  const linked = await ctx.client.from("invoice_events").insert({
+    invoice_id: row.id, kind: "marked_paid", actor: ctx.actor,
+    detail: { creditId: credit.id, paidAt: day, counterparty: credit.counterparty, amount: (credit.amountCents / 100).toFixed(2) },
+  });
+  if (linked.error) warnings.push("The invoice is marked paid, but the payment link could not be saved; this payment may reappear in Payments — don't link it again.");
   return { status: 200, body: withWarnings({ invoice: saved ?? { ...row, status: "paid", paid_at: paidAt } }, warnings) };
 }

@@ -47,7 +47,7 @@ export function Payments({ api, onCount }: { api: InvoicingApi; onCount?: (n: nu
   const [showUnmatched, setShowUnmatched] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true); setError("");
+    setLoading(true); setError(""); setMessage("");
     try {
       setData(await api.get<PaymentsResponse>({ resource: "payments" }));
       setSkipped({});
@@ -82,6 +82,8 @@ export function Payments({ api, onCount }: { api: InvoicingApi; onCount?: (n: nu
   const openInvoices = useMemo(() => data?.openInvoices ?? [], [data]);
   const sameAmount = (credit: Credit) => openInvoices.filter((i) => Math.round(Number(i.totalTtc) * 100) === credit.amountCents);
 
+  const locked = busy !== null || loading;
+
   const manualPicker = (credit: Credit) => {
     const options = sameAmount(credit);
     if (options.length === 0) return <p className="m-0 text-sm text-muted-foreground">No open invoice for this amount.</p>;
@@ -100,11 +102,11 @@ export function Payments({ api, onCount }: { api: InvoicingApi; onCount?: (n: nu
             clearLabel="Clear invoice"
             placeholder="Link to an invoice…"
             emptyText={() => "No matching invoice"}
-            disabled={busy !== null}
+            disabled={locked}
             aria-label="Link to an invoice"
           />
         </div>
-        <Button size="sm" disabled={!chosen || busy !== null} onClick={() => chosen && void markPaid(credit.id, chosen)}>
+        <Button size="sm" disabled={!chosen || locked} onClick={() => chosen && void markPaid(credit.id, chosen)}>
           Mark invoice as paid
         </Button>
       </div>
@@ -131,26 +133,34 @@ export function Payments({ api, onCount }: { api: InvoicingApi; onCount?: (n: nu
         ) : (
           <>
             {matched.length === 0 && <p className="m-0 text-sm text-muted-foreground">No payment waiting to be matched.</p>}
-            {matched.map(({ credit, left }) => {
-              const [current, ...rest] = left;
+            {matched.map(({ credit, left, topClaimed }) => {
+              // topClaimed: every candidate is another payment's suggestion, so offer them only as alternatives.
+              const current = topClaimed ? undefined : left[0];
+              const rest = topClaimed ? left : left.slice(1);
               const isOpen = also[credit.id];
               return (
                 <div key={credit.id} className="flex flex-col gap-2 border-t border-border pt-4 first:border-t-0 first:pt-0">
                   <CreditLine credit={credit} />
-                  {current ? (
+                  {current || rest.length > 0 ? (
                     <>
-                      <div className="flex flex-wrap items-center gap-2 pl-4 text-sm">
-                        <span aria-hidden="true">→</span>
-                        <span>{invoiceLine(current.invoice)}</span>
-                        <Badge variant={current.why === "amount" ? "outline" : "secondary"}>{WHY_LABEL[current.why]}</Badge>
-                      </div>
-                      <div className="flex flex-wrap gap-2 pl-4">
-                        <Button size="sm" disabled={busy !== null} onClick={() => void markPaid(credit.id, current.invoice)}>Mark invoice as paid</Button>
-                        <Button size="sm" variant="ghost" disabled={busy !== null}
-                          onClick={() => setSkipped((s) => ({ ...s, [credit.id]: [...(s[credit.id] ?? []), current.invoiceId] }))}>
-                          Not this one
-                        </Button>
-                      </div>
+                      {current ? (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2 pl-4 text-sm">
+                            <span aria-hidden="true">→</span>
+                            <span>{invoiceLine(current.invoice)}</span>
+                            <Badge variant={current.why === "amount" ? "outline" : "secondary"}>{WHY_LABEL[current.why]}</Badge>
+                          </div>
+                          <div className="flex flex-wrap gap-2 pl-4">
+                            <Button size="sm" disabled={locked} onClick={() => void markPaid(credit.id, current.invoice)}>Mark invoice as paid</Button>
+                            <Button size="sm" variant="ghost" disabled={locked}
+                              onClick={() => setSkipped((s) => ({ ...s, [credit.id]: [...(s[credit.id] ?? []), current.invoiceId] }))}>
+                              Not this one
+                            </Button>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="m-0 pl-4 text-sm text-muted-foreground">Every invoice for this amount is already suggested for another payment.</p>
+                      )}
                       {rest.length > 0 && (
                         <div className="pl-4">
                           <button type="button" aria-expanded={!!isOpen} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -163,7 +173,7 @@ export function Payments({ api, onCount }: { api: InvoicingApi; onCount?: (n: nu
                                 <li key={c.invoiceId} className="flex flex-wrap items-center gap-2 text-sm">
                                   <span>{invoiceLine(c.invoice)}</span>
                                   <Badge variant="outline">{WHY_LABEL[c.why]}</Badge>
-                                  <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void markPaid(credit.id, c.invoice)}>Mark as paid</Button>
+                                  <Button size="sm" variant="outline" disabled={locked} onClick={() => void markPaid(credit.id, c.invoice)}>Mark as paid</Button>
                                 </li>
                               ))}
                             </ul>

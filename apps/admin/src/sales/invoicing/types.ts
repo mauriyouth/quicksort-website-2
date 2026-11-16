@@ -124,3 +124,21 @@ export type ProductLink = {
 export type WithWarning<T> = T & { warning?: string };
 export type DraftResponse = WithWarning<{ invoice: Invoice; lines: InvoiceLine[]; existing?: boolean }>;
 export type InvoiceResponse = WithWarning<{ invoice: Invoice }>;
+
+// Client payments tab (server/invoicing/payments.ts).
+export type Credit = {
+  id: string; settledAt: string; amountCents: number; currency: string;
+  counterparty: string; label: string; reference: string | null; note: string | null;
+};
+export type PaymentInvoice = {
+  id: string; number: string | null; clientName: string; totalTtc: string;
+  issueDate: string | null; dueDate: string | null;
+};
+export type PaymentCandidate = { invoiceId: string; why: "reference" | "name" | "amount"; invoice: PaymentInvoice };
+export type PaymentsResponse = {
+  matched: { credit: Credit; candidates: PaymentCandidate[] }[];
+  unmatched: Credit[];
+  openInvoices: PaymentInvoice[];
+  truncated: boolean;
+  windowStart: string;
+};

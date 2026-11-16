@@ -48,6 +48,7 @@ import { DateField } from "../../DateField";
 import { errorText, useInvoicingApi } from "./api";
 import { LinkInvoiceStrip } from "./LinkInvoiceStrip";
 import { InvoiceDraftPanel } from "./InvoiceDraftPanel";
+import { Payments } from "./Payments";
 import { InvoicingSettings } from "./InvoicingSettings";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import {
@@ -56,9 +57,9 @@ import {
 import type { StatusLabel } from "./format";
 import type { DraftResponse, Invoice, InvoicesList, InvoicingSettings as Settings, InvoiceResponse, ToInvoiceRow } from "./types";
 
-type Tab = "to-invoice" | "invoices" | "unassigned" | "settings";
+type Tab = "to-invoice" | "invoices" | "unassigned" | "payments" | "settings";
 const BASE = "/sales/invoicing";
-const TAB_PATHS: Record<Tab, string> = { "to-invoice": BASE, invoices: `${BASE}/invoices`, unassigned: `${BASE}/unassigned`, settings: `${BASE}/settings` };
+const TAB_PATHS: Record<Tab, string> = { "to-invoice": BASE, invoices: `${BASE}/invoices`, unassigned: `${BASE}/unassigned`, payments: `${BASE}/payments`, settings: `${BASE}/settings` };
 const STATUS_FILTERS: StatusLabel[] = ["Draft", "Validated", "Paid", "Overdue", "Canceled"];
 const PER_PAGE = [25, 50, 100];
 type Panel = { invoiceId: string; craChanged: boolean; warning: string };
@@ -81,6 +82,7 @@ function tabFromPath(pathname: string): Tab {
   const rest = pathname.replace(/\/+$/, "").slice(BASE.length);
   if (rest.startsWith("/invoices")) return "invoices";
   if (rest.startsWith("/unassigned")) return "unassigned";
+  if (rest.startsWith("/payments")) return "payments";
   if (rest.startsWith("/settings")) return "settings";
   return "to-invoice";
 }
@@ -154,6 +156,7 @@ export function Invoicing() {
   const [showInvoiced, setShowInvoiced] = useState(false);
 
   // Invoices + Unassigned
+  const [paymentsCount, setPaymentsCount] = useState<number | null>(null);
   const [list, setList] = useState<InvoicesList | null>(null);
   const [listError, setListError] = useState("");
   const [projects, setProjects] = useState<{ id: string; title: string }[]>([]);
@@ -334,6 +337,7 @@ export function Invoicing() {
     ["to-invoice", "To invoice", rows ? pending.length : null],
     ["invoices", "Invoices", list ? list.counts.invoices : null],
     ["unassigned", "Unassigned", list ? list.counts.unassigned : null],
+    ["payments", "Payments", paymentsCount],
   ];
 
   const scope = monthFilter ? monthLabel(monthFilter)
@@ -798,6 +802,8 @@ export function Invoicing() {
           </CardContent>
         </Card>
       )}
+
+      {tab === "payments" && <Payments api={api} onCount={setPaymentsCount} />}
 
       {tab === "settings" && (
         <InvoicingSettings api={api} focus={focus} onSaved={() => { void loadSettings(); refreshAll(); }} />

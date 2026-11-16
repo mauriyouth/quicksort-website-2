@@ -38,7 +38,7 @@ const BLOCKER_MESSAGES: Record<string, string> = {
 
 // ---------- small helpers ----------
 
-async function many(query: PromiseLike<{ data: unknown; error: unknown }>, message: string): Promise<Row[]> {
+export async function many(query: PromiseLike<{ data: unknown; error: unknown }>, message: string): Promise<Row[]> {
   const { data, error } = await query;
   if (error) throw new Error(message);
   return (data as Row[] | null) ?? [];
@@ -58,9 +58,9 @@ function shiftMonth(month: string, delta: number): string {
   return d.toISOString().slice(0, 7);
 }
 const ym = (date: unknown) => (typeof date === "string" ? date.slice(0, 7) : "");
-const cents = (v: unknown) => Math.round(Number(v ?? 0) * 100);
+export const cents = (v: unknown) => Math.round(Number(v ?? 0) * 100);
 const money = (c: number) => (c / 100).toFixed(2);
-const withWarnings = (body: Row, warnings: string[]) => (warnings.length ? { ...body, warning: warnings.join(" ") } : body);
+export const withWarnings = (body: Row, warnings: string[]) => (warnings.length ? { ...body, warning: warnings.join(" ") } : body);
 
 function toDraftLine(l: DraftLine): DraftLine {
   return { title: l.title, description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, vatRate: l.vatRate };
@@ -78,7 +78,7 @@ function storedLine(row: Row): DraftLine {
     unitPrice: Number(row.unit_price).toFixed(2), vatRate: String(row.vat_rate),
   };
 }
-function totalsPatch(remote: ProviderInvoice): Row {
+export function totalsPatch(remote: ProviderInvoice): Row {
   return { total_ht: remote.totalHt, total_vat: remote.totalVat, total_ttc: remote.totalTtc };
 }
 // Qonto computes the stored totals; flag any drift from our own computation.
@@ -88,11 +88,11 @@ function totalsWarning(remote: ProviderInvoice, lines: DraftLine[]): string | nu
   return `Qonto computed ${remote.totalTtc} TTC where ${expected.ttc} TTC was expected. Check the draft before validating it.`;
 }
 
-async function record(ctx: LifecycleCtx, invoiceId: string, kind: string, detail: Row, warnings: string[]) {
+export async function record(ctx: LifecycleCtx, invoiceId: string, kind: string, detail: Row, warnings: string[]) {
   const { error } = await ctx.client.from("invoice_events").insert({ invoice_id: invoiceId, kind, actor: ctx.actor, detail });
   if (error) warnings.push("The invoice history could not be updated.");
 }
-async function loadInvoice(ctx: LifecycleCtx, id: string): Promise<Row> {
+export async function loadInvoice(ctx: LifecycleCtx, id: string): Promise<Row> {
   const row = await maybeOne(ctx.client.from("invoices").select("*").eq("id", id).maybeSingle(), "Could not read the invoice.");
   if (!row) throw new HttpError("Invoice not found.", 404);
   return row;
@@ -108,13 +108,13 @@ async function findCraInvoice(ctx: LifecycleCtx, projectId: string, employeeId: 
   );
   return rows[0] ?? null;
 }
-async function updateInvoice(ctx: LifecycleCtx, id: string, patch: Row): Promise<Row | null> {
+export async function updateInvoice(ctx: LifecycleCtx, id: string, patch: Row): Promise<Row | null> {
   const { data, error } = await ctx.client.from("invoices").update({ ...patch, updated_at: ctx.now().toISOString() }).eq("id", id).select().maybeSingle();
   return error ? null : ((data as Row | null) ?? null);
 }
 
 // When a finalize/cancel response is unusable, the provider's current state decides.
-async function confirmed(
+export async function confirmed(
   action: () => Promise<ProviderInvoice>, reload: () => Promise<ProviderInvoice>,
   ok: (r: ProviderInvoice) => boolean, message: string,
 ): Promise<ProviderInvoice> {

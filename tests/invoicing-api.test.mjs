@@ -159,6 +159,9 @@ function fixture({ admin = true, saved = true, accountsError = null, productLink
     finalize: async (id) => remoteInvoice({ id, status: "finalized", number: "F-2026-0042", finalizedAt: "2026-10-28T09:00:00Z" }),
     send: async () => {},
     cancel: async (id) => remoteInvoice({ id, status: "canceled", number: "F-2026-0042" }),
+    listCredits: async () => ({ credits: [], truncated: false }),
+    getCredit: async () => null,
+    markPaid: async (id) => remoteInvoice({ id, status: "paid", paidAt: "2026-11-12" }),
     ...overrides,
   };
   const provider = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, typeof v === "function" ? (...args) => { calls.push({ name: k, args }); return v(...args); } : v]));
@@ -559,4 +562,99 @@ test("invoice resource returns lines and events", async () => {
   assert.equal(r.body.invoice.id, created.body.invoice.id);
   assert.equal(r.body.lines.length, 1);
   assert.equal(r.body.events[0].kind, "create_draft");
+});
+
+// ---------- client payments ----------
+const credit = (o = {}) => ({ id: "t1", settledAt: "2026-11-12T10:00:00Z", amountCents: 720000, currency: "EUR", counterparty: "Acme", label: "VIR", reference: null, note: null, ...o });
+const openInvoice = (o = {}) => craInvoice({ status: "finalized", number: "F-2026-041", issue_date: "2026-10-31", total_ttc: 7200, ...o });
+const payFixture = (o = {}) => fixture({
+  invoices: [openInvoice(o.invoice ?? {})],
+  provider: { listCredits: async () => ({ credits: [credit()], truncated: false }), getCredit: async () => credit(), ...(o.provider ?? {}) },
+});
+const PAY = { action: "mark_paid_from_credit", invoiceId: "inv-1", creditId: "t1" };
+
+test("payments lists credits with ranked candidates", async () => {
+  const f = payFixture();
+  const r = await f.request("GET", { query: { resource: "payments" } });
+  assert.equal(r.code, 200);
+  const c = r.body.matched[0].candidates[0];
+  assert.equal(c.invoiceId, "inv-1");
+  assert.equal(c.why, "name");
+  assert.equal(c.invoice.number, "F-2026-041");
+  assert.equal(c.invoice.clientName, "Acme");
+  assert.equal(r.body.windowStart, "2026-08-29");
+  assert.equal(r.body.openInvoices.length, 1);
+  assert.deepEqual(f.calls.find((x) => x.name === "listCredits").args, ["2026-08-29"]);
+});
+test("payments skips credits already used in a marked_paid event", async () => {
+  const f = payFixture();
+  f.tables.invoice_events.push({ invoice_id: "inv-x", kind: "marked_paid", detail: { creditId: "t1" } });
+  const r = await f.request("GET", { query: { resource: "payments" } });
+  assert.equal(r.body.matched.length, 0);
+  assert.equal(r.body.unmatched.length, 0);
+});
+test("mark_paid_from_credit marks paid in Qonto and records the credit", async () => {
+  const f = payFixture();
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 200);
+  assert.deepEqual(f.calls.find((x) => x.name === "markPaid").args, ["q-1", "2026-11-12"]);
+  assert.equal(f.tables.invoices[0].status, "paid");
+  assert.ok(f.tables.invoices[0].paid_at.startsWith("2026-11-12"));
+  const events = f.tables.invoice_events.filter((e) => e.kind === "marked_paid");
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0].detail, { creditId: "t1", paidAt: "2026-11-12", counterparty: "Acme", amount: "7200.00" });
+});
+test("mark_paid_from_credit sends the Paris day", async () => {
+  const f = payFixture({ provider: { getCredit: async () => credit({ settledAt: "2026-10-31T23:30:00Z" }) } });
+  await f.request("POST", { body: PAY });
+  assert.equal(f.calls.find((x) => x.name === "markPaid").args[1], "2026-11-01");
+});
+test("mark_paid_from_credit succeeds from the re-read when markPaid is unusable", async () => {
+  const f = payFixture({ provider: {
+    markPaid: async (id) => remoteInvoice({ id, status: "finalized" }),
+    getInvoice: async (id) => remoteInvoice({ id, status: "paid", paidAt: "2026-11-12" }),
+  } });
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 200);
+  assert.equal(f.tables.invoices[0].status, "paid");
+});
+test("mark_paid_from_credit: a Qonto error changes nothing", async () => {
+  const f = payFixture({ provider: {
+    markPaid: async () => { throw new ProviderError("nope", 422); },
+    getInvoice: async (id) => remoteInvoice({ id, status: "finalized" }),
+  } });
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 502);
+  assert.equal(f.tables.invoices[0].status, "finalized");
+  assert.equal(f.tables.invoice_events.length, 0);
+});
+test("mark_paid_from_credit needs a finalized invoice", async () => {
+  for (const status of ["paid", "draft"]) {
+    const f = payFixture({ invoice: { status } });
+    const r = await f.request("POST", { body: PAY });
+    assert.equal(r.code, 409);
+    assert.equal(f.count("markPaid"), 0);
+  }
+});
+test("mark_paid_from_credit refuses a credit already used", async () => {
+  const f = payFixture();
+  f.tables.invoice_events.push({ invoice_id: "inv-x", kind: "marked_paid", detail: { creditId: "t1" } });
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 409);
+  assert.equal(f.count("markPaid"), 0);
+});
+test("mark_paid_from_credit requires the exact invoice amount", async () => {
+  const f = payFixture({ provider: { getCredit: async () => credit({ amountCents: 700000 }) } });
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 409);
+  assert.equal(r.body.error, "The payment amount does not match this invoice.");
+  assert.equal(f.count("markPaid"), 0);
+});
+test("mark_paid_from_credit: unknown or non-completed credit is 404", async () => {
+  for (const getCredit of [async () => null, async () => { throw new ProviderError("missing", 404); }]) {
+    const f = payFixture({ provider: { getCredit } });
+    const r = await f.request("POST", { body: PAY });
+    assert.equal(r.code, 404);
+    assert.equal(r.body.error, "Payment not found in Qonto.");
+  }
 });

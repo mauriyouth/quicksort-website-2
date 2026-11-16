@@ -6,6 +6,7 @@ import type { InvoicingProvider } from "../server/invoicing/provider.ts";
 import { encryptCredentials, loadInvoicingSettings, providerFromSettings } from "../server/invoicing/settings.ts";
 import * as lifecycle from "../server/invoicing/lifecycle.ts";
 import { HttpError } from "../server/invoicing/lifecycle.ts";
+import * as payments from "../server/invoicing/payments.ts";
 import { STATUS_LABELS } from "../server/invoicing/list.ts";
 import type { LifecycleCtx } from "../server/invoicing/lifecycle.ts";
 
@@ -85,8 +86,9 @@ const assignConsultant = z.object({ action: z.literal("assign_consultant"), ...i
 const linkInvoice = z.object({
   action: z.literal("link_invoice"), ...invoiceRef, projectId: z.uuid(), employeeId: z.uuid(), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
 });
+const markPaidFromCredit = z.object({ action: z.literal("mark_paid_from_credit"), ...invoiceRef, creditId: z.string().min(1).max(200) });
 const actionSchema = z.discriminatedUnion("action", [
-  saveSettings, linkClient, linkProduct, createDraft, updateDraft, regenerateDraft, deleteDraft, finalize, send, cancel, assign, setPeriod, assignConsultant, linkInvoice,
+  saveSettings, linkClient, linkProduct, createDraft, updateDraft, regenerateDraft, deleteDraft, finalize, send, cancel, assign, setPeriod, assignConsultant, linkInvoice, markPaidFromCredit,
 ]);
 
 function fail(error: { message?: string } | null | undefined, fallback: string): never {
@@ -125,6 +127,7 @@ const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     if (!query.id) throw new HttpError("Choose an invoice.", 400);
     return lifecycle.invoiceDetail(life, query.id);
   },
+  async payments({ life }) { return payments.paymentsOverview(life); },
   async project({ life, query }) {
     if (!z.uuid().safeParse(query.projectId).success) throw new HttpError("Choose a project.", 400);
     return lifecycle.projectSummary(life, query.projectId as string);
@@ -193,6 +196,7 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
   assign: ({ life }, input: z.infer<typeof assign>) => lifecycle.assignInvoice(life, input),
   set_period: ({ life }, input: z.infer<typeof setPeriod>) => lifecycle.setInvoicePeriod(life, input),
   link_invoice: ({ life }, input: z.infer<typeof linkInvoice>) => lifecycle.linkInvoice(life, input),
+  mark_paid_from_credit: ({ life }, input: z.infer<typeof markPaidFromCredit>) => payments.markPaidFromCredit(life, input),
   assign_consultant: ({ life }, input: z.infer<typeof assignConsultant>) => lifecycle.assignConsultant(life, input),
 };
 // Actions that work before a provider is connected.

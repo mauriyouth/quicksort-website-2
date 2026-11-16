@@ -28,18 +28,24 @@ const PAID_BY_HAND_DAYS = 5; // matches payment-match.ts
 const dayBefore = (iso: string, days = 1) => new Date(Date.parse(iso) - days * DAY_MS).toISOString();
 const shiftDay = (day: string, days: number) => dayBefore(`${day}T00:00:00Z`, days).slice(0, 10);
 
-// Credits already linked by a marked_paid event created since `since` (ISO). A credit is only
-// linked after it settled, so callers bound `since` by the credit's settlement (with a day of slack).
-async function usedCreditIds(ctx: LifecycleCtx, since: string): Promise<Set<string>> {
-  const out = new Set<string>();
+// Credits already linked by a marked_paid event created since `since` (ISO), and the invoices they
+// paid. A credit is only linked after it settled, so callers bound `since` by the credit's
+// settlement (with a day of slack).
+async function linkedPayments(ctx: LifecycleCtx, since: string): Promise<{ credits: Set<string>; invoices: Set<string> }> {
+  const credits = new Set<string>();
+  const invoices = new Set<string>();
   for (let from = 0; ; from += READ_BATCH) {
     const events = await many(
-      ctx.client.from("invoice_events").select("id,detail").eq("kind", "marked_paid").gte("created_at", since)
+      ctx.client.from("invoice_events").select("id,invoice_id,detail").eq("kind", "marked_paid").gte("created_at", since)
         .order("id").range(from, from + READ_BATCH - 1),
       "Could not read the invoice history.",
     );
-    for (const e of events) if (typeof e.detail?.creditId === "string") out.add(e.detail.creditId);
-    if (events.length < READ_BATCH) return out;
+    for (const e of events) {
+      if (typeof e.detail?.creditId !== "string") continue;
+      credits.add(e.detail.creditId);
+      if (typeof e.invoice_id === "string") invoices.add(e.invoice_id);
+    }
+    if (events.length < READ_BATCH) return { credits, invoices };
   }
 }
 
@@ -57,7 +63,7 @@ async function openInvoiceRows(ctx: LifecycleCtx): Promise<Row[]> {
 
 export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsResponse> {
   const windowStart = parisDay(new Date(ctx.now().getTime() - WINDOW_DAYS * DAY_MS).toISOString());
-  const [open, paid, clients, links, projects, used] = await Promise.all([
+  const [open, paid, clients, links, projects, linked] = await Promise.all([
     openInvoiceRows(ctx),
     // Only for "paid by hand" detection: paid within PAID_BY_HAND_DAYS of a credit in the window.
     many(ctx.client.from("invoices").select("*").eq("status", "paid").eq("ignored", false)
@@ -66,7 +72,7 @@ export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsRespo
     many(ctx.client.from("invoicing_client_links").select("client_id,provider_client_name"), "Could not read client links."),
     many(ctx.client.from("sales_projects").select("id,client_id,intermediary_client_id"), "Could not read projects."),
     // Day of slack: windowStart is a Paris day, created_at is UTC.
-    usedCreditIds(ctx, dayBefore(`${windowStart}T00:00:00Z`)),
+    linkedPayments(ctx, dayBefore(`${windowStart}T00:00:00Z`)),
   ]);
   const invoices = [...open, ...paid];
   const clientName = new Map(clients.map((c) => [c.id as string, String(c.name ?? "")]));
@@ -97,7 +103,7 @@ export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsRespo
   });
 
   const { credits, truncated } = await ctx.provider().listCredits(windowStart);
-  const { matched, unmatched } = matchCredits(credits, matchInvoices, used);
+  const { matched, unmatched } = matchCredits(credits, matchInvoices, linked.credits, linked.invoices);
   const byId = new Map(invoices.map((r) => [r.id as string, r]));
   return {
     matched: matched.map((m) => ({
@@ -122,7 +128,7 @@ export async function markPaidFromCredit(ctx: LifecycleCtx, input: { invoiceId: 
   }
   if (!credit) return { status: 404, body: { error: "Payment not found in Qonto." } };
   if (credit.amountCents !== cents(row.total_ttc)) return { status: 409, body: { error: "The payment amount does not match this invoice." } };
-  if ((await usedCreditIds(ctx, dayBefore(credit.settledAt))).has(credit.id)) return { status: 409, body: { error: "This payment is already linked to an invoice." } };
+  if ((await linkedPayments(ctx, dayBefore(credit.settledAt))).credits.has(credit.id)) return { status: 409, body: { error: "This payment is already linked to an invoice." } };
 
   const id = row.provider_invoice_id;
   const day = parisDay(credit.settledAt);

@@ -94,9 +94,36 @@ test("only finalized invoices are candidates", () => {
 test("credit already paid by hand is hidden", () => {
   const paid = (o = {}) => inv({ id: "p", status: "paid", paidAt: "2026-11-09", ...o });
   assert.deepEqual(matchCredits([credit()], [paid()], none), { matched: [], unmatched: [] });
-  assert.equal(matchCredits([credit()], [paid(), paid({ id: "p2" })], none).unmatched.length, 1);
+  // One credit, two paid invoices of that amount: the credit explains one of them, so it is hidden.
+  assert.deepEqual(matchCredits([credit()], [paid(), paid({ id: "p2" })], none), { matched: [], unmatched: [] });
   assert.equal(matchCredits([credit()], [paid({ paidAt: "2026-11-06" })], none).unmatched.length, 1);
   assert.deepEqual(matchCredits([credit()], [paid({ paidAt: "2026-11-17" })], none), { matched: [], unmatched: [] });
+});
+
+test("a credit Qonto already paid an invoice with is hidden even when an open invoice has its amount", () => {
+  // Real case, 16 Oct: Qonto marked F-2026-70 paid at the transfer's exact settlement time.
+  const c = credit({ settledAt: "2026-10-16T03:08:38.710Z" });
+  const open = inv({ id: "open", issueDate: "2026-10-04" });
+  const paid = inv({ id: "paid", status: "paid", paidAt: "2026-10-16T03:08:38+00:00" });
+  assert.deepEqual(matchCredits([c], [open, paid], none), { matched: [], unmatched: [] });
+});
+
+test("same-amount credits pair one-to-one with paid invoices, closest payment time first", () => {
+  const a = credit({ id: "a", settledAt: "2026-10-16T03:08:38.710Z" });
+  const b = credit({ id: "b", settledAt: "2026-10-16T03:08:42.200Z" });
+  const open = inv({ id: "open", issueDate: "2026-10-04" });
+  const pa = inv({ id: "pa", status: "paid", paidAt: "2026-10-16T03:08:38+00:00" });
+  const pb = inv({ id: "pb", status: "paid", paidAt: "2026-10-16T03:08:42+00:00" });
+  assert.deepEqual(matchCredits([a, b], [open, pa, pb], none), { matched: [], unmatched: [] });
+  // Only one paid invoice: it pairs with the credit settled at its exact time; the other credit stays.
+  const r = matchCredits([a, b], [open, pb], none);
+  assert.deepEqual(r.matched.map((m) => [m.credit.id, m.candidates[0].invoiceId]), [["a", "open"]]);
+});
+
+test("a paid invoice already linked to a payment by the button is not paired again", () => {
+  const c = credit({ id: "c", settledAt: "2026-11-16T04:14:17Z" });
+  const linked = inv({ id: "linked", status: "paid", paidAt: "2026-11-16" });
+  assert.equal(matchCredits([c], [linked], none, new Set(["linked"])).unmatched.length, 1);
 });
 
 test("claiming goes by rank first: a reference beats an older amount-only credit", () => {

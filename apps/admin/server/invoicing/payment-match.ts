@@ -60,16 +60,54 @@ function byRank(a: { why: Why; due: string | null; id: string }, b: { why: Why; 
   return a.id.localeCompare(b.id);
 }
 
+// How far apart a credit's settlement and an invoice's paid_at are, in ms. A date-only paid_at
+// (set from a Paris day) is compared day to day.
+function paidGap(credit: Credit, paidAt: string): number {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(paidAt)) return Math.abs(dayIndex(paidAt) - dayIndex(parisDay(credit.settledAt))) * DAY;
+  return Math.abs(Date.parse(paidAt) - Date.parse(credit.settledAt));
+}
+
+// Credits that already paid an invoice outside this tool (marked paid by hand in Qonto, or by
+// Qonto itself, which sets paid_at to the transfer's settlement time). Each paid invoice explains
+// at most one credit: same amount, paid within PAID_BY_HAND_DAYS, closest payment time first.
+function paidElsewhere(credits: Credit[], paid: MatchInvoice[]): Set<string> {
+  const pairs: { credit: string; invoice: string; gap: number }[] = [];
+  for (const credit of credits) {
+    const day = dayIndex(parisDay(credit.settledAt));
+    for (const inv of paid) {
+      if (inv.totalTtcCents !== credit.amountCents) continue;
+      if (Math.abs(dayIndex(dayOf(inv.paidAt as string)) - day) > PAID_BY_HAND_DAYS) continue;
+      pairs.push({ credit: credit.id, invoice: inv.id, gap: paidGap(credit, inv.paidAt as string) });
+    }
+  }
+  pairs.sort((a, b) => a.gap - b.gap || a.credit.localeCompare(b.credit) || a.invoice.localeCompare(b.invoice));
+  const credited = new Set<string>();
+  const used = new Set<string>();
+  for (const p of pairs) {
+    if (credited.has(p.credit) || used.has(p.invoice)) continue;
+    credited.add(p.credit);
+    used.add(p.invoice);
+  }
+  return credited;
+}
+
+/**
+ * linkedInvoiceIds: invoices already paid through this tool (a marked_paid event). Their payment
+ * is known, so they never explain another credit.
+ */
 export function matchCredits(
   credits: Credit[],
   invoices: MatchInvoice[],
   usedCreditIds: Set<string>,
+  linkedInvoiceIds: Set<string> = new Set(),
 ): { matched: CreditMatch[]; unmatched: Credit[] } {
   const open = invoices.filter((i) => i.status === "finalized");
-  const paid = invoices.filter((i) => i.status === "paid" && i.paidAt);
+  const paid = invoices.filter((i) => i.status === "paid" && i.paidAt && !linkedInvoiceIds.has(i.id));
 
-  const oldestFirst = credits
-    .filter((c) => !usedCreditIds.has(c.id))
+  const unused = credits.filter((c) => !usedCreditIds.has(c.id));
+  const alreadyPaid = paidElsewhere(unused, paid);
+  const oldestFirst = unused
+    .filter((c) => !alreadyPaid.has(c.id))
     .sort((a, b) => Date.parse(a.settledAt) - Date.parse(b.settledAt) || a.id.localeCompare(b.id));
 
   type Ranked = { id: string; due: string | null; why: Why };
@@ -87,9 +125,7 @@ export function matchCredits(
       .sort(byRank);
 
     if (ranked.length === 0) {
-      const byHand = paid.filter((i) => i.totalTtcCents === credit.amountCents
-        && Math.abs(dayIndex(dayOf(i.paidAt as string)) - day) <= PAID_BY_HAND_DAYS);
-      if (byHand.length !== 1) unmatched.push(credit);
+      unmatched.push(credit);
       continue;
     }
     withCandidates.push({ credit, ranked });

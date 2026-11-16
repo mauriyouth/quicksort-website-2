@@ -11,6 +11,11 @@ export type ProviderInvoice = {
   paidAt: string | null; finalizedAt: string | null; invoiceUrl: string | null; purchaseOrder: string; lines: DraftLine[];
 };
 
+export type Credit = {
+  id: string; settledAt: string; amountCents: number; currency: string;
+  counterparty: string; label: string; reference: string | null; note: string | null;
+};
+
 export class ProviderError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -33,4 +38,7 @@ export interface InvoicingProvider {
   finalize(id: string): Promise<ProviderInvoice>;
   send(id: string, message: { to: string[]; subject: string; body: string }): Promise<void>;
   cancel(id: string): Promise<ProviderInvoice>;
+  listCredits(fromDay: string): Promise<{ credits: Credit[]; truncated: boolean }>;
+  getCredit(id: string): Promise<Credit | null>;
+  markPaid(id: string, paidAt: string): Promise<ProviderInvoice>;
 }

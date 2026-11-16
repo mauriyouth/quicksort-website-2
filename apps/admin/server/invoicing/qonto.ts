@@ -1,6 +1,6 @@
 import { ProviderError } from "./provider.ts";
 import type {
-  DraftLine, InvoiceDraft, InvoiceStatus, InvoicingProvider, PaymentAccount,
+  Credit, DraftLine, InvoiceDraft, InvoiceStatus, InvoicingProvider, PaymentAccount,
   ProviderClient, ProviderInvoice, ProviderProduct,
 } from "./provider.ts";
 
@@ -85,6 +85,28 @@ function mapInvoice(inv: Json): ProviderInvoice {
     invoiceUrl: inv.invoice_url ?? null,
     purchaseOrder: inv.purchase_order ?? "",
     lines: Array.isArray(inv.items) ? inv.items.map(mapLine) : [],
+  };
+}
+
+const CREDIT_PAGES = 3;
+
+function text(v: unknown): string | null {
+  return typeof v === "string" && v ? v : null;
+}
+
+// Null when the transaction has no settlement date (not yet usable for matching).
+function mapCredit(t: Json): Credit | null {
+  const settledAt = text(t?.settled_at);
+  if (!settledAt) return null;
+  return {
+    id: String(t.id),
+    settledAt,
+    amountCents: Number(t.amount_cents ?? 0),
+    currency: text(t.currency) ?? "EUR",
+    counterparty: text(t.clean_counterparty_name) ?? "",
+    label: text(t.label) ?? "",
+    reference: text(t.reference),
+    note: text(t.note),
   };
 }
 
@@ -214,6 +236,35 @@ export function createQontoProvider(config: QontoConfig, fetchImpl: typeof fetch
     },
     async cancel(id) {
       return one(await request("POST", `/v2/client_invoices/${encodeURIComponent(id)}/mark_as_canceled`));
+    },
+    async listCredits(fromDay) {
+      const credits: Credit[] = [];
+      let truncated = false;
+      for (let page = 1; page <= CREDIT_PAGES; page++) {
+        const qs = new URLSearchParams({ iban: config.iban, side: "credit" });
+        qs.append("status[]", "completed");
+        qs.set("settled_at_from", new Date(`${fromDay}T00:00:00.000Z`).toISOString());
+        qs.set("sort_by", "settled_at:desc");
+        qs.set("per_page", "100");
+        qs.set("current_page", String(page));
+        const data = await request("GET", `/v2/transactions?${qs.toString()}`);
+        for (const t of Array.isArray(data?.transactions) ? data.transactions : []) {
+          const c = mapCredit(t);
+          if (c) credits.push(c);
+        }
+        const next = data?.meta?.next_page ?? null;
+        if (next == null) break;
+        truncated = page === CREDIT_PAGES;
+      }
+      return { credits, truncated };
+    },
+    async getCredit(id) {
+      const t = (await request("GET", `/v2/transactions/${encodeURIComponent(id)}`))?.transaction;
+      if (!t || t.side !== "credit" || t.status !== "completed") return null;
+      return mapCredit(t);
+    },
+    async markPaid(id, paidAt) {
+      return one(await request("POST", `/v2/client_invoices/${encodeURIComponent(id)}/mark_as_paid`, { paid_at: paidAt }));
     },
   };
 }

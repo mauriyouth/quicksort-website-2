@@ -112,3 +112,49 @@ test("missing vat_rate defaults to 0.2 for products and invoice lines", async ()
   assert.equal((await p.listProducts())[0].vatRate, "0.2");
   assert.equal((await p.listInvoices())[0].lines[0].vatRate, "0.2");
 });
+
+const tx = { id: "t1", amount_cents: 720000, settled_at: "2026-11-12T10:00:00Z", clean_counterparty_name: "TEAMWILL", label: "VIR F-2026-041", reference: "F-2026-041", note: null, currency: "EUR", side: "credit", status: "completed" };
+
+test("listCredits queries completed credits since the day, newest first", async () => {
+  const { impl, calls } = fakeFetch([json({ transactions: [tx, { id: "t0", side: "credit" }], meta: { next_page: null } })]);
+  const res = await createQontoProvider(config, impl).listCredits("2026-09-17");
+  const url = calls[0].url;
+  for (const part of [
+    "/v2/transactions?", "iban=FR7600000000000000000000000", "side=credit", "status%5B%5D=completed",
+    "settled_at_from=2026-09-17T00%3A00%3A00.000Z", "sort_by=settled_at%3Adesc", "per_page=100", "current_page=1",
+  ]) assert.ok(url.includes(part), `${part} in ${url}`);
+  assert.deepEqual(res.credits, [{
+    id: "t1", settledAt: "2026-11-12T10:00:00Z", amountCents: 720000, currency: "EUR",
+    counterparty: "TEAMWILL", label: "VIR F-2026-041", reference: "F-2026-041", note: null,
+  }]);
+  assert.equal(res.truncated, false);
+});
+
+test("listCredits stops after 3 pages and reports truncation", async () => {
+  const page = () => json({ transactions: [tx], meta: { next_page: 9 } });
+  const { impl, calls } = fakeFetch([page(), page(), page(), page()]);
+  const res = await createQontoProvider(config, impl).listCredits("2026-09-17");
+  assert.equal(calls.length, 3);
+  assert.equal(res.truncated, true);
+});
+
+test("getCredit returns null for a debit or a pending credit", async () => {
+  const get = async (t) => {
+    const { impl, calls } = fakeFetch([json({ transaction: t })]);
+    const r = await createQontoProvider(config, impl).getCredit("t1");
+    assert.ok(calls[0].url.endsWith("/v2/transactions/t1"));
+    return r;
+  };
+  assert.equal(await get({ ...tx, side: "debit" }), null);
+  assert.equal(await get({ ...tx, status: "pending" }), null);
+  assert.equal((await get(tx)).id, "t1");
+});
+
+test("markPaid posts paid_at", async () => {
+  const { impl, calls } = fakeFetch([json({ client_invoice: { id: "i1", status: "paid", currency: "EUR", total_amount: { value: "1.00" }, vat_amount: { value: "0.00" } } })]);
+  const inv = await createQontoProvider(config, impl).markPaid("i1", "2026-11-12");
+  assert.equal(calls[0].method, "POST");
+  assert.ok(calls[0].url.endsWith("/v2/client_invoices/i1/mark_as_paid"));
+  assert.equal(calls[0].body, '{"paid_at":"2026-11-12"}');
+  assert.equal(inv.status, "paid");
+});

@@ -98,3 +98,46 @@ test("credit already paid by hand is hidden", () => {
   assert.equal(matchCredits([credit()], [paid({ paidAt: "2026-11-06" })], none).unmatched.length, 1);
   assert.deepEqual(matchCredits([credit()], [paid({ paidAt: "2026-11-17" })], none), { matched: [], unmatched: [] });
 });
+
+test("claiming goes by rank first: a reference beats an older amount-only credit", () => {
+  const r = matchCredits(
+    [
+      credit({ id: "A", settledAt: "2026-11-05T10:00:00Z", amountCents: 120000, label: "VIR SALARY" }),
+      credit({ id: "B", settledAt: "2026-11-12T10:00:00Z", amountCents: 120000, label: "VIR F-2026-041" }),
+    ],
+    [
+      inv({ id: "X", number: "F-2026-041", totalTtcCents: 120000, dueDate: "2026-10-01" }),
+      inv({ id: "Y", number: "F-2026-077", totalTtcCents: 120000, dueDate: "2026-11-01" }),
+    ],
+    none,
+  );
+  const byId = Object.fromEntries(r.matched.map((m) => [m.credit.id, m]));
+  assert.equal(byId.B.candidates[0].invoiceId, "X");
+  assert.equal(byId.B.candidates[0].why, "reference");
+  assert.equal(byId.A.candidates[0].invoiceId, "Y");
+  assert.deepEqual(byId.A.candidates.map((c) => c.invoiceId), ["Y", "X"]);
+  assert.equal(byId.A.topClaimed, false);
+  assert.equal(byId.B.topClaimed, false);
+});
+
+test("a credit whose candidates are all claimed by others has no top suggestion", () => {
+  const r = matchCredits(
+    [credit({ id: "late", settledAt: "2026-11-12T10:00:00Z" }), credit({ id: "early", settledAt: "2026-11-05T10:00:00Z" })],
+    [inv()], none,
+  );
+  const byId = Object.fromEntries(r.matched.map((m) => [m.credit.id, m]));
+  assert.equal(byId.early.topClaimed, false);
+  assert.equal(byId.late.topClaimed, true);
+  assert.deepEqual(byId.late.candidates, [{ invoiceId: "i1", why: "amount" }]);
+});
+
+test("reference must not run into a following digit", () => {
+  let r = matchCredits([credit({ label: "VIR F202610" })], [inv({ number: "F20261" })], none);
+  assert.equal(r.matched[0].candidates[0].why, "amount");
+  r = matchCredits([credit({ label: "VIR 12026041" })], [inv({ number: "2026041" })], none);
+  assert.equal(r.matched[0].candidates[0].why, "amount");
+  r = matchCredits([credit({ label: "VIR F20261 OCT" })], [inv({ number: "F20261" })], none);
+  assert.equal(r.matched[0].candidates[0].why, "reference");
+  r = matchCredits([credit({ label: "REF:F-2026-041." })], [inv()], none);
+  assert.equal(r.matched[0].candidates[0].why, "reference");
+});

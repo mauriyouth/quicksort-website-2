@@ -109,7 +109,8 @@ candidate gets one reason, ranked from strongest to weakest:
 
 1. **reference**: the invoice number appears in the credit's label,
    reference or note. Numbers are compared case-insensitively, with spaces,
-   dashes and slashes removed.
+   dashes and slashes ignored, and must not run into a following digit
+   ("F20261" is not found in "F202610").
 2. **name**: the credit's counterparty matches the billed client, its Qonto
    client name, or the linked project's end client or intermediary. This
    reuses `nameMatches` from `server/freelancer-invoices/match.ts`.
@@ -118,11 +119,15 @@ candidate gets one reason, ranked from strongest to weakest:
 
 Within a rank, the invoice with the oldest due date comes first, which is
 how recurring same-amount invoices are usually settled. An invoice can be
-the top suggestion for at most one credit, the oldest credit first. A later
-credit with the same amount gets that invoice as an "also possible"
-candidate only.
+the top suggestion for at most one credit. Credits claim their top invoice
+in passes by rank: every reference match first, then name, then amount,
+the oldest credit first within a pass, so a credit naming an invoice by
+its number wins it over an older amount-only credit. Each credit lists its
+own top invoice, then unclaimed candidates, then those claimed by other
+credits ("also possible"). When every candidate is claimed by another
+credit, `topClaimed` is set and the UI offers them only as alternatives.
 
-Output: `{ credit, suggestions: { invoiceId, why }[] }[]`.
+Output: `{ credit, candidates: { invoiceId, why }[], topClaimed }[]`.
 
 ### API (`apps/admin/api/invoicing.ts`)
 

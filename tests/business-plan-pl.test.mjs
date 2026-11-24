@@ -73,12 +73,12 @@ test("invoice lines carry employee, client and freelance flag", () => {
 test("client work: CRA days by client, freelancers without CRA by assignment", () => {
   const cra = [...JAN_CRA, ...days("f", "2026-02-03", 3, "client_project", "p1")];
   const agg = aggregateActuals(sources({ cra }), 2026, 3, new Date("2026-04-10"));
-  assert.deepEqual(agg.clientWork[0], [{ employeeId: "a", clientId: "c1", client: "Client 1", days: 10, freelance: false, estimated: false }]);
+  assert.deepEqual(agg.clientWork[0], [{ employeeId: "a", clientId: "c1", client: "Client 1", days: 10, freelance: false, estimated: false, via: null }]);
   const febF = agg.clientWork[1].find((w) => w.employeeId === "f");
-  assert.deepEqual(febF, { employeeId: "f", clientId: "c1", client: "Client 1", days: 3, freelance: true, estimated: false });
+  assert.deepEqual(febF, { employeeId: "f", clientId: "c1", client: "Client 1", days: 3, freelance: true, estimated: false, via: null });
   // March: no CRA for f → its assignment, 22 open days at 100 %.
   const marF = agg.clientWork[2].find((w) => w.employeeId === "f");
-  assert.deepEqual(marF, { employeeId: "f", clientId: "c1", client: "Client 1", days: 22, freelance: true, estimated: true });
+  assert.deepEqual(marF, { employeeId: "f", clientId: "c1", client: "Client 1", days: 22, freelance: true, estimated: true, via: null });
   assert.equal(agg.clientWork[3], null);
 });
 
@@ -92,7 +92,7 @@ test("pctBizdev is seeded from closed months", () => {
 
 import { computePlan, DEFAULT_HYPOTHESES } from "../apps/admin/src/ops/business-plan/model.ts";
 import { socialCharges } from "../apps/admin/src/ops/business-plan/actuals.ts";
-import { computePl, personMonths, plRows, splitClosed, splitForecast } from "../apps/admin/src/ops/business-plan/pl.ts";
+import { computePl, personMonths, plRows, splitClosed, splitForecast, splitPeople } from "../apps/admin/src/ops/business-plan/pl.ts";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg ?? ""} ${a} ≠ ${b}`);
 const H = { ...DEFAULT_HYPOTHESES, fAmort: 800 };
@@ -117,43 +117,56 @@ test("P&L reconciles on closed months built from aggregateActuals", () => {
   }));
   const plan = computePlan(H, months, 2, 2026);
   const pl = computePl(plan, H, agg.salaryLines.map((l) => (l ? personMonths(l, H) : null)));
-  pl.series.ebc.forEach((v, m) => near(v, plan.series.eb[m] - plan.series.da[m], `month ${m}`));
+  const S = plan.series;
+  // Closed months leave out the hypothesis costs (no Qonto here: fixed charges too), except the president.
+  const hyp = (m) => S.fac[m] + S.pic[m] + S.ch[m] + S.fl[m] + S.fo[m] + S.fm[m] + S.fh[m] + S.fdp[m] + S.fd[m];
+  pl.series.ebc.forEach((v, m) => near(v, pl.actual[m] ? S.eb[m] + hyp(m) : S.eb[m] - S.da[m], `month ${m}`));
   assert.deepEqual(pl.actual.slice(0, 3), [true, true, false]);
   // January: a has 10 prod days and 3 biz dev days, b none.
   assert.equal(pl.series.dProd[0], 10);
   assert.equal(pl.series.dBiz[0], 3);
 });
 
-test("time split: prod, biz dev, bench and leave absorbed", () => {
-  const s = splitClosed([{ employeeId: "a", weight: 1900, time: { work: 21, client: 10, internal: 3, leave: 2 } }], 0);
-  near(s.prod, 1000); near(s.bizdev, 300); near(s.bench, 600);
+test("time split: CJM on the forfait, leave days to the leave line", () => {
+  // 21 working days, forfait 20 days a month → CJM = 2000 / 20.
+  const s = splitClosed([{ employeeId: "a", weight: 2000, time: { work: 21, client: 10, internal: 3, leave: 2 } }], 0, 21, 20);
   near(s.cjmByEmployee.a, 100);
+  near(s.prod, 1000); near(s.bizdev, 300); near(s.bench, 600); near(s.conges, 100);
   assert.deepEqual([s.dProd, s.dBizdev, s.dBench], [10, 3, 6]);
 });
 
-test("a month fully on leave goes to bench", () => {
-  const s = splitClosed([{ employeeId: "a", weight: 500, time: { work: 20, client: 0, internal: 0, leave: 20 } }], 0);
-  assert.deepEqual([s.prod, s.bizdev, s.bench], [0, 0, 500]);
-  assert.equal(s.cjmByEmployee.a, 0);
+test("the CJM does not move with leave or the month's length", () => {
+  const cjm = (work, leave, monthJo) =>
+    splitClosed([{ employeeId: "a", weight: 5500, time: { work, client: work - leave, internal: 0, leave } }], 0, monthJo, 218 / 12).cjmByEmployee.a;
+  near(cjm(22, 0, 22), cjm(22, 10, 22));
+  near(cjm(22, 0, 22), cjm(19, 0, 19));
+  near(cjm(22, 0, 22), 5500 / (218 / 12));
+});
+
+test("a month fully on leave goes to the leave line", () => {
+  const s = splitClosed([{ employeeId: "a", weight: 500, time: { work: 20, client: 0, internal: 0, leave: 20 } }], 0, 20, 20);
+  assert.deepEqual([s.prod, s.bizdev, s.bench], [0, 0, 0]);
+  near(s.conges, 500);
+  near(s.cjmByEmployee.a, 25);
 });
 
 test("missing CRA days fall into bench", () => {
-  const s = splitClosed([{ employeeId: "a", weight: 2000, time: { work: 20, client: 5, internal: 0, leave: 0 } }], 0);
+  const s = splitClosed([{ employeeId: "a", weight: 2000, time: { work: 20, client: 5, internal: 0, leave: 0 } }], 0, 20, 20);
   near(s.bench, 1500);
 });
 
-test("cp provision follows the split", () => {
-  const s = splitClosed([{ employeeId: "a", weight: 1000, time: { work: 10, client: 5, internal: 0, leave: 0 } }], 100);
-  near(s.prod, 550); near(s.bench, 550);
-  near(s.cjmByEmployee.a, 110);
+test("cp provision goes to the leave line", () => {
+  const s = splitClosed([{ employeeId: "a", weight: 1000, time: { work: 10, client: 5, internal: 0, leave: 0 } }], 100, 10, 10);
+  near(s.prod, 500); near(s.bench, 500); near(s.conges, 100);
+  near(s.cjmByEmployee.a, 100);
 });
 
 test("forecast biz dev is capped by availability", () => {
-  const s = splitForecast(3000, 20, 18, 2, 50);
-  assert.equal(s.dBizdev, 0); assert.equal(s.dBench, 0); near(s.prod, 3000);
-  const t = splitForecast(2000, 20, 10, 0, 10);
+  const s = splitForecast(3000, 0, 20, 20, 18, 2, 50, 20);
+  assert.equal(s.dBizdev, 0); assert.equal(s.dBench, 0); near(s.prod, 2700); near(s.conges, 300);
+  const t = splitForecast(2000, 50, 20, 20, 10, 0, 10, 20);
   assert.deepEqual([t.dProd, t.dBizdev, t.dBench], [10, 2, 8]);
-  near(t.prod, 1000); near(t.bizdev, 200); near(t.bench, 800);
+  near(t.prod, 1000); near(t.bizdev, 200); near(t.bench, 800); near(t.conges, 50);
 });
 
 test("P&L rows: order and labels", () => {
@@ -263,13 +276,153 @@ test("businessPlanXlsx adds a P&L sheet with the cascade and the client margins"
 
 /* ── Final review fixes ─────────────────────────────────────────────── */
 
-test("client + internal days beyond availability never allocate more than the cost", () => {
+test("client + internal days beyond availability: the month still adds up to the cost", () => {
   // Structure-period share or client days on a weekend: client 17 > work 21 − leave 5.
-  const s = splitClosed([{ employeeId: "a", weight: 6000, time: { work: 21, client: 17, internal: 0, leave: 5 } }], 300);
-  near(s.prod + s.bench + s.bizdev, 6300);
-  near(s.prod, 6300);
+  const s = splitClosed([{ employeeId: "a", weight: 6000, time: { work: 21, client: 17, internal: 0, leave: 5 } }], 300, 21, 20);
+  near(s.prod + s.bench + s.bizdev + s.conges, 6300);
+  near(s.prod, 5100);
   near(s.cjmByEmployee.a * 17, s.prod, "client table cost = prod");
-  const t = splitClosed([{ employeeId: "a", weight: 1000, time: { work: 10, client: 6, internal: 4, leave: 2 } }], 0);
-  near(t.prod + t.bizdev + t.bench, 1000);
+  const t = splitClosed([{ employeeId: "a", weight: 1000, time: { work: 10, client: 6, internal: 4, leave: 2 } }], 0, 10, 10);
+  near(t.prod + t.bizdev + t.bench + t.conges, 1000);
   near(t.prod, 600); near(t.bizdev, 400);
+});
+
+test("an invoice billed to an intermediary counts for the project's end client", () => {
+  const clients = [{ id: "c1", name: "BNP" }, { id: "c2", name: "Client 2" }, { id: "t", name: "Teamwill" }, { id: "s", name: "Softeam" }];
+  const cra = days("a", "2026-01-05", 10, "client_project", "p1");
+  const invoices = [
+    inv("i1", "2026-01-01", 4000, { project_id: "p1", employee_id: "a", billed_client_id: "t" }),
+    inv("i2", "2026-01-01", 3000, { project_id: "p1", employee_id: "a", billed_client_id: "s" }),
+  ];
+  const { margins } = marginsOf({ clients, cra, invoices }, 1);
+  assert.deepEqual(margins.rows.map((r) => r.client), ["BNP"]);
+  const bnp = margins.rows[0];
+  assert.equal(bnp.interne.ca, 7000);
+  assert.equal(bnp.interne.days, 10);
+  assert.deepEqual(bnp.via, ["Softeam", "Teamwill"]);
+});
+
+test("client margins break down by intermediary: revenue and cost follow the project's intermediary", () => {
+  const clients = [{ id: "c1", name: "BNP" }, { id: "c2", name: "Client 2" }, { id: "t", name: "Teamwill" }, { id: "s", name: "Softeam" }];
+  const projects = [
+    { id: "p1", client_id: "c1", tjm_profiles: [] },
+    { id: "p3", client_id: "c1", tjm_profiles: [] },
+    { id: "p4", client_id: "c1", tjm_profiles: [] },
+    { id: "p2", client_id: "c2", tjm_profiles: [] },
+  ];
+  const assignments = [asg("a", "p1", "2026-01-01"), asg("b", "p3", "2026-01-01"), asg("f", "p4", "2026-01-01")];
+  const cra = [
+    ...days("a", "2026-01-05", 10, "client_project", "p1"),
+    ...days("b", "2026-01-05", 8, "client_project", "p3"),
+    ...days("f", "2026-01-05", 4, "client_project", "p4"),
+  ];
+  const invoices = [
+    inv("i1", "2026-01-01", 7000, { project_id: "p1", employee_id: "a", billed_client_id: "t" }),
+    inv("i2", "2026-01-01", 5600, { project_id: "p3", employee_id: "b", billed_client_id: "s" }),
+    inv("i3", "2026-01-01", 2800, { project_id: "p4", employee_id: "f" }),
+  ];
+  const projectIntermediary = { p1: "t", p3: "s" };
+  const { margins } = marginsOf({ clients, projects, assignments, cra, invoices, projectIntermediary }, 1);
+  const bnp = margins.rows.find((r) => r.client === "BNP");
+  assert.deepEqual(bnp.channels.map((c) => c.via), [null, "Softeam", "Teamwill"]);
+  const by = Object.fromEntries(bnp.channels.map((c) => [c.via ?? "direct", c]));
+  assert.equal(by.Teamwill.interne.ca, 7000); assert.equal(by.Teamwill.interne.days, 10);
+  assert.equal(by.Softeam.interne.ca, 5600); assert.equal(by.Softeam.interne.days, 8);
+  assert.equal(by.direct.externe.ca, 2800); assert.equal(by.direct.externe.days, 4);
+  // Channels add up to the client's row.
+  for (const k of ["ca", "cost", "days"])
+    near(bnp.channels.reduce((t, c) => t + c.total[k], 0), bnp.total[k], k);
+  assert.ok(by.Teamwill.interne.cost > 0 && by.Softeam.interne.cost > 0);
+});
+
+test("per-person split (drill-down) adds up to the month's split", () => {
+  const people = [
+    { employeeId: "a", weight: 1900, time: { work: 21, client: 10, internal: 3, leave: 2 } },
+    { employeeId: "b", weight: 500, time: { work: 20, client: 0, internal: 0, leave: 20 } },
+    { employeeId: "c", weight: 6000, time: { work: 21, client: 17, internal: 0, leave: 5 } },
+  ];
+  const rows = splitPeople(people, 21, 20);
+  const s = splitClosed(people, 300, 21, 20);
+  const tot = (k) => rows.reduce((t, r) => t + r[k], 0);
+  near(tot("prod"), s.prod); near(tot("bench"), s.bench); near(tot("bizdev"), s.bizdev); near(tot("conges") + 300, s.conges);
+  near(tot("dProd"), s.dProd); near(tot("dBench"), s.dBench); near(tot("dBizdev"), s.dBizdev);
+  for (const r of rows) near(r.cjm, s.cjmByEmployee[r.employeeId], r.employeeId);
+  const a = rows.find((r) => r.employeeId === "a");
+  near(a.prod, a.cjm * a.dProd, "prod = CJM × client days");
+  assert.equal(a.avail, 19);
+});
+
+/* ── CJM smoothed on the forfait ────────────────────────────────────── */
+
+test("arrival mid-month: salary prorated on presence, CJM unchanged", () => {
+  // January 2026: 21 working days; arrival on Friday 16 → 11 working days present.
+  const employees = [...sources().employees, emp("n", { start_date: "2026-01-16" })];
+  const salaries = [...sources().salaries, sal("n", { salary_monthly: 4200, start_date: "2026-01-16" })];
+  const agg = aggregateActuals(sources({ employees, salaries }), 2026, 1, new Date("2026-02-10"));
+  const n = agg.salaryLines[0].find((l) => l.employeeId === "n");
+  assert.equal(n.time.work, 11);
+  near(n.cost, (4200 * 11) / 21);
+  const [r] = splitPeople([{ employeeId: "n", weight: n.cost, time: n.time }], 21, 218 / 12);
+  near(r.cjm, 4200 / (218 / 12));
+});
+
+test("forecast CJM indicator is the same every month at constant headcount", () => {
+  const months = Array.from({ length: 12 }, () => ({ actual: null, ventes: 0, departs: 0, structure: 30000 }));
+  const plan = computePlan(H, months, 10, 2026);
+  for (const v of plan.series.cjm) near(v, plan.series.cjm[0]);
+  near(plan.totals.cjm, plan.series.cjm[0]);
+});
+
+test("P&L has a leave line in indirect costs", () => {
+  const plan = computePlan(H, forecastMonths(), 18, 2026);
+  const pl = computePl(plan, H, Array(12).fill(null));
+  const labels = plRows(pl).map((r) => r.label);
+  assert.equal(labels[labels.indexOf("Temps collaborateurs en bench") + 1], "Congés et provision CP");
+  pl.series.idc.forEach((v, m) => near(v, pl.series.tBench[m] + pl.series.tConges[m]));
+});
+
+test("exit mid-month: salary prorated, CJM unchanged, gone the month after", () => {
+  // October 2026: 22 working days; planned exit Friday 16 → 12 working days present.
+  const employees = [...sources().employees, emp("m", { planned_exit_date: "2026-10-16" })];
+  const salaries = [...sources().salaries, sal("m", { salary_monthly: 4400 })];
+  const agg = aggregateActuals(sources({ employees, salaries }), 2026, 11, new Date("2026-12-10"));
+  const m = agg.salaryLines[9].find((l) => l.employeeId === "m");
+  assert.equal(m.time.work, 12);
+  near(m.cost, (4400 * 12) / 22);
+  const [r] = splitPeople([{ employeeId: "m", weight: m.cost, time: m.time }], 22, 218 / 12);
+  near(r.cjm, 4400 / (218 / 12));
+  assert.equal(agg.salaryLines[10].find((l) => l.employeeId === "m"), undefined);
+});
+
+test("revenueByEmployee: the month's invoices by consultant, unassigned ones left out", async () => {
+  const { revenueByEmployee } = await import("../apps/admin/src/ops/business-plan/pl.ts");
+  const invoices = [
+    inv("i1", "2026-01-01", 7000, { project_id: "p1", employee_id: "a" }),
+    inv("i2", "2026-01-01", 500, { project_id: "p1", employee_id: "a" }),
+    inv("i3", "2026-01-01", 2100, { project_id: "p1", employee_id: "f" }),
+    inv("i4", "2026-01-01", 900, { billed_client_id: "c2" }),
+  ];
+  const agg = aggregateActuals(sources({ invoices }), 2026, 1, new Date("2026-02-10"));
+  assert.deepEqual(revenueByEmployee(agg.invoiceLines[0]), { a: 7500, f: 2100 });
+  assert.deepEqual(revenueByEmployee(null), {});
+});
+
+test("P&L closed months: hypothesis costs left out, Qonto fixed charges kept", () => {
+  const Hx = { ...H, commFactor: 2, fPresident: 9000, fAmort: 800 };
+  const actual = { cons: 2, ca: 20000, free: 0, sal: 8000, inter: 0, ventes: 1, departs: 0, enc: 0 };
+  const fixed = { loyer: 1200, outils: 300, marketing: 0, honoraires: 500, deplacements: 90, divers: 10 };
+  const months = Array.from({ length: 12 }, (_, i) => ({
+    actual: i < 2 ? actual : null, fixed: i === 0 ? fixed : undefined, ventes: 1, departs: 0, structure: 5000,
+  }));
+  const pl = computePl(computePlan(Hx, months, 2, 2026), Hx, Array(12).fill(null));
+  const S = pl.series;
+  for (const m of [0, 1]) for (const k of ["fac", "pic", "ch", "da"]) assert.equal(S[k][m], 0, `${k} month ${m}`);
+  // The president is outside payroll: the hypothesis applies on closed months too.
+  assert.deepEqual([S.fpr[0], S.fpr[1]], [9000, 9000]);
+  // January: real fixed charges from Qonto; February: none known, so none.
+  assert.deepEqual([S.fl[0], S.fo[0], S.fh[0], S.fdp[0], S.fd[0]], [1200, 300, 500, 90, 10]);
+  assert.deepEqual([S.fl[1], S.fo[1], S.fh[1], S.fdp[1], S.fd[1], S.fm[1]], [0, 0, 0, 0, 0, 0]);
+  // Forecast months keep the hypotheses.
+  assert.equal(S.fpr[2], 9000); assert.equal(S.da[2], 800); assert.equal(S.fl[2], Hx.fLoyer);
+  assert.ok(S.fac[2] > 0 && S.pic[2] > 0);
 });

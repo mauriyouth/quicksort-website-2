@@ -76,6 +76,8 @@ export type PlanSources = {
   clients?: { id: string; name: string }[];
   /** Employments counted as structure staff, not consultants, over a period. */
   structureStaff: StructureEntry[];
+  /** Project id → intermediary client id (projects billed through Teamwill, Softeam…). */
+  projectIntermediary?: Record<string, string>;
   /** Freelancer invoices (amounts in cents): the real freelance cost when on file. */
   freelancerInvoices?: FreelancerInvoiceRow[];
 };
@@ -110,8 +112,12 @@ export type InvoiceLine = {
   url: string | null;
   /** Consultant billed (null for invoices not tied to one person). */
   employeeId: string | null;
-  /** Billed client, else the project's client. */
+  /** End client: the project's client, else the billed client (P&L client margins). */
   clientId: string | null;
+  /** Name of `clientId`. */
+  endClient: string;
+  /** Billed client when it is an intermediary (≠ end client), else null. */
+  intermediary: string | null;
   /** The consultant billed is a freelancer. */
   freelance: boolean;
 };
@@ -137,6 +143,8 @@ export type ClientWork = {
   freelance: boolean;
   /** Freelancer without CRA: days estimated from the assignment's open days × allocation. */
   estimated: boolean;
+  /** Intermediary of the project (billed instead of the end client), null when direct. */
+  via: string | null;
 };
 
 /** One salaried consultant's line in a closed month (drill-down). */
@@ -157,6 +165,8 @@ export type SalaryLine = {
   missionDays?: number;
   /** Closed months, salaried consultants: the month's time split. */
   time?: PersonTime;
+  /** Closed months: working days with no CRA entry (counted as bench), when any. */
+  craMissing?: number;
 };
 
 /** One freelancer's line in a closed month (drill-down). */
@@ -381,6 +391,8 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
   const invoiceLine = (inv: InvoiceRow, i: number): InvoiceLine => {
     const project = inv.project_id ? projectTitle.get(inv.project_id) : undefined;
     const clientId = inv.billed_client_id ?? project?.client_id ?? null;
+    // Invoices billed to an intermediary (Teamwill, Softeam…) still belong to the project's end client.
+    const endId = project?.client_id ?? inv.billed_client_id ?? null;
     const e = inv.employee_id ? employeeById.get(inv.employee_id) : undefined;
     return {
       id: inv.id ?? `${i}`,
@@ -396,13 +408,18 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
       periodMonth: inv.period_month ? inv.period_month.slice(0, 10) : null,
       url: inv.invoice_url ?? null,
       employeeId: inv.employee_id ?? null,
-      clientId,
+      clientId: endId,
+      endClient: (endId && clientName.get(endId)) || "",
+      intermediary: inv.billed_client_id && project?.client_id && inv.billed_client_id !== project.client_id
+        ? clientName.get(inv.billed_client_id) || null
+        : null,
       freelance: !!(inv.employee_id && isFree.get(inv.employee_id)),
     };
   };
   const clientOfProject = (projectId: string) => {
     const id = projectTitle.get(projectId)?.client_id ?? null;
-    return { clientId: id, client: (id && clientName.get(id)) || "" };
+    const via = src.projectIntermediary?.[projectId];
+    return { clientId: id, client: (id && clientName.get(id)) || "", via: (via && clientName.get(via)) || null };
   };
   const months: (ActualMonth | null)[] = [];
   const invoiceLines: (InvoiceLine[] | null)[] = [];
@@ -537,7 +554,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
     const lines: SalaryLine[] = [];
     for (const e of src.employees) {
       if (isFree.get(e.id)) continue;
-      if (!overlaps(e.start_date, e.end_date, from, to)) continue;
+      if (!overlaps(e.start_date, exitOf(e), from, to)) continue;
       // Structure staff count here for their mission days and outside their period.
       const split = structureSplit(e, from, to);
       let days: [number, number] | undefined;
@@ -549,12 +566,15 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
       }
       const s = salaryOn(src.salaries, e.id, to) ?? salaryOn(src.salaries, e.id, from);
       const salary = s?.salary_monthly ?? null;
-      const cost = (salary ?? 0) * multFor(e) * (days ? days[0] / days[1] : 1);
-      sal += cost;
-      if (!staffed.has(e.id)) inter += cost;
       const share = days ? days[0] / days[1] : 1;
       const exit = exitOf(e);
-      const workDays = workingDaysBetween(e.start_date > from ? e.start_date : from, exit && exit < to ? exit : to) * share;
+      const present = workingDaysBetween(e.start_date > from ? e.start_date : from, exit && exit < to ? exit : to);
+      const workDays = present * share;
+      // Arrival or exit during the month: the salary is paid pro rata of the working days present.
+      const presence = monthJo > 0 ? Math.min(1, present / monthJo) : 1;
+      const cost = (salary ?? 0) * multFor(e) * share * presence;
+      sal += cost;
+      if (!staffed.has(e.id)) inter += cost;
       const t = tally?.get(e.id);
       // Client days only fall on mission days (already the consultant share); leave and
       // other entries are spread over the month, so only their consultant share counts.
@@ -581,7 +601,8 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
         if (monthJo) cpAcqBase += (daily * workDays) / monthJo;
         cpTakenCost += daily * (t?.cp ?? 0) * share;
       }
-      if (Math.min(workDays, client + ((t?.filled ?? 0) - (t?.client ?? 0)) * share) < workDays) craComplete = false;
+      const craMissing = workDays - Math.min(workDays, client + ((t?.filled ?? 0) - (t?.client ?? 0)) * share);
+      if (craMissing > 0) craComplete = false;
       lines.push({
         employeeId: e.id,
         name: displayName(e),
@@ -593,6 +614,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
         ...(days ? { days } : {}),
         ...(split?.mission ? { missionDays: split.mission } : {}),
         time,
+        ...(craMissing > 0 ? { craMissing } : {}),
       });
     }
     lines.sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name));
@@ -707,7 +729,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
   const staffedToday = new Set(staffedNow);
   const consultantNow = (e: Employee) => !inStructureOn(e, now) || staffedToday.has(e.id);
   const currentSalaried: SalaryLine[] = src.employees
-    .filter((e) => !isFree.get(e.id) && consultantNow(e) && e.status !== "ended" && overlaps(e.start_date, e.end_date, now, now))
+    .filter((e) => !isFree.get(e.id) && consultantNow(e) && e.status !== "ended" && overlaps(e.start_date, exitOf(e), now, now))
     .map((e) => {
       const salary = salaryOn(src.salaries, e.id, now)?.salary_monthly ?? null;
       return {
@@ -773,15 +795,19 @@ export function loadInvoices(client: SupabaseClient): Promise<InvoiceRow[]> {
 
 /** Client-project CRA days for one year (half-day `part` optional). */
 export async function loadCra(client: SupabaseClient, year: number): Promise<CraRow[]> {
+  // Order by the full primary key: unordered pages can overlap or skip rows, and a
+  // skipped day makes a complete CRA look incomplete (counted as bench).
   const run = (cols: string) =>
-    paged<CraRow>((from, to) =>
-      client
+    paged<CraRow>((from, to) => {
+      const q = client
         .from("cra_entries")
         .select(cols)
         .gte("day", `${year}-01-01`)
         .lte("day", `${year}-12-31`)
-        .range(from, to),
-    );
+        .order("day")
+        .order("employee_id");
+      return (cols.includes("part") ? q.order("part") : q).range(from, to);
+    });
   try {
     return await run("employee_id, day, part, status, project_id");
   } catch {
@@ -1026,4 +1052,11 @@ export function socialCharges(lines: SalaryLine[], h: ChargeRates): SocialCharge
     t.urssaf += c.urssaf; t.mutuelle += c.mutuelle; t.tickets += c.tickets; t.medecine += c.medecine;
   }
   return t;
+}
+
+/** Project id → intermediary client id, for projects billed through an intermediary ({} when unreadable). */
+export async function loadProjectIntermediaries(client: SupabaseClient): Promise<Record<string, string>> {
+  const result = await client.from("sales_projects").select("id, intermediary_client_id").not("intermediary_client_id", "is", null);
+  if (result.error) return {};
+  return Object.fromEntries(((result.data || []) as { id: string; intermediary_client_id: string }[]).map((r) => [r.id, r.intermediary_client_id]));
 }

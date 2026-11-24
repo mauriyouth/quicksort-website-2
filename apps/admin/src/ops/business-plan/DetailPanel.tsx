@@ -29,19 +29,20 @@ import {
   ToggleGroupItem,
 } from "@quicksort-sas/ui";
 import { chargeItemOf, socialChargesOf, type Aggregate, type ChargeItem, type BankRow, type FreelanceLine, type MoveLine, type SalaryLine, type StructureEntry } from "./actuals";
-import { chargesTotal, fmt, type ChargeRowKey, MONTH_NAMES, pct, type FixedActuals, type FixedChargeLine, type FixedLineKey, type Hypotheses, type PlanResult, type VatActual, VAT_RATE } from "./model";
+import { forfaitMonth, personMonths, revenueByEmployee, splitPeople, type PlResult } from "./pl";
+import { chargesTotal, fmt, type ChargeRowKey, type TimeRowKey, MONTH_NAMES, pct, type FixedActuals, type FixedChargeLine, type FixedLineKey, type Hypotheses, type PlanResult, type VatActual, VAT_RATE } from "./model";
 
 /**
  * Drill-down panel for the P&L rows "Chiffre d’affaires", "Salaires
  * consultants (brut)", "Freelances", "Salaires structure (brut)",
- * "Inter-contrats", "Encaissements clients", "TVA (effet trésorerie)" and the
- * five fixed-charge lines.
+ * "Inter-contrats", "Encaissements clients", "TVA (effet trésorerie)", the
+ * five fixed-charge lines and the P&L time lines (prod, bench, biz dev).
  * Closed months list the invoices, named people or Qonto transactions behind
  * the figure;
  * forecast months show the formula plus today's named team, the base the
  * forecast projects from.
  */
-export type DetailKind = "ventes" | "departs" | "ca" | "sal" | "free" | "fs" | "inter" | "enc" | "tva" | "cotc" | "cots" | ChargeRowKey | FixedLineKey;
+export type DetailKind = "ventes" | "departs" | "ca" | "sal" | "free" | "fs" | "fsCharged" | "inter" | "enc" | "tva" | "cotc" | "cots" | TimeRowKey | ChargeRowKey | FixedLineKey;
 
 const TITLES: Record<DetailKind, string> = {
   ventes: "Nb de ventes",
@@ -50,11 +51,16 @@ const TITLES: Record<DetailKind, string> = {
   sal: "Salaires consultants (brut)",
   free: "Freelances",
   fs: "Salaires structure (brut)",
+  fsCharged: "Salaires chargés structure",
   inter: "Inter-contrats",
   enc: "Encaissements clients",
   tva: "TVA (effet trésorerie)",
   cotc: "Cotisations sociales consultants",
   cots: "Cotisations sociales structure",
+  tProd: "Temps collaborateurs en prod",
+  tBench: "Temps collaborateurs en bench",
+  tBiz: "Temps collaborateurs en biz dev",
+  tConges: "Congés et provision CP",
   cu: "URSSAF et retraite",
   cmu: "Mutuelle",
   ctr: "Tickets restaurant",
@@ -66,6 +72,11 @@ const TITLES: Record<DetailKind, string> = {
   deplacements: "Frais de déplacement",
   divers: "Divers",
 };
+
+/** Narrows a URL value to a drill-down row (null when unknown). */
+export function asDetailKind(v: string | null): DetailKind | null {
+  return v && Object.prototype.hasOwnProperty.call(TITLES, v) ? (v as DetailKind) : null;
+}
 
 /** Classified Qonto debits per month (null = month not covered) and how to reclassify one. */
 export type BankControl = {
@@ -85,6 +96,8 @@ export type StructureControl = {
 };
 
 const eur = (v: number) => `${fmt(v)} €`;
+/** Daily costs to the cent, so that days × CJM matches the amount shown. */
+const eurCents = (v: number) => `${v.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const frDate = (iso: string) => iso.split("-").reverse().join("/");
 const dec = (v: number) => v.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
@@ -100,6 +113,8 @@ type BodyProps = {
   bank: BankControl;
   /** Real VAT flows and the VAT payments behind them, per covered closed month. */
   vat: { vat: (VatActual | null)[]; remittances: (BankRow[] | null)[] };
+  /** P&L view (time lines); null until computed. */
+  pl: PlResult | null;
 };
 
 export function DetailPanel({
@@ -153,12 +168,14 @@ export function DetailPanel({
           : kind === "ca" ? <RevenueBody {...body} />
           : kind === "sal" ? <SalaryBody {...body} />
           : kind === "fs" ? <StructureBody {...body} />
+          : kind === "fsCharged" ? <StructureChargedBody {...body} />
           : kind === "inter" ? <InterBody {...body} />
           : kind === "enc" ? <CollectionBody {...body} />
           : kind === "tva" ? <VatBody {...body} />
           : kind === "cotc" || kind === "cots" ? <ChargesBody {...body} forStructure={kind === "cots"} />
           : kind === "cu" || kind === "cmu" || kind === "ctr" || kind === "cme" ? <ChargePaymentsBody key={kind} row={kind} {...body} />
           : kind === "free" ? <FreelanceBody {...body} />
+          : kind === "tProd" || kind === "tBench" || kind === "tBiz" || kind === "tConges" ? <TimeBody key={kind} row={kind} {...body} />
           : <FixedBody key={kind} line={kind} {...body} />}
         </div>
       </SheetContent>
@@ -698,6 +715,264 @@ function SalaryBody({ year, month, plan, agg, hypotheses: H, multiplier }: BodyP
   );
 }
 
+/* ── P&L time lines ─────────────────────────────────────────────────── */
+
+const TIME = {
+  tProd: { days: "dProd", cost: "prod", what: "jours client", noun: "en prod" },
+  tBench: { days: "dBench", cost: "bench", what: "jours sans mission", noun: "en bench" },
+  tBiz: { days: "dBiz", cost: "bizdev", what: "jours « interne »", noun: "en biz dev" },
+} as const;
+
+/** Production margin and revenue of one consultant (closed month). */
+function MarginCells({ ca, cost }: { ca: number; cost: number }) {
+  const m = ca - cost;
+  return (
+    <>
+      <TableCell numeric className={cn(m < 0 && "text-destructive")}>
+        {eur(m)}
+        {ca > 0 && <div className="text-xs text-muted-foreground">{pct(m / ca)}</div>}
+      </TableCell>
+      <TableCell numeric>{ca > 0 ? eur(ca) : "—"}</TableCell>
+    </>
+  );
+}
+
+const MARGIN_NOTE =
+  "CA = factures du mois rattachées au consultant (même base que le chiffre d’affaires) ; marge = CA − coût. Les factures sans consultant n’y figurent pas.";
+
+const CJM_NOTE = (H: Hypotheses) =>
+  `CJM = coût chargé du mois (salaire + cotisations patronales) ÷ jours du forfait (${dec(H.joursForfait)} j / 12 = ${dec(forfaitMonth(H))} j par mois, au prorata de la présence) : il ne varie ni avec les congés ni avec la longueur du mois.`;
+
+/** Salaried time valued at each consultant's CJM (smoothed on the forfait): per person on closed months, the Plan's average consultant otherwise. */
+function TimeBody({ row, month, plan, agg, hypotheses: H, pl }: BodyProps & { row: TimeRowKey }) {
+  if (!pl) return null;
+  if (row === "tConges") return <LeaveBody month={month} plan={plan} agg={agg} hypotheses={H} pl={pl} />;
+  const t = TIME[row];
+  const S = plan.series;
+  const total = pl.series[row][month];
+  const days = pl.series[t.days][month];
+  const lines = agg.salaryLines[month];
+  const people = plan.actual[month] && lines ? lines : null;
+  const dayKey = ({ tProd: "dProd", tBench: "dBench", tBiz: "dBizdev" } as const)[row];
+  const fm = forfaitMonth(H);
+  const split = people ? splitPeople(personMonths(people, H), plan.calendar.jo[month] ?? 0, fm) : [];
+  const withCa = row === "tProd";
+  const revenue = withCa ? revenueByEmployee(agg.invoiceLines[month]) : {};
+  const rows = people
+    ? split
+        .map((r, i) => ({ ...r, name: people[i].name, d: r[dayKey], v: r[t.cost], ca: revenue[r.employeeId] ?? 0 }))
+        .filter((r) => r.d > 0 || r.v > 0 || r.ca > 0)
+        .sort((a, b) => b.v - a.v)
+    : [];
+  const listed = rows.reduce((s, r) => s + r.v, 0);
+  const listedCa = rows.reduce((s, r) => s + r.ca, 0);
+  const std = plan.calendar.jo[month] ? (S.jo[month] / plan.calendar.jo[month]) * fm : 0;
+
+  return (
+    <>
+      <PanelStats>
+        <PanelStat label={<>Total {t.noun}</>}>{eur(total)}</PanelStat>
+        <PanelStat label={<>Jours {t.noun}</>}>{dec(days)}</PanelStat>
+        <PanelStat label={<>CJM moyen</>}>{days > 0 ? eurCents(total / days) : "—"}</PanelStat>
+      </PanelStats>
+
+      {people ? (
+        <>
+          {pl.craIncomplete[month] && (
+            <Alert variant="warning"><AlertDescription>
+              CRA incomplet ce mois-ci, les jours non saisis sont comptés en bench :{" "}
+              {people
+                .filter((p) => (p.craMissing ?? 0) > 0)
+                .map((p) => `${p.name} (${dec(p.craMissing!)} j)`)
+                .join(", ")}
+              .
+            </AlertDescription></Alert>
+          )}
+          {rows.length === 0 ? (
+            <p className="m-0 text-sm text-muted-foreground">Aucun consultant salarié {t.noun} ce mois-ci.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Consultant</TableHead>
+                  <TableHead numeric>Coût chargé</TableHead>
+                  <TableHead numeric>Jours</TableHead>
+                  <TableHead numeric>CJM</TableHead>
+                  <TableHead numeric>Montant</TableHead>
+                  {withCa && <TableHead numeric>Marge</TableHead>}
+                  {withCa && <TableHead numeric>CA</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r) => (
+                  <TableRow key={r.employeeId}>
+                    <TableCell className="whitespace-normal">
+                      <span className="font-medium">{r.name}</span>
+                      {r.std > 0 && Math.abs(r.std - fm) > 0.01 && (
+                        <div className="text-xs text-muted-foreground">Présent une partie du mois : base {dec(r.std)} j</div>
+                      )}
+                    </TableCell>
+                    <TableCell numeric>{eur(r.cost)}</TableCell>
+                    <TableCell numeric>{dec(r.d)}</TableCell>
+                    <TableCell numeric>{r.cjm > 0 ? eurCents(r.cjm) : "—"}</TableCell>
+                    <TableCell numeric>{eur(r.v)}</TableCell>
+                    {withCa && <MarginCells ca={r.ca} cost={r.v} />}
+                  </TableRow>
+                ))}
+              </TableBody>
+              <TableFooter>
+                <TableRow>
+                  <TableHead scope="row" className="text-foreground" colSpan={2}>Total</TableHead>
+                  <TableCell numeric>{dec(rows.reduce((s, r) => s + r.d, 0))}</TableCell>
+                  <TableCell />
+                  <TableCell numeric>{eur(listed)}</TableCell>
+                  {withCa && <MarginCells ca={listedCa} cost={listed} />}
+                </TableRow>
+              </TableFooter>
+            </Table>
+          )}
+          <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+            Montant = CJM × {t.what}. {CJM_NOTE(H)} Le coût des jours de congé va sur la ligne « Congés et provision CP ».
+            {withCa && ` ${MARGIN_NOTE}`}
+          </p>
+        </>
+      ) : (
+        <Formula>
+          <FormulaRow label={<>Coût chargé des consultants salariés (salaires + cotisations)</>}>
+            {eur(S.sal[month] + S.cotc[month])}
+          </FormulaRow>
+          <FormulaRow label={<>÷ jours du forfait ({dec(S.jo[month] / (plan.calendar.jo[month] || 1))} ETP × {dec(fm)} j)</>}>
+            {dec(std)} j
+          </FormulaRow>
+          <FormulaRow label={<>= CJM moyen</>}>{std > 0 ? eurCents((S.sal[month] + S.cotc[month]) / std) : "—"}</FormulaRow>
+          <FormulaRow label={<>× jours {t.noun}</>}>{dec(days)} j</FormulaRow>
+          <FormulaRow total label={<>= {TITLES[row]}</>}>{eur(total)}</FormulaRow>
+          <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+            Mois prévisionnel : jours en prod = jours facturés des salariés (TACI cible), jours en biz dev = hypothèse « Temps biz dev »
+            ({pct(H.pctBizdev / 100)} des jours ouvrés, dans la limite des jours restants), le reste en bench.
+          </p>
+        </Formula>
+      )}
+    </>
+  );
+}
+
+/** Leave line: loaded cost not carried by worked days (leave vs the forfait) + paid-leave provision. */
+function LeaveBody({ month, plan, agg, hypotheses: H, pl }: Pick<BodyProps, "month" | "plan" | "agg" | "hypotheses"> & { pl: PlResult }) {
+  const S = plan.series;
+  const total = pl.series.tConges[month];
+  const lines = agg.salaryLines[month];
+  const people = plan.actual[month] && lines ? lines : null;
+  const split = people ? splitPeople(personMonths(people, H), plan.calendar.jo[month] ?? 0, forfaitMonth(H)) : [];
+  const rows = people
+    ? split
+        .map((r, i) => ({ ...r, name: people[i].name, worked: r.dProd + r.dBizdev + r.dBench }))
+        .filter((r) => Math.abs(r.conges) > 0.5)
+        .sort((a, b) => b.conges - a.conges)
+    : [];
+  const ecart = total - S.cpc[month];
+
+  return (
+    <>
+      <PanelStats>
+        <PanelStat label={<>Total congés</>}>{eur(total)}</PanelStat>
+        <PanelStat label={<>Écart au forfait</>}>{eur(ecart)}</PanelStat>
+        <PanelStat label={<>Provision CP</>}>{eur(S.cpc[month])}</PanelStat>
+      </PanelStats>
+      {people && rows.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Consultant</TableHead>
+              <TableHead numeric>Jours forfait</TableHead>
+              <TableHead numeric>Jours valorisés</TableHead>
+              <TableHead numeric>CJM</TableHead>
+              <TableHead numeric>Écart</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.employeeId}>
+                <TableCell className="font-medium whitespace-normal">{r.name}</TableCell>
+                <TableCell numeric>{dec(r.std)}</TableCell>
+                <TableCell numeric>{dec(r.worked)}</TableCell>
+                <TableCell numeric>{r.cjm > 0 ? eurCents(r.cjm) : "—"}</TableCell>
+                <TableCell numeric>{eur(r.conges)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+        Écart au forfait = coût chargé − CJM × jours valorisés (prod, biz dev, bench) : positif les mois de congés, négatif les mois
+        où l’on travaille plus que la moyenne du forfait. Provision CP = congés acquis − congés pris, valorisés et chargés. Sur l’année,
+        les deux se compensent largement. {CJM_NOTE(H)}
+      </p>
+    </>
+  );
+}
+
+/** P&L line: structure staff at full loaded cost (gross + social charges + paid-leave provision). */
+function StructureChargedBody({ month, plan, agg, hypotheses: H, pl }: BodyProps) {
+  const S = plan.series;
+  const rows = agg.structureLines[month].filter((l) => !l.staffed);
+  const people = rows.map((l) => ({ l, c: chargesTotal(socialChargesOf(l, H)) }));
+  const total = pl ? pl.series.fs[month] : S.fs[month] + S.cots[month] + S.cps[month];
+
+  return (
+    <>
+      <PanelStats>
+        <PanelStat label={<>Total chargé</>}>{eur(total)}</PanelStat>
+        <PanelStat label={<>Personnes</>}>{rows.length}</PanelStat>
+      </PanelStats>
+      <Formula>
+        <FormulaRow label={<>Salaires structure (brut)</>}>{eur(S.fs[month])}</FormulaRow>
+        <FormulaRow label={<>+ Cotisations sociales structure</>}>{eur(S.cots[month])}</FormulaRow>
+        <FormulaRow label={<>+ Provision congés payés structure</>}>{eur(S.cps[month])}</FormulaRow>
+        <FormulaRow total label={<>= Salaires chargés structure</>}>{eur(total)}</FormulaRow>
+      </Formula>
+      {people.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Personne</TableHead>
+              <TableHead numeric>Brut du mois</TableHead>
+              <TableHead numeric>Cotisations</TableHead>
+              <TableHead numeric>Chargé</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {people.map(({ l, c }) => (
+              <TableRow key={l.employeeId}>
+                <TableCell className="whitespace-normal">
+                  <span className="font-medium">{l.name}</span>
+                  {l.contractType && <span className="text-xs text-muted-foreground"> · {l.contractType}</span>}
+                  {l.salary === null && <div className="text-xs text-muted-foreground">salaire non renseigné</div>}
+                </TableCell>
+                <TableCell numeric>{eur(l.cost)}</TableCell>
+                <TableCell numeric>{eur(c)}</TableCell>
+                <TableCell numeric>{eur(l.cost + c)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+          <TableFooter>
+            <TableRow>
+              <TableCell>Total</TableCell>
+              <TableCell numeric>{eur(people.reduce((t, p) => t + p.l.cost, 0))}</TableCell>
+              <TableCell numeric>{eur(people.reduce((t, p) => t + p.c, 0))}</TableCell>
+              <TableCell numeric>{eur(people.reduce((t, p) => t + p.l.cost + p.c, 0))}</TableCell>
+            </TableRow>
+          </TableFooter>
+        </Table>
+      )}
+      <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+        Le tableau par personne ne comprend pas la provision congés payés, calculée globalement. Les jours en mission des personnes de structure basculent en salaires
+        consultants. Pour modifier la liste des personnes de structure, ouvrez « Salaires structure (brut) » dans l’onglet Plan.
+      </p>
+    </>
+  );
+}
+
 /* ── Social charges ─────────────────────────────────────────────────── */
 
 function ChargesBody({ month, plan, agg, hypotheses: H, forStructure: structure }: BodyProps & { forStructure: boolean }) {
@@ -996,6 +1271,8 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
   const rated = current.filter((l) => l.rate !== null);
   const avgRate = rated.length ? rated.reduce((t, l) => t + (l.rate ?? 0), 0) / rated.length : null;
   const nf = S.cons[month] * (H.pctFree / 100);
+  const revenue = revenueByEmployee(agg.invoiceLines[month]);
+  const listedCa = rows?.reduce((t, l) => t + (revenue[l.employeeId] ?? 0), 0) ?? 0;
 
   return (
     <>
@@ -1022,6 +1299,8 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
                   <TableHead numeric>Jours</TableHead>
                   <TableHead numeric>Taux / jour</TableHead>
                   <TableHead numeric>Coût</TableHead>
+                  <TableHead numeric>Marge</TableHead>
+                  <TableHead numeric>CA</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1040,6 +1319,7 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
                       {eur(l.cost)}
                       <div className="text-xs text-muted-foreground">{FREELANCE_SOURCE[l.source]}</div>
                     </TableCell>
+                    <MarginCells ca={revenue[l.employeeId] ?? 0} cost={l.cost} />
                   </TableRow>
                 ))}
               </TableBody>
@@ -1049,6 +1329,7 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
                   <TableCell numeric>{dec(days)}</TableCell>
                   <TableCell />
                   <TableCell numeric>{eur(total)}</TableCell>
+                  <MarginCells ca={listedCa} cost={total} />
                 </TableRow>
               </TableFooter>
             </Table>
@@ -1058,6 +1339,7 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
             {estimated > 0 && ` ; sans CRA ce mois-ci, jours ouvrés de la mission × allocation (${plural(estimated, "freelance")})`}.
             Coût = jours × taux journalier en vigueur
             {invoiced > 0 && ` ; remplacé par le HT des factures reçues pour le mois, hors factures rejetées (${plural(invoiced, "freelance")})`}.
+            {" "}{MARGIN_NOTE}
           </p>
         </>
       ) : (

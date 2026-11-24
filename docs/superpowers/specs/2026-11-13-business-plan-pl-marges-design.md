@@ -29,7 +29,7 @@ calculée sur exactement les mêmes données et hypothèses.
    | **Chiffre d'affaires** | CA | identique à « Plan » |
    | **Coûts directs (DC)** | Temps collaborateurs en prod (jours `client_project` × CJM) · Freelances · Déplacements | CRA / factures freelances / Qonto |
    | **Marge de production** | CA − DC, et % du CA | |
-   | **Coûts indirects (IDC)** | Temps collaborateurs en bench (jours ouvrés non staffés, hors `internal` et congés, × CJM) | calendrier + CRA |
+   | **Coûts indirects (IDC)** | Temps collaborateurs en bench (jours ouvrés non staffés, hors `internal` et congés, × CJM) · Congés et provision CP | calendrier + CRA |
    | **Marge brute** | Marge de prod − IDC, et % | |
    | **Business development (BDC)** | Temps collaborateurs en biz dev (jours `internal` × CJM) · Marketing · Primes IC · Primes chasseurs | CRA / Qonto / hypothèses |
    | **Coûts de structure (SFC)** | Salaires chargés structure (+ provision CP) · Président · Loyer · Honoraires · Outils · Divers · Commission factor · Amortissements | comme « Plan » |
@@ -65,29 +65,39 @@ Un test unitaire vérifie l'égalité, mois par mois.
 ### Ventilation du temps d'un consultant salarié
 
 Pour chaque consultant salarié et chaque mois, son **coût chargé**
-(salaire brut + cotisations + provision congés payés, c'est-à-dire sa part de
-`sal + cotc + cpc` de « Plan ») est réparti au prorata de ses jours :
+(salaire brut + cotisations, sa part de `sal + cotc` de « Plan ») est valorisé
+à un **CJM lissé sur le forfait jours** :
 
+**CJM = coût chargé du mois / jours du forfait du mois**, où jours du forfait
+= `joursForfait / 12` (218 / 12 ≈ 18,17 j, cadres au forfait jours, nouvelle
+hypothèse), au prorata de la présence (jours ouvrés présents / jours ouvrés du
+mois). Décision de Mohamed (2026-11-15) : le CJM ne doit varier ni avec les
+congés posés ni avec la longueur du mois ; seul le salaire du mois (une
+augmentation) le fait bouger. Le dénominateur utilise les **droits**
+(forfait), pas les congés réellement posés, pour qu'un mois clos ne change
+pas après coup.
+
+Les jours sont valorisés à ce CJM :
 - **prod** = jours `client_project` (CRA) ;
 - **biz dev** = jours `internal` (décision de Mohamed : `internal` = biz dev) ;
 - **bench** = jours ouvrés − prod − biz dev − congés (≥ 0) ;
-- **congés** (`paid_leave`, `rtt`, `unpaid_leave`) : non affichés ; leur coût
-  est absorbé dans le CJM.
+- **congés et provision CP** (IDC) = coût chargé − (prod + biz dev + bench)
+  valorisés, plus la provision congés payés `cpc`. Positif les mois de
+  congés, négatif les mois où l'on travaille plus que la moyenne du forfait ;
+  sur l'année, l'écart au forfait et la provision se compensent largement.
 
-Donc **CJM = coût chargé du mois / (jours ouvrés − congés)** et chaque bloc
-reçoit `jours × CJM`. La somme prod + bench + biz dev retombe exactement sur
-le coût chargé total : rien ne se perd.
+La somme prod + bench + biz dev + congés retombe exactement sur
+`sal + cotc + cpc` : rien ne se perd, la réconciliation avec « Plan » tient
+mois par mois.
 
-Le tableur raisonne sur un CJM annuel (coût global / jours travaillés). Appel
-de ma part : on calcule **par personne et par mois**, puis on agrège ; le CJM
-annuel affiché est la moyenne pondérée. C'est cohérent avec « Plan » et
-garantit la réconciliation mois par mois.
+Mois d'arrivée ou de départ : le salaire est proratisé sur les jours ouvrés
+de présence (comme sur la fiche de paie), le CJM reste celui d'un mois plein.
 
 Cas limites :
 - mois clos dont le CRA est incomplet : les jours non saisis sont du bench
   (comme l'inter-contrat actuel) et le mois porte le badge « CRA incomplet »
   déjà existant ;
-- jours ouvrés − congés = 0 (mois entier de congés) : tout le coût va en bench ;
+- mois entier de congés : aucun jour valorisé, tout le coût va en congés ;
 - consultant à la fois structure et consultant sur la période (structure
   staff avec période) : seule la part consultant, déjà isolée par
   `aggregateActuals`, est ventilée. Appel de ma part : ses jours `internal`
@@ -98,8 +108,9 @@ Cas limites :
 
 ### Mois prévisionnels
 
-Pas de CRA : on ventile le coût chargé projeté (`sal + cotc + cpc`) avec
-les hypothèses et le calendrier :
+Pas de CRA : on valorise le consultant moyen de « Plan » au même CJM lissé
+(`sal + cotc` / (ETP × forfait / 12)), jours répartis avec les hypothèses et
+le calendrier, le reste (+ `cpc`) en congés :
 - prod = TACI du mois (calendrier) ;
 - biz dev = nouvelle hypothèse **« Temps biz dev des consultants (%) »**
   (`pctBizdev`, % des jours ouvrés), pré-remplie depuis les données (jours
@@ -138,7 +149,7 @@ tableur :
 |---|---|---|
 | Jours de prod · CA · TJM (CA / jours) · CJM · Marge de prod | idem | idem |
 
-- **Client** d'une facture : `billed_client_id`, sinon le client du projet.
+- **Client** d'une facture : le client final du projet, sinon `billed_client_id`. Une facture adressée à un intermédiaire (Teamwill, MC2I, Softeam…) compte pour le client final ; sous sa ligne, une sous-ligne par intermédiaire (« via Teamwill », « en direct »…) montre jours, CA, coût et marge. Le CA suit l'intermédiaire facturé ; le coût suit l'intermédiaire du projet (`sales_projects.intermediary_client_id`). Les sous-lignes s'additionnent sur la ligne du client.
 - **Interne / externe** : selon que `employee_id` de la facture est un
   salarié ou un freelance (au mois de la facture).
 - **Jours de prod** : jours CRA `client_project` de la personne sur un

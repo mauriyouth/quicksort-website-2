@@ -831,7 +831,8 @@ test("indicators on a closed month come from measured days", () => {
   assert.equal(S.tace[0], 30 / 36);
   assert.equal(S.itc[0], 0.15);
   assert.equal(S.tjmR[0], 750);
-  assert.equal(S.cjm[0], (S.sal[0] + S.cotc[0]) / 40);
+  // CJM on the forfait: 40 salaried days = 40 / 21 full-time equivalents × 218 / 12 days.
+  assert.ok(Math.abs(S.cjm[0] - (S.sal[0] + S.cotc[0]) / ((40 / r.calendar.jo[0]) * (218 / 12))) < 1e-9);
   assert.equal(S.mj[0], (S.ca[0] - S.prod[0]) / 40);
   assert.equal(S.ts[0], S.fix[0] / 30000);
   assert.equal(S.cac[0], 10000);

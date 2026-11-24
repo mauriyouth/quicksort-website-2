@@ -2,7 +2,7 @@ import { Badge, Card, Table, TableBody, TableCell, TableHead, TableHeader, Table
 import { cn } from "cn";
 import type { DetailKind } from "./DetailPanel";
 import { fmt, MONTH_NAMES, pct } from "./model";
-import { plRows, type ClientMargin, type ClientMargins, type MarginCell, type PlResult } from "./pl";
+import { plRows, type ClientMargin, type ClientMargins, type MarginCell, type MarginChannel, type PlResult } from "./pl";
 import { ACTUAL, CELL, DRILL, LAB, LAB_BG, ROW, SectionRow, SectionTitle, TOT } from "./table-styles";
 
 /**
@@ -30,8 +30,8 @@ export function PlView({
       <section aria-labelledby="bp-marges" className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <SectionTitle id="bp-marges" title="P&L en cascade de marges">
-            Temps des consultants salariés valorisé à leur CJM : jours client en coûts directs, jours sans mission en bench,
-            jours « interne » en business development. Les congés sont absorbés dans le CJM.
+            Temps des consultants salariés valorisé à leur CJM, lissé sur le forfait jours : jours client en coûts directs, jours sans
+            mission en bench, jours « interne » en business development. Le coût des congés et la provision CP sont en coûts indirects.
           </SectionTitle>
           <span className="ml-auto text-xs text-muted-foreground">Faites défiler horizontalement →</span>
         </div>
@@ -150,14 +150,36 @@ function Cells({ c, withPct }: { c: MarginCell; withPct?: boolean }) {
 }
 
 function MarginRow({ r, total }: { r: ClientMargin; total?: boolean }) {
+  // Sub-rows only when the client is reached through at least one intermediary.
+  const channels = r.via.length > 0 ? r.channels : [];
   return (
-    <TableRow className={total ? ROW.key : ROW.line}>
-      <th scope="row" className={cn(LAB, total ? LAB_BG.key : LAB_BG.line, "whitespace-normal")}>{r.client}</th>
-      <Cells c={r.interne} />
-      <Cells c={r.externe} />
-      <TableCell numeric className={cn(MONEY, GROUP_START)}>{r.nonAffecte ? fmt(r.nonAffecte) : "—"}</TableCell>
-      <Cells c={r.total} withPct />
+    <>
+      <TableRow className={total ? ROW.key : channels.length ? ROW.total : ROW.line}>
+        <th scope="row" className={cn(LAB, total ? LAB_BG.key : channels.length ? LAB_BG.total : LAB_BG.line, "whitespace-normal")}>{r.client}</th>
+        <MarginCells m={r} />
+      </TableRow>
+      {channels.map((c) => <ChannelRow key={c.via ?? ""} c={c} />)}
+    </>
+  );
+}
+
+function ChannelRow({ c }: { c: MarginChannel }) {
+  return (
+    <TableRow className={ROW.sub}>
+      <th scope="row" className={cn(LAB, LAB_BG.sub, "pl-7 whitespace-normal")}>{c.via ? `via ${c.via}` : "en direct"}</th>
+      <MarginCells m={c} />
     </TableRow>
+  );
+}
+
+function MarginCells({ m }: { m: Pick<ClientMargin, "interne" | "externe" | "nonAffecte" | "total"> }) {
+  return (
+    <>
+      <Cells c={m.interne} />
+      <Cells c={m.externe} />
+      <TableCell numeric className={cn(MONEY, GROUP_START)}>{m.nonAffecte ? fmt(m.nonAffecte) : "—"}</TableCell>
+      <Cells c={m.total} withPct />
+    </>
   );
 }
 
@@ -169,6 +191,8 @@ function ClientMarginsTable({ margins }: { margins: ClientMargins | null }) {
     <section aria-labelledby="bp-clients" className="flex min-w-0 flex-col gap-4">
       <SectionTitle id="bp-clients" title={`Marge de production par client${n ? ` · ${n} mois` : ""}`}>
         Mois réels uniquement. Interne = consultants salariés (jours CRA × CJM), externe = freelances (leur coût du mois).
+        Le CA est rattaché au client final du projet, même facturé via un intermédiaire ; le détail par intermédiaire
+        apparaît sous le client.
         Un client travaillé mais pas encore facturé garde sa ligne, avec une marge négative.
       </SectionTitle>
       {!margins || n === 0 || margins.rows.length === 0 ? (

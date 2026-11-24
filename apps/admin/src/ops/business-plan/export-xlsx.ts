@@ -9,7 +9,7 @@
  */
 import { strToU8, zipSync } from "fflate";
 import { MONTH_NAMES, planRows, type Hypotheses, type HypothesisKey, type PlanResult, type PlanRow, type RowKind } from "./model.ts";
-import { plRows, type ClientMargins, type MarginCell, type PlResult } from "./pl.ts";
+import { plRows, type ClientMargin, type ClientMargins, type MarginCell, type PlResult } from "./pl.ts";
 
 export type ExportField = { key: HypothesisKey; label: string; unit: string };
 export type ExportGroup = { title: string; fields: ExportField[] };
@@ -277,15 +277,19 @@ function plSheet(y: ExportYear & { pl: PlResult }): Sheet {
     { v: c.ca - c.cost, s: numSty(kind, FMT.int) },
     ...(withPct ? [{ v: c.ca ? (c.ca - c.cost) / c.ca : null, s: numSty(kind, FMT.pct) }] : []),
   ];
-  for (const [r, kind] of [...mg.rows.map((r) => [r, "line"] as const), [mg.total, "key"] as const]) {
-    sheet.rows.push([
-      { v: r.client, s: labelSty(kind) },
-      ...cells(r.interne, kind),
-      ...cells(r.externe, kind),
-      { v: r.nonAffecte, s: numSty(kind, FMT.int) },
-      ...cells(r.total, kind, true),
-    ]);
+  const line = (label: string, m: Pick<ClientMargin, "interne" | "externe" | "nonAffecte" | "total">, kind: Kind): Cell[] => [
+    { v: label, s: labelSty(kind) },
+    ...cells(m.interne, kind),
+    ...cells(m.externe, kind),
+    { v: m.nonAffecte, s: numSty(kind, FMT.int) },
+    ...cells(m.total, kind, true),
+  ];
+  for (const r of mg.rows) {
+    const broken = r.via.length > 0;
+    sheet.rows.push(line(r.client, r, broken ? "total" : "line"));
+    if (broken) for (const c of r.channels) sheet.rows.push(line(c.via ? `via ${c.via}` : "en direct", c, "sub"));
   }
+  sheet.rows.push(line(mg.total.client, mg.total, "key"));
   return sheet;
 }
 

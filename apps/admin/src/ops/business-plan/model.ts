@@ -23,6 +23,8 @@ export type Hypotheses = {
   congesAn: number;
   /** RTT per salaried employee, days per year. */
   rttAn: number;
+  /** Days worked per year by a salaried consultant (cadres au forfait jours): the CJM's base. */
+  joursForfait: number;
   /** Share of freelancers among staffed consultants, %. */
   pctFree: number;
   /** Freelance daily buy rate, €. */
@@ -65,7 +67,7 @@ export type HypothesisKey = keyof Hypotheses;
 
 /** The mockup's indicative starting values. */
 export const DEFAULT_HYPOTHESES: Hypotheses = {
-  tjm: 650, taci: 75, congesAn: 25, rttAn: 10, pctFree: 40,
+  tjm: 650, taci: 75, congesAn: 25, rttAn: 10, joursForfait: 218, pctFree: 40,
   coutFree: 480, salaire: 5000,
   commFactor: 0, primeIC: 500, primeChasseur: 800,
   fPresident: 15000, fLoyer: 4000, fOutils: 3000, fMarketing: 2500, fHonoraires: 1500, fDeplacements: 2000, fDivers: 1000, fAmort: 0,
@@ -163,6 +165,8 @@ export type PlanResult = {
   calendar: WorkingCalendar;
   /** Closed months whose CRA is incomplete: their indicators are partial. */
   craIncomplete: boolean[];
+  /** Closed months whose fixed-charge lines come from Qonto (else from the hypotheses). */
+  fixedReal: boolean[];
   totals: {
     taci: number; tace: number; itc: number; cjm: number; tjmR: number; mj: number; ts: number; cac: number;
     ca: number; mb: number; eb: number; ex: number; is: number; rn: number;
@@ -197,6 +201,8 @@ export function computePlan(h: Hypotheses, months: MonthInput[], consStart: numb
   // Yearly daily rate: a monthly gross × 12 / working days of the year.
   const yearJo = cal.jo.reduce((a, b) => a + b, 0);
   const perDay = (monthly: number) => (yearJo ? (monthly * 12) / yearJo : 0);
+  // CJM base: forfait days of the month, prorated on presence (salaried working days ÷ the month's).
+  const forfait: number[] = [];
   months.forEach((m, i) => {
     let ca: number, free: number, sal: number, inter: number, ventes: number, departs: number;
     let jo: number, jfs: number, jf: number, abs: number;
@@ -251,7 +257,8 @@ export function computePlan(h: Hypotheses, months: MonthInput[], consStart: numb
     S.ventes.push(ventes); S.departs.push(departs);
     S.jo.push(jo); S.jfs.push(jfs); S.jf.push(jf); S.abs.push(abs);
     S.taci.push(ratio(jfs, jo)); S.tace.push(ratio(jfs, jo - abs)); S.itc.push(ratio(Math.max(0, jo - jfs - abs), jo));
-    S.tjmR.push(ratio(ca, jf)); S.cjm.push(ratio(sal + cotc, jo)); S.mj.push(ratio(ca - prod, jf));
+    S.tjmR.push(ratio(ca, jf)); forfait.push(cal.jo[i] ? (jo / cal.jo[i]) * (h.joursForfait / 12) : 0);
+    S.cjm.push(ratio(sal + cotc, forfait[i])); S.mj.push(ratio(ca - prod, jf));
     S.ts.push(ratio(fixMonth, ca)); S.cac.push(ratio(ca, c));
   });
   // Cash: closed months use what was really collected; forecast months
@@ -289,9 +296,10 @@ export function computePlan(h: Hypotheses, months: MonthInput[], consStart: numb
     actual: months.map((m) => !!m.actual),
     calendar: cal,
     craIncomplete: months.map((m) => !!m.actual && m.actual.craComplete === false),
+    fixedReal: months.map((m) => !!m.actual && !!m.fixed),
     totals: {
       taci: ratio(JFS, JO), tace: ratio(JFS, JO - ABS), itc: ratio(Math.max(0, JO - JFS - ABS), JO),
-      cjm: ratio(sum(S.sal) + sum(S.cotc), JO),
+      cjm: ratio(sum(S.sal) + sum(S.cotc), sum(forfait)),
       tjmR: ratio(ca, JF), mj: ratio(ca - sum(S.prod), JF), ts: ratio(sum(S.fix), ca), cac: ratio(ca, sum(S.cons) / (S.cons.length || 1)),
       ca, mb, eb, ex, is, rn: ex - is,
       mbPct: ca ? mb / ca : 0,
@@ -325,9 +333,12 @@ export type VatActual = { collected: number; deductible: number; remitted: numbe
 export type ChargeRowKey = "cu" | "cmu" | "ctr" | "cme";
 
 export type RowKind = "line" | "sub" | "total" | "key" | "pct" | "section";
+/** P&L time lines: salaried days in prod, bench and biz dev, and leave. */
+export type TimeRowKey = "tProd" | "tBench" | "tBiz" | "tConges";
+
 export type PlanRow = {
   /** Set on rows that open a drill-down panel. */
-  key?: "ca" | "sal" | "free" | "fs" | "inter" | "enc" | "tva" | "cotc" | "cots" | ChargeRowKey | FixedLineKey;
+  key?: "ca" | "sal" | "free" | "fs" | "fsCharged" | "inter" | "enc" | "tva" | "cotc" | "cots" | TimeRowKey | ChargeRowKey | FixedLineKey;
   kind: RowKind;
   label: string;
   values: number[];

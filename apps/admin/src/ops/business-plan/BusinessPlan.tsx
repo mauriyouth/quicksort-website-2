@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, RefreshCw, RotateCcw } from "lucide-react";
-import { DetailPanel, type DetailKind } from "./DetailPanel";
+import { DetailPanel, asDetailKind, type DetailKind } from "./DetailPanel";
 import { ACTUAL, CELL, DRILL, LAB, LAB_BG, ROW, SectionRow, SectionTitle, TOT } from "./table-styles";
 import { PlView } from "./PlView";
 import { clientMargins, computePl, personMonths } from "./pl";
@@ -69,6 +69,7 @@ import {
   loadFreelancerInvoices,
   loadInvoices,
   loadSavedPlan,
+  loadProjectIntermediaries,
   loadStructureStaff,
   saveSavedPlan,
   setStructure,
@@ -117,6 +118,7 @@ const GROUPS: { title: string; fields: Field[] }[] = [
     { key: "taci", label: "TACI cible des salariés (congés inclus)", unit: "%", step: 0.5 },
     { key: "congesAn", label: "Congés payés par salarié / an", unit: "j" },
     { key: "rttAn", label: "RTT par salarié / an", unit: "j" },
+    { key: "joursForfait", label: "Jours travaillés / an (forfait jours, base du CJM)", unit: "j" },
     { key: "pctFree", label: "Part de freelances", unit: "%" },
     { key: "pctBizdev", label: "Temps biz dev des consultants (jours internal, vue P&L)", unit: "%", step: 0.5 },
   ] },
@@ -259,10 +261,25 @@ const EXPORT_YEARS = 3;
 
 export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
   const today = useMemo(() => new Date(), []);
-  // Current year by default, so the months already elapsed show measured figures.
-  const [year, setYear] = useState(today.getFullYear());
   // Plan (P&L + chart) or Hypothèses, kept in the URL so the tab is linkable.
   const [params, setParams] = useSearchParams();
+  // Current year by default, so the months already elapsed show measured figures.
+  // Kept in the URL (?annee=) so a shared drill-down opens on the same year.
+  const yearParam = Number(params.get("annee"));
+  const year = Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= 2100 ? yearParam : today.getFullYear();
+  const setYear = (y: number) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (y === today.getFullYear()) next.delete("annee");
+        else next.set("annee", String(y));
+        // A drill-down belongs to one year.
+        next.delete("detail");
+        next.delete("mois");
+        return next;
+      },
+      { replace: true },
+    );
   const view: View = params.get("vue") === "hypotheses" ? "hyp" : params.get("vue") === "pl" ? "pl" : "plan";
   const setView = (v: View) =>
     setParams(
@@ -300,8 +317,28 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  /** Open drill-down panel: which P&L row and month (null = closed). */
-  const [detail, setDetail] = useState<{ kind: DetailKind; month: number } | null>(null);
+  /** Open drill-down panel: which P&L row and month (null = closed), in the URL
+   *  (?detail=tBiz&mois=8, month 1–12) so the panel can be shared as a link. */
+  const detailKind = asDetailKind(params.get("detail"));
+  const detailMonth = Number(params.get("mois"));
+  const detail: { kind: DetailKind; month: number } | null = detailKind
+    ? { kind: detailKind, month: Number.isInteger(detailMonth) && detailMonth >= 1 && detailMonth <= 12 ? detailMonth - 1 : 0 }
+    : null;
+  const setDetail = (d: { kind: DetailKind; month: number } | null) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (d) {
+          next.set("detail", d.kind);
+          next.set("mois", String(d.month + 1));
+        } else {
+          next.delete("detail");
+          next.delete("mois");
+        }
+        return next;
+      },
+      { replace: true },
+    );
 
   // Qonto debits behind the fixed-charge rows. Any failure leaves the plan on hypotheses.
   const bankApi = useBankApi();
@@ -405,11 +442,13 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
     let cancelled = false;
     (async () => {
       const client = untyped();
-      const [ws, invoices, extensions, structureStaff] = await Promise.all([
+      const [ws, invoices, extensions, structureStaff, projectIntermediary] = await Promise.all([
         loadWorkspace(),
         loadInvoices(client).catch((e) => (isMissingRelationError(e) ? [] : Promise.reject(e))),
         loadExtensions(client).catch((e) => (isMissingRelationError(e) ? [] : Promise.reject(e))),
         loadStructureStaff(client).catch((e) => (isMissingRelationError(e) ? [] : Promise.reject(e))),
+        // P&L client margins by intermediary; without it every client is "direct".
+        loadProjectIntermediaries(client).catch(() => ({})),
       ]);
       if (cancelled) return;
       setBase({
@@ -422,6 +461,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
         people: ws.people.map((p) => ({ id: p.id, full_name: p.full_name })),
         clients: ws.clients,
         structureStaff,
+        projectIntermediary,
         // The snapshot only returns salaries to HR operators.
         salariesVisible: ws.salaries.length > 0 || ws.employees.length === 0,
       });
@@ -860,7 +900,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                     value={`${fmt(plan.totals.cjm)} €`}
                     hint={[`marge ${fmt(plan.totals.mj)} € / jour facturé`, craIncompleteNote(plan)].filter(Boolean).join(" · ")}
                     formula={[
-                      "CJM = (salaires bruts + cotisations des consultants salariés) / jours ouvrés.",
+                      `CJM = (salaires bruts + cotisations des consultants salariés) / jours du forfait (${fmt(H!.joursForfait)} j / 12 par mois, au prorata de la présence).`,
                       `Marge par jour facturé = (CA − coûts de production) / jours facturés · TJM réalisé ${fmt(plan.totals.tjmR)} €.`,
                     ]}
                   />
@@ -1225,6 +1265,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
               structure={{ employees: staffChoices, entries: base.structureStaff, onSave: saveStructure }}
               bank={{ lines: bank.lines, unclassified: bank.unclassified, fixed: bank.fixed, onClassify: classifyBank }}
               vat={vat}
+              pl={pl}
             />
           )}
         </>

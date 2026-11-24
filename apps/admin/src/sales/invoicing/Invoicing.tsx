@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Fragment, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import {
   AlertTriangle, ArrowUpRight, ChevronLeft, ChevronRight, FilePlus2, Plus, RefreshCw, RotateCcw, Search, Settings as SettingsIcon, X,
 } from "lucide-react";
@@ -61,6 +61,11 @@ type Tab = "to-invoice" | "invoices" | "unassigned" | "payments" | "settings";
 const BASE = "/sales/invoicing";
 const TAB_PATHS: Record<Tab, string> = { "to-invoice": BASE, invoices: `${BASE}/invoices`, unassigned: `${BASE}/unassigned`, payments: `${BASE}/payments`, settings: `${BASE}/settings` };
 const STATUS_FILTERS: StatusLabel[] = ["Draft", "Validated", "Paid", "Overdue", "Canceled"];
+// "Unpaid" (Validated + Overdue) has no chip of its own: the Not paid KPI toggles it.
+type StatusFilter = StatusLabel | "Unpaid";
+const isStatusFilter = (v: string | null): v is StatusFilter => v === "Unpaid" || STATUS_FILTERS.includes(v as StatusLabel);
+const DAY_PARAM = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_PARAM = /^\d{4}-(0[1-9]|1[0-2])$/;
 const PER_PAGE = [25, 50, 100];
 type Panel = { invoiceId: string; craChanged: boolean; warning: string };
 
@@ -140,7 +145,10 @@ export function Invoicing() {
   const [warning, setWarning] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [query, setQuery] = useState("");
+  const navigationType = useNavigationType();
+  // Invoices / Unassigned filters live in the query string so a filtered list can be shared.
+  const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const [query, setQuery] = useState(() => params.get("q") ?? "");
 
   // To invoice
   const pathMonth = monthFromPath(location.pathname);
@@ -160,28 +168,61 @@ export function Invoicing() {
   const [list, setList] = useState<InvoicesList | null>(null);
   const [listError, setListError] = useState("");
   const [projects, setProjects] = useState<{ id: string; title: string }[]>([]);
-  const [statusFilter, setStatusFilter] = useState<StatusLabel | "">("");
-  const [clientFilter, setClientFilter] = useState("");
-  const [monthFilter, setMonthFilter] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [page, setPage] = useState(1);
-  const [perPage, setPerPage] = useState(25);
+  const urlParam = (key: string, ok: (v: string) => boolean) => { const v = params.get(key) ?? ""; return v && ok(v) ? v : ""; };
+  const statusParam = params.get("status");
+  const statusFilter: StatusFilter | "" = isStatusFilter(statusParam) ? statusParam : "";
+  const clientFilter = urlParam("client", (v) => v.length <= 100);
+  const monthFilter = urlParam("month", (v) => MONTH_PARAM.test(v));
+  const dateFrom = urlParam("from", (v) => DAY_PARAM.test(v));
+  const dateTo = urlParam("to", (v) => DAY_PARAM.test(v));
+  const page = Math.max(1, Math.floor(Number(params.get("page")) || 1));
+  const perPageParam = Number(params.get("perPage"));
+  const perPage = PER_PAGE.includes(perPageParam) ? perPageParam : PER_PAGE[0];
+  // Write filters to the URL. Any change but the page itself sends the list back to page 1.
+  const setFilters = useCallback((patch: Record<string, string | number>) => {
+    const next = new URLSearchParams(location.search);
+    if (!("page" in patch)) next.delete("page");
+    for (const [k, v] of Object.entries(patch)) {
+      const isDefault = v === "" || (k === "page" && v === 1) || (k === "perPage" && v === PER_PAGE[0]);
+      if (isDefault) next.delete(k); else next.set(k, String(v));
+    }
+    const search = next.toString();
+    if (search !== location.search.replace(/^\?/, "")) navigate({ pathname: location.pathname, search: search ? `?${search}` : "" }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
+  const setStatusFilter = (v: StatusFilter | "") => setFilters({ status: v });
+  const setClientFilter = (v: string) => setFilters({ client: v });
+  const setMonthFilter = (v: string) => setFilters({ month: v });
+  const setDateFrom = (v: string) => setFilters({ from: v });
+  const setDateTo = (v: string) => setFilters({ to: v });
+  const setPage = (n: number) => setFilters({ page: n });
+  const setPerPage = (n: number) => setFilters({ perPage: n });
   const [groupBy, setGroupByState] = useState<GroupBy>(storedGroupBy);
-  const setGroupBy = (g: GroupBy) => { setGroupByState(g); try { localStorage.setItem(GROUP_BY_KEY, g); } catch { /* per-viewer convenience only */ } };
+  // Grouping is a per-viewer preference, not a URL filter; changing it still restarts at page 1.
+  const setGroupBy = (g: GroupBy) => { setGroupByState(g); setPage(1); try { localStorage.setItem(GROUP_BY_KEY, g); } catch { /* per-viewer convenience only */ } };
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignTo, setAssignTo] = useState<Record<string, string>>({});
   const [linking, setLinking] = useState<string | null>(null);
 
   // The server filters the list; wait for typing to settle before asking it.
-  const [listQuery, setListQuery] = useState("");
+  const [listQuery, setListQuery] = useState(() => (params.get("q") ?? "").trim());
   useEffect(() => { const t = setTimeout(() => setListQuery(query.trim()), 250); return () => clearTimeout(t); }, [query]);
-
-  // Any filter change sends the list back to its first page. Reset while rendering, not in an
-  // effect, so the list is fetched once with page 1 rather than once more with the stale page.
-  const filterKey = [tab, listQuery, statusFilter, clientFilter, monthFilter, dateFrom, dateTo, perPage, groupBy].join("|");
-  const [pagedFor, setPagedFor] = useState(filterKey);
-  if (pagedFor !== filterKey) { setPagedFor(filterKey); setPage(1); }
+  // The settled search goes to the URL with the other list filters.
+  const listViewTab = tab === "invoices" || tab === "unassigned";
+  const urlQ = params.get("q") ?? "";
+  const writtenQ = useRef(listQuery);
+  useEffect(() => {
+    if (listQuery === writtenQ.current) return;
+    writtenQ.current = listQuery;
+    if (listViewTab) setFilters({ q: listQuery });
+  }, [listViewTab, listQuery, setFilters]);
+  // Entering a tab, or going back / forward, the URL wins: the search box follows it.
+  const urlWins = `${tab}|${navigationType === "POP" ? location.key : ""}`;
+  useEffect(() => {
+    writtenQ.current = urlQ.trim();
+    setQuery(urlQ);
+    setListQuery(urlQ.trim());
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the tab changes or history moves
+  }, [urlWins]);
 
   const loadSettings = useCallback(async () => {
     try { setSettings(await api.get<Settings>({ resource: "settings" })); }
@@ -308,7 +349,7 @@ export function Invoicing() {
   }
   const hasRange = Boolean(dateFrom || dateTo);
   const hasFilters = hasRange || Boolean(statusFilter || clientFilter || monthFilter || q);
-  const resetFilters = () => { setQuery(""); setStatusFilter(""); setClientFilter(""); setMonthFilter(""); setDateFrom(""); setDateTo(""); };
+  const resetFilters = () => { setQuery(""); setListQuery(""); setFilters({ q: "", status: "", client: "", month: "", from: "", to: "" }); };
 
   // To invoice
   // Billed rows stay out of the way unless asked for, so a fully invoiced month reads as empty.
@@ -324,7 +365,7 @@ export function Invoicing() {
 
   const locked = busy !== null;
   const notConnected = settings && !settings.hasSecret;
-  const listView = tab === "invoices" || tab === "unassigned";
+  const listView = listViewTab;
 
   const fixLink = (r: ToInvoiceRow, b: string) => {
     if (b === "client_not_linked") return `${TAB_PATHS.settings}?focus=client-${r.billedClientId}`;
@@ -332,6 +373,18 @@ export function Invoicing() {
     if (b === "cra_incomplete") return "/hr/cra";
     return `/sales/projects/${r.projectId}`;
   };
+
+  // Invoices and Unassigned share their filters; other tabs start clean.
+  const goToTab = (t: Tab, patch: Record<string, string> = {}) => {
+    if (t === "to-invoice") return navigate(monthPath(month));
+    if (!(listView && (t === "invoices" || t === "unassigned"))) return navigate(TAB_PATHS[t]);
+    const next = new URLSearchParams(location.search);
+    next.delete("page");
+    for (const [k, v] of Object.entries(patch)) { if (v) next.set(k, v); else next.delete(k); }
+    const search = next.toString();
+    navigate(`${TAB_PATHS[t]}${search ? `?${search}` : ""}`);
+  };
+  const toggleStatus = (s: StatusFilter) => (tab === "invoices" ? setStatusFilter(statusFilter === s ? "" : s) : goToTab("invoices", { status: s }));
 
   const tabs: [Tab, string, number | null][] = [
     ["to-invoice", "To invoice", rows ? pending.length : null],
@@ -344,7 +397,8 @@ export function Invoicing() {
     : lo && hi ? `${shortDate(lo)} to ${shortDate(hi)}` : lo ? `since ${shortDate(lo)}` : hi ? `until ${shortDate(hi)}` : "all time";
   const zero = { count: 0, ttc: 0 };
   const { paid: paidF, unpaid: unpaidF, overdue: overdueF, unassigned: unassignedF } = list?.kpis ?? { paid: zero, unpaid: zero, overdue: zero, unassigned: zero };
-  const kpis: { label: string; value: string; sub: string; strong?: boolean }[] = tab === "to-invoice"
+  type Kpi = { label: string; value: string; sub: string; strong?: boolean; active?: boolean; onClick?: () => void };
+  const kpis: Kpi[] = tab === "to-invoice"
     ? [
       { label: "To invoice", value: money(sumHt(pending)), sub: `${plural(pending.length, "timesheet")} · ${monthLabel(month).split(" ")[0]}`, strong: pending.length > 0 },
       { label: "Invoiced", value: money(sumHt(invoiced)), sub: plural(invoiced.length, "invoice") },
@@ -352,10 +406,15 @@ export function Invoicing() {
       { label: "Average daily rate", value: monthDays ? rateLabel(Math.round(monthTotal / monthDays)) : "—", sub: `Across ${days(monthDays)}` },
     ]
     : [
-      { label: "Collected", value: money(paidF.ttc), sub: `${paidF.count} paid · ${scope}` },
-      { label: "Not paid", value: money(unpaidF.ttc), sub: `${plural(unpaidF.count, "invoice")} · ${overdueF.count} overdue` },
-      { label: "Overdue", value: money(overdueF.ttc), sub: `${plural(overdueF.count, "invoice")} past due date`, strong: overdueF.count > 0 },
-      { label: "Needs a project", value: money(unassignedF.ttc), sub: `${plural(unassignedF.count, "invoice")} to assign` },
+      { label: "Collected", value: money(paidF.ttc), sub: `${paidF.count} paid · ${scope}`,
+        active: tab === "invoices" && statusFilter === "Paid", onClick: () => toggleStatus("Paid") },
+      { label: "Not paid", value: money(unpaidF.ttc), sub: `${plural(unpaidF.count, "invoice")} · ${overdueF.count} overdue`,
+        active: tab === "invoices" && statusFilter === "Unpaid", onClick: () => toggleStatus("Unpaid") },
+      { label: "Overdue", value: money(overdueF.ttc), sub: `${plural(overdueF.count, "invoice")} past due date`, strong: overdueF.count > 0,
+        active: tab === "invoices" && statusFilter === "Overdue", onClick: () => toggleStatus("Overdue") },
+      { label: "Needs a project", value: money(unassignedF.ttc), sub: `${plural(unassignedF.count, "invoice")} to assign`,
+        active: tab === "unassigned" && !statusFilter,
+        onClick: () => (tab === "unassigned" ? (statusFilter ? setStatusFilter("") : goToTab("invoices")) : goToTab("unassigned", { status: "" })) },
     ];
 
   const colsTs = 8;
@@ -427,7 +486,7 @@ export function Invoicing() {
                 </div>
                 <ToggleGroup variant="outline" aria-label="Quick ranges" className="max-w-full overflow-x-auto"
                   value={presets.filter((p) => dateFrom === p.from && dateTo === p.to).map((p) => p.label)}
-                  onValueChange={(v) => { const p = presets.find((x) => x.label === v[0]); if (p) { setDateFrom(p.from); setDateTo(p.to); } }}>
+                  onValueChange={(v) => { const p = presets.find((x) => x.label === v[0]); if (p) setFilters({ from: p.from, to: p.to }); }}>
                   {presets.map((p) => <ToggleGroupItem key={p.label} value={p.label}>{p.label}</ToggleGroupItem>)}
                 </ToggleGroup>
               </div>
@@ -437,7 +496,7 @@ export function Invoicing() {
                 <span className="label-mono">Status</span>
                 <ToggleGroup variant="outline" size="sm" aria-label="Status" className="max-w-full overflow-x-auto"
                   value={[statusFilter || "all"]}
-                  onValueChange={(v) => { if (v[0]) setStatusFilter(v[0] === "all" ? "" : (v[0] as StatusLabel)); }}>
+                  onValueChange={(v) => { if (v[0]) setStatusFilter(v[0] === "all" ? "" : (v[0] as StatusFilter)); }}>
                   {(["", ...STATUS_FILTERS] as const).filter((s) => s !== "Draft" || statusFilter === s || statusCount(s) > 0).map((s) => (
                     <ToggleGroupItem key={s || "all"} value={s || "all"} className="gap-1.5">
                       {s || "All"}<span className="num text-xs text-muted-foreground">{statusCount(s || "all")}</span>
@@ -469,7 +528,15 @@ export function Invoicing() {
           <CardContent>
             <StatGroup>
               {kpis.map((k) => (
-                <Stat key={k.label} size="sm" pivot={tab !== "to-invoice" && k.strong}>
+                // List KPIs are also filters: click to show those invoices, click again to clear.
+                <Stat key={k.label} size="sm" pivot={tab !== "to-invoice" && k.strong}
+                  {...(k.onClick ? {
+                    role: "button", tabIndex: 0, "aria-pressed": k.active, onClick: k.onClick,
+                    onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); k.onClick?.(); } },
+                    title: k.active ? "Clear this filter" : `Show ${k.label.toLowerCase()} invoices`,
+                    className: cn("cursor-pointer rounded-md transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring",
+                      k.active && "bg-muted [&_[data-slot=stat-label]]:underline [&_[data-slot=stat-label]]:decoration-2 [&_[data-slot=stat-label]]:underline-offset-4"),
+                  } : {})}>
                   <StatValue className="group-data-[size=sm]/stat:text-[22px] @5xl:group-data-[size=sm]/stat:text-[28px]"><Figure value={k.value} /></StatValue>
                   <StatLabel>{k.label}</StatLabel>
                   <StatSource>{k.sub}</StatSource>
@@ -481,7 +548,7 @@ export function Invoicing() {
       )}
 
       <div className="flex items-end justify-between gap-3 border-b border-border">
-        <Tabs value={tab === "settings" ? null : tab} onValueChange={(v) => { if (typeof v === "string" && v !== tab && v in TAB_PATHS) navigate(v === "to-invoice" ? monthPath(month) : TAB_PATHS[v as Tab]); }}>
+        <Tabs value={tab === "settings" ? null : tab} onValueChange={(v) => { if (typeof v === "string" && v !== tab && v in TAB_PATHS) goToTab(v as Tab); }}>
           <TabsList variant="line" aria-label="Invoicing views" className="h-10 gap-5">
             {tabs.map(([id, label, count]) => (
               <TabsTrigger key={id} value={id} className="gap-1.5">

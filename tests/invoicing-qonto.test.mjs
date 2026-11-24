@@ -86,6 +86,17 @@ test("listInvoices maps empty date strings to null", async () => {
   assert.equal(inv.finalizedAt, null);
 });
 
+test("listInvoices treats an empty amount value as zero", async () => {
+  // Imported PDFs Qonto could not parse come back with total_amount { value: "", currency: "" }.
+  const { impl } = fakeFetch([
+    json({ client_invoices: [{ id: "i1", status: "unpaid", currency: "EUR", total_amount: { value: "", currency: "" }, vat_amount: { value: "" }, items: [] }], meta: { next_page: null } }),
+  ]);
+  const [inv] = await createQontoProvider(config, impl).listInvoices();
+  assert.equal(inv.totalTtc, "0.00");
+  assert.equal(inv.totalVat, "0.00");
+  assert.equal(inv.totalHt, "0.00");
+});
+
 test("422 surfaces detail without secret", async () => {
   const { impl } = fakeFetch([json({ errors: [{ status: "422", code: "x", detail: "due_date must be after issue_date" }] }, 422)]);
   await assert.rejects(createQontoProvider(config, impl).createDraft(draft), (e) => {

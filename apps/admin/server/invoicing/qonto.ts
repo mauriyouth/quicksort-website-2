@@ -26,8 +26,9 @@ function fromCents(cents: number): string {
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
+// Qonto sends "" for amounts it could not read (imported PDFs); Postgres rejects "" for numeric columns.
 function amount(a: Json): string {
-  return a?.value != null ? String(a.value) : "0.00";
+  return a?.value != null && a.value !== "" ? String(a.value) : "0.00";
 }
 
 function uniqueEmails(...lists: unknown[]): string[] {

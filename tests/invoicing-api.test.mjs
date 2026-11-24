@@ -432,6 +432,17 @@ test("listing invoices without refresh never calls Qonto, even when the last syn
   assert.equal(calls, 0);
   assert.equal(r.body.invoices.length, 1);
 });
+test("canceled imports never need a project", async () => {
+  const base = { source: "imported", project_id: null, billed_client_id: CLIENT, issue_date: "2026-09-01", due_date: "2026-12-31", total_ttc: 100 };
+  const f = fixture({ invoices: [
+    { ...base, id: "imp-1", provider_invoice_id: "q-1", number: "F-1", status: "finalized" },
+    { ...base, id: "imp-2", provider_invoice_id: "q-2", number: "F-2", status: "canceled" },
+  ] });
+  const r = await f.request("GET", { query: { resource: "invoices", tab: "unassigned" } });
+  assert.equal(r.code, 200);
+  assert.deepEqual(r.body.invoices.map((i) => i.number), ["F-1"]);
+  assert.deepEqual(r.body.counts, { invoices: 2, unassigned: 1 });
+});
 test("invoices returns one filtered page with aggregates over the whole filtered set", async () => {
   const imported = (n, over = {}) => ({ id: `imp-${n}`, provider_invoice_id: `q-${n}`, source: "imported", status: "finalized", project_id: null, billed_client_id: CLIENT,
     number: `F-${n}`, issue_date: `2026-09-${String(n).padStart(2, "0")}`, period_month: "2026-09-01", due_date: "2026-12-31", total_ttc: 100, ...over });
@@ -456,6 +467,11 @@ test("invoices returns one filtered page with aggregates over the whole filtered
 
   const unassigned = await f.request("GET", { query: { resource: "invoices", tab: "unassigned", status: "Overdue" } });
   assert.deepEqual(unassigned.body.invoices.map((i) => i.number), ["F-7"]);
+  // "Unpaid" (the Not paid KPI) is Validated + Overdue: everything but the paid one.
+  const unpaid = await f.request("GET", { query: { resource: "invoices", status: "Unpaid" } });
+  assert.equal(unpaid.body.total, 6);
+  assert.ok(!unpaid.body.invoices.some((i) => i.number === "F-6"));
+  assert.equal((await f.request("GET", { query: { resource: "invoices", status: "Bogus" } })).code, 400);
   const search = await f.request("GET", { query: { resource: "invoices", q: "data platform" } });
   assert.deepEqual(search.body.invoices.map((i) => i.number), ["F-6"]);
   const noClient = await f.request("GET", { query: { resource: "invoices", client: "none", from: "2026-09-07", to: "2026-09-01" } });

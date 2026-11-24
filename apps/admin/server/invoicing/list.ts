@@ -5,11 +5,15 @@ type Row = Record<string, any>;
 
 export const STATUS_LABELS = ["Draft", "Validated", "Paid", "Overdue", "Canceled"] as const;
 export type StatusLabel = (typeof STATUS_LABELS)[number];
+/** List filters: one status, or "Unpaid" for every validated invoice not yet paid (Validated + Overdue). */
+export const STATUS_FILTERS = [...STATUS_LABELS, "Unpaid"] as const;
+export type StatusFilter = (typeof STATUS_FILTERS)[number];
+const matchesStatus = (s: StatusLabel, f: StatusFilter | "") => !f || s === f || (f === "Unpaid" && (s === "Validated" || s === "Overdue"));
 
 export type ListParams = {
   tab: "invoices" | "unassigned";
   q: string;
-  status: StatusLabel | "";
+  status: StatusFilter | "";
   client: string; // billed_client_id, "none" for invoices without a client, "" for all
   month: string; // YYYY-MM billing month, "" for all
   from: string; // issue date YYYY-MM-DD, inclusive
@@ -26,7 +30,7 @@ const sum = (rows: Row[]): Sum => ({ count: rows.length, ttc: Math.round(rows.re
 
 export const billingMonth = (i: Row): string => String(i.period_month ?? i.issue_date ?? "").slice(0, 7);
 export const clientKey = (i: Row): string => String(i.billed_client_id ?? "");
-export const isUnassigned = (i: Row) => i.source === "imported" && !i.project_id && !i.ignored;
+export const isUnassigned = (i: Row) => i.source === "imported" && !i.project_id && !i.ignored && i.status !== "canceled";
 export function statusLabel(i: Row, today: string): StatusLabel {
   if (i.status === "draft") return "Draft";
   if (i.status === "paid") return "Paid";
@@ -62,7 +66,7 @@ export function queryInvoices(all: Row[], p: ListParams, today: string) {
     clientKey(a).localeCompare(clientKey(b)) ||
     newestFirst(a, b);
   const groupKey = p.group === "client" ? clientKey : billingMonth;
-  const filtered = labelled.filter((x) => !p.status || x.s === p.status).map((x) => x.i)
+  const filtered = labelled.filter((x) => matchesStatus(x.s, p.status)).map((x) => x.i)
     .sort(p.group === "client" ? byClient : newestFirst);
 
   const pages = Math.max(1, Math.ceil(filtered.length / p.perPage));

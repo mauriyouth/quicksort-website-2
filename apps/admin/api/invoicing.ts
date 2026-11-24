@@ -7,7 +7,7 @@ import { encryptCredentials, loadInvoicingSettings, providerFromSettings } from 
 import * as lifecycle from "../server/invoicing/lifecycle.ts";
 import { HttpError } from "../server/invoicing/lifecycle.ts";
 import * as payments from "../server/invoicing/payments.ts";
-import { STATUS_LABELS } from "../server/invoicing/list.ts";
+import { STATUS_FILTERS } from "../server/invoicing/list.ts";
 import type { LifecycleCtx } from "../server/invoicing/lifecycle.ts";
 
 type Request = { method?: string; query?: Record<string, string | string[] | undefined>; headers: Record<string, string | string[] | undefined>; body: unknown };
@@ -23,7 +23,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const listQuery = z.object({
   tab: z.enum(["invoices", "unassigned"]).default("invoices"),
   q: z.string().max(200).default(""),
-  status: z.enum(["", ...STATUS_LABELS]).default(""),
+  status: z.enum(["", ...STATUS_FILTERS]).default(""),
   client: z.string().max(100).default(""),
   month: z.union([z.literal(""), z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)]).default(""),
   from: z.union([z.literal(""), z.string().regex(DAY)]).default(""),

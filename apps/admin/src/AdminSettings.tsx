@@ -998,7 +998,7 @@ function ClassifierPanel() {
     <ReferentialCard
       title="Kimi (Moonshot)"
       count={classifier?.configured ? 1 : 0}
-      hint="Used for bank transaction classification and resume import. Expense labels, counterparties and amounts, and the text of imported resumes, are sent to Moonshot (Kimi)."
+      hint="Used for bank transaction classification, resume import and the assistant (⌘J). Expense labels, counterparties and amounts, the text of imported resumes, and the employee records the assistant reads (including pay and HR notes), are sent to Moonshot (Kimi)."
     >
       <p role="status" className="m-0 text-sm text-muted-foreground">
         {classifier

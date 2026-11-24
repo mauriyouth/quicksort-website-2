@@ -78,7 +78,7 @@ function assistant({ role = 'admin', apiKey = 'sk-test-key', stream = () => okSt
   const client = mockClient({ role });
   const handler = createAssistant({
     createClient: () => client,
-    loadAiSettings: async () => ({ apiKey, model: 'gpt-4.1-mini' }),
+    loadModelSettings: async () => ({ apiKey, model: 'kimi-k2.6' }),
     streamText: args => { calls.push(args); return stream(args); },
   });
   return {
@@ -125,11 +125,11 @@ test('400 on invalid body', async () => {
   assert.equal(app.calls.length, 0);
 });
 
-test('503 with the AI-configuration message when loadAiSettings has no key', async () => {
+test('503 with the AI-configuration message when no Kimi key is configured', async () => {
   const app = assistant({ apiKey: '' });
   const res = await app.run();
   assert.equal(res.code, 503);
-  assert.deepEqual(res.body, { error: 'Add an OpenAI API key in Settings → AI configuration.' });
+  assert.deepEqual(res.body, { error: 'Add a Kimi API key in Administration → Kimi (Moonshot).' });
   assert.equal(app.calls.length, 0);
 });
 
@@ -220,7 +220,7 @@ test('the model call is aborted when the client disconnects (Stop), not when the
   const calls = [];
   const handler = createAssistant({
     createClient: () => mockClient(),
-    loadAiSettings: async () => ({ apiKey: 'sk-test-key', model: 'gpt-4.1-mini' }),
+    loadModelSettings: async () => ({ apiKey: 'sk-test-key', model: 'kimi-k2.6' }),
     streamText: args => { calls.push(args); return { async pipeUIMessageStreamToResponse(res) { res.write('partial'); res.emit('close'); } }; },
   });
   const res = Object.assign(new EventEmitter(), response(), { writableFinished: false });

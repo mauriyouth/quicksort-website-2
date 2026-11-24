@@ -1,10 +1,10 @@
 import type { ServerResponse } from "node:http";
 import { createClient } from "@supabase/supabase-js";
-import { createOpenAI } from "@ai-sdk/openai";
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 import { z } from "zod";
 import { classifyAiFailure } from "../server/ai-failure.ts";
-import { loadAiSettings } from "../server/ai-settings.ts";
+import { loadClassifierSettings } from "../server/bank/settings.ts";
+import { kimiChatModel } from "../server/assistant/model.ts";
 import { parisDate } from "../server/assistant/dates.ts";
 import { buildInstructions } from "../server/assistant/instructions.ts";
 import { createTools } from "../server/assistant/tools.ts";
@@ -48,7 +48,7 @@ function disconnected(res: Response): AbortSignal {
   return controller.signal;
 }
 
-export function createAssistant(deps = { createClient, streamText, loadAiSettings }) {
+export function createAssistant(deps = { createClient, streamText, loadModelSettings: loadClassifierSettings }) {
   return async (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "no-store");
     if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "Use POST." }); }
@@ -66,18 +66,17 @@ export function createAssistant(deps = { createClient, streamText, loadAiSetting
       if (identity.error || !identity.data) return res.status(401).json({ error: "Your session expired. Sign in again." });
       const role = await client.from("user_roles").select("role").eq("user_id", identity.data).single();
       if (role.error || !["admin", "hr"].includes(role.data?.role || "")) return res.status(403).json({ error: "Admin or HR access is required." });
-      const settings = await deps.loadAiSettings(client);
-      if (!settings.apiKey) return res.status(503).json({ error: "Add an OpenAI API key in Settings → AI configuration." });
+      const settings = await deps.loadModelSettings(client);
+      if (!settings.apiKey) return res.status(503).json({ error: "Add a Kimi API key in Administration → Kimi (Moonshot)." });
       model = settings.model;
       const result = deps.streamText({
-        model: createOpenAI({ apiKey: settings.apiKey })(settings.model),
+        model: kimiChatModel(settings),
         system: buildInstructions(input.data.context, parisDate()),
         messages: await convertToModelMessages(input.data.messages as UIMessage[], { convertDataPart }),
         tools: createTools(client),
         stopWhen: stepCountIs(8),
         maxRetries: 1,
         abortSignal: AbortSignal.any([AbortSignal.timeout(110000), disconnected(res)]),
-        providerOptions: { openai: { store: false } },
       });
       // Awaited so the dev server (and Vercel) only end the response once the stream is done.
       await result.pipeUIMessageStreamToResponse(res, {

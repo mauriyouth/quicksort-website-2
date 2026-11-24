@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Lock, RefreshCw, Save, Search } from 'lucide-react';
-import { Alert, AlertDescription, Button, Field, FieldLabel, InputGroup, InputGroupAddon, InputGroupInput } from '@quicksort-sas/ui';
+import { Alert, AlertDescription, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Field, FieldLabel, InputGroup, InputGroupAddon, InputGroupInput } from '@quicksort-sas/ui';
 import { cn } from 'cn';
 import { useAssistant, useAssistantPage } from '../assistant/AssistantProvider';
 import { errorMessage } from '@quicksort/hr-db';
@@ -10,6 +10,9 @@ import { EmptyState, PageAlerts } from '../ui';
 import { loadContext, loadMonth, saveMonth } from './data';
 import { balanceFor, fmtDays, useLeaveBalances } from './balances';
 import { assignedProjects, currentMonth, dayHalves, entrySchema, entryValue, listMonths, setDayPart, shiftMonth, monthDays, monthSchema, sortEntries, statusLabels, freelanceStatusLabels, isFreelance, accruesLeave, withinEmployment, type StatusLabels, type ActivityValue, type Assignment, type Context, type Employee, type Entry, type Part, type Snapshot } from './domain';
+
+// Admin-only, and it pulls in the invoicing panel: keep it out of the portal's first load.
+const CraInvoices = lazy(() => import('./CraInvoices'));
 
 function employeeIdFromPath() {
   // A standalone admin link pins the employee: /hr/cra/<id>[/yyyy/mm].
@@ -339,6 +342,8 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
   const [weekends, setWeekends] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [draftStored, setDraftStored] = useState(true);
+  // Admin/HR saving over a validated invoice: ask first instead of a standing banner.
+  const [confirmInvoiced, setConfirmInvoiced] = useState(false);
   // Same strip for HR and the employee portal: everyone sees the same
   // remaining CP/RTT days, net of everything consumed so far.
   // Freelancers accrue no CP/RTT: no balance strip, a single Absence brush.
@@ -590,9 +595,7 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
         <Lock aria-hidden="true" />
         <AlertDescription>This month has been invoiced and is locked. Ask an admin to change it.</AlertDescription>
       </Alert>}
-      {invoiced && !invoiceLocked && <Alert variant="warning">
-        <AlertDescription>A validated invoice covers this month. Changes will not update it.</AlertDescription>
-      </Alert>}
+      {audience === 'admin' && <Suspense fallback={null}><CraInvoices employeeId={employee.id} month={month} entries={snapshot.entries} /></Suspense>}
 
       <section className="flex items-center gap-2" aria-label="Months">
         <Button variant="outline" size="icon" aria-label="Earlier months" disabled={windowStart <= 0 || busy} onClick={() => setWindowStart(value => value - 1)}><ChevronLeft aria-hidden="true" /></Button>
@@ -627,9 +630,22 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
         <span className="max-w-[340px] text-[13px] leading-normal text-muted-foreground [overflow-wrap:anywhere]" role="status">{statusLabel}</span>
         <div className="flex flex-wrap items-center gap-2">
           {dirty && <Button variant="outline" disabled={busy} onClick={discard}><RefreshCw data-icon="inline-start" aria-hidden="true" />Discard</Button>}
-          <Button disabled={busy || !dirty || invoiceLocked} onClick={() => void save()}><Save data-icon="inline-start" aria-hidden="true" />{busy ? 'Saving…' : 'Save'}</Button>
+          <Button disabled={busy || !dirty || invoiceLocked} onClick={() => { if (invoiced) setConfirmInvoiced(true); else void save(); }}><Save data-icon="inline-start" aria-hidden="true" />{busy ? 'Saving…' : 'Save'}</Button>
         </div>
       </div>
+
+      <AlertDialog open={confirmInvoiced} onOpenChange={setConfirmInvoiced}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>This month is already invoiced</AlertDialogTitle>
+            <AlertDialogDescription>A validated invoice covers {monthLabel}. Saving changes the CRA only: the invoice will not be updated.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setConfirmInvoiced(false); void save(); }}>Save anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <section className="flex flex-col gap-3" aria-label="Month summary">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

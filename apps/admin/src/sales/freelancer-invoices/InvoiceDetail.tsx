@@ -1,11 +1,12 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ExternalLink, Upload } from "lucide-react";
+import { Check, CircleAlert, CreditCard, ExternalLink, Eye, EyeOff, FileText, Mail, Pencil, Upload, X } from "lucide-react";
 import { cn } from "cn";
 import {
   Badge,
   Button,
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -18,6 +19,7 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
   Textarea,
@@ -127,6 +129,10 @@ export function InvoiceDetail({
   const [billing, setBilling] = useState<Billing | null>(row ? row.billing : null);
   const [emails, setEmails] = useState(row ? row.billing.extraEmails.join(", ") : "");
   const [events, setEvents] = useState<InvoiceEvent[] | null>(null);
+  const [editingFields, setEditingFields] = useState(false);
+  const [editingBilling, setEditingBilling] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [showIban, setShowIban] = useState(false);
   const pdfInput = useRef<HTMLInputElement>(null);
   const locked = busy !== null;
 
@@ -142,8 +148,9 @@ export function InvoiceDetail({
   }, [api, invoiceId]);
   useEffect(() => { void loadEvents(); }, [loadEvents, version]);
 
-  async function act(name: string, fn: () => Promise<unknown>, done: string | (() => string), pay = false) {
-    if (busy) return;
+  /** Runs one action; true when it succeeded. */
+  async function act(name: string, fn: () => Promise<unknown>, done: string | (() => string), pay = false): Promise<boolean> {
+    if (busy) return false;
     setBusy(name); setError(""); setMessage("");
     try {
       await fn();
@@ -151,8 +158,10 @@ export function InvoiceDetail({
       setMessage(typeof done === "function" ? done() : done);
       onChanged();
       void loadEvents();
+      return true;
     } catch (e) {
       setError(pay && e instanceof FreelancerInvoicesError && e.status === 409 ? PAID_ELSEWHERE : errorText(e));
+      return false;
     } finally { setBusy(null); }
   }
 
@@ -190,36 +199,128 @@ export function InvoiceDetail({
   const billingDirty = !!row && !!billing && (
     billing.companyName !== row.billing.companyName || billing.siret !== row.billing.siret || billing.iban !== row.billing.iban
     || emailList.join(",") !== row.billing.extraEmails.join(","));
+  const due = invoice ? dueSummary(invoice) : null;
+  const cra = craSummary(row);
+  const showReview = !!invoice && invoice.review !== "rejected";
+  const reviewOpen = invoice?.review === "to_check" || rejecting;
+
+  const uploadButton = (variant: "outline" | "ghost") => (
+    <>
+      <input ref={pdfInput} type="file" accept="application/pdf,.pdf" className="hidden"
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (file) void uploadPdf(file);
+        }} />
+      <Button variant={variant} size="sm" disabled={locked} onClick={() => pdfInput.current?.click()}>
+        <Upload data-icon="inline-start" /> {busy === "upload" ? "Uploading…" : "Upload invoice"}
+      </Button>
+    </>
+  );
 
   return (
     <Sheet open onOpenChange={(open) => { if (!open && !locked) onClose(); }}>
       <SheetContent className="gap-0 data-[side=right]:sm:max-w-[640px]">
-        <SheetHeader className="gap-2">
-          <span className="label-mono pr-10">{invoice ? `${invoice.source === "email" ? "Email" : "Portal"} · received ${dayMonth(invoice.createdAt)}` : "No invoice received"}</span>
-          <SheetTitle className="text-2xl">{name || "Freelancer"}</SheetTitle>
-          <SheetDescription render={<div />} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {invoice && <span className="num text-foreground">{invoice.number || "No number"}</span>}
-            {invoice?.isCreditNote && <Badge variant="outline">Credit note</Badge>}
-            <span className={toneClass[status.tone]}>{status.text}</span>
-          </SheetDescription>
+        <SheetHeader className="gap-3 py-5">
+          <span className="label-mono flex items-center gap-1.5">
+            {invoice ? <><Mail className="size-3" aria-hidden /> {invoice.source === "email" ? "Email" : "Portal"} · received {dayMonth(invoice.createdAt)}</> : "No invoice received"}
+            {invoice?.periodMonth && <span className="text-muted-foreground/70"> · {monthLabel(invoice.periodMonth)}</span>}
+          </span>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <SheetTitle className="text-2xl">{name || "Freelancer"}</SheetTitle>
+              <SheetDescription render={<div />} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {invoice && <span className="num text-foreground">{invoice.number || "No number"}</span>}
+                {invoice?.issueDate && <><span aria-hidden>·</span><span>Issued {dayMonth(invoice.issueDate)}</span></>}
+                {invoice?.isCreditNote && <Badge variant="outline">Credit note</Badge>}
+              </SheetDescription>
+            </div>
+            <Badge variant={badgeVariant[status.tone]} className="h-6 px-2 text-[11px]">{status.text}</Badge>
+          </div>
+
+          {invoice && (
+            <dl className="m-0 grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border">
+              <Figure label={invoice.isCreditNote ? "Credit note" : "Amount to pay"} value={euro(invoice.amountTtcCents)}
+                sub={invoice.amountHtCents != null ? `TTC · ${euro(invoice.amountHtCents)} HT` : "TTC"} />
+              <Figure label={invoice.display.status === "paid" ? "Paid" : "Due"} value={due!.value} sub={due!.sub} tone={due!.tone} />
+              <Figure label="CRA check" value={cra.value} sub={cra.sub} tone={check.tone} />
+            </dl>
+          )}
+
+          {invoice && <Progress invoice={invoice} />}
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 *:shrink-0">
           <PageAlerts error={error} message={message} />
 
-          {invoice && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" disabled={locked || !invoice.documentId} onClick={() => void openPdf()}>
-                <ExternalLink data-icon="inline-start" /> {busy === "pdf" ? "Opening…" : invoice.documentId ? "Open PDF" : "No PDF on file"}
-              </Button>
-              {invoice.flags.map((f) => <Badge key={f} variant="warning">{FLAG_LABELS[f] ?? f}</Badge>)}
+          {invoice ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3">
+                <div aria-hidden className="flex h-12 w-10 items-center justify-center rounded-md bg-muted text-muted-foreground"><FileText className="size-5" /></div>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-medium">{invoice.number ? `${invoice.number}.pdf` : "Invoice PDF"}</span>
+                  <span className="text-xs text-muted-foreground">{invoice.documentId ? "Fields read from the PDF" : "No PDF on file"}</span>
+                </div>
+                {uploadButton("ghost")}
+                <Button size="sm" disabled={locked || !invoice.documentId} onClick={() => void openPdf()}>
+                  <ExternalLink data-icon="inline-start" /> {busy === "pdf" ? "Opening…" : invoice.documentId ? "Open PDF" : "No PDF on file"}
+                </Button>
+              </div>
+              {invoice.flags.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {invoice.flags.map((f) => <Badge key={f} variant="warning"><CircleAlert data-icon="inline-start" /> {FLAG_LABELS[f] ?? f}</Badge>)}
+                </div>
+              )}
+            </div>
+          ) : row && (
+            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border p-5">
+              <div className="flex flex-col gap-1">
+                <span className="font-medium">No invoice for this month yet</span>
+                <span className="text-sm text-muted-foreground">Upload a PDF the freelancer could not send, such as the last one after they left. It is read and checked like an emailed one.</span>
+              </div>
+              {uploadButton("outline")}
             </div>
           )}
 
+          {row && (
+            <section aria-labelledby="fi-cra" className={cn("flex flex-col gap-4 rounded-lg border bg-card p-4",
+              check.tone === "warning" ? "border-warning/40" : check.tone === "danger" ? "border-destructive/40" : "border-border")}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="fi-cra" className="m-0 text-base font-medium">CRA check</h3>
+                <span className={cn("flex items-center gap-1.5 text-sm", toneClass[check.tone])}>
+                  {check.tone === "ok" ? <Check className="size-4" aria-hidden /> : check.tone === "muted" ? null : <CircleAlert className="size-4" aria-hidden />}
+                  {cra.headline}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <Term label="Days in CRA" value={row.expected ? dayCount(row.expected.days) : "—"} />
+                <Term label="× TJM" value={row.missingRate ? "No TJM" : row.rates.length === 1 ? euro(row.rates[0].dailyRate * 100) : row.rates.length ? `${row.rates.length} rates` : "—"}
+                  tone={row.missingRate ? "warning" : undefined} />
+                <Term label="= Expected HT" value={euro(row.check.expectedCents)} />
+              </div>
+              {row.rates.length > 1 && (
+                <p className="m-0 text-xs text-muted-foreground">
+                  {row.rates.map((r) => `${euro(r.dailyRate * 100)} from ${dayMonth(r.startDate)}`).join(" · ")}
+                </p>
+              )}
+              <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 rounded-md bg-muted/60 px-3 py-2.5 text-sm">
+                <dt className="text-muted-foreground">Expected HT</dt>
+                <dd className="num m-0 text-right">{euro(row.check.expectedCents)}</dd>
+                <dt className="text-muted-foreground">Invoiced HT <span className="text-muted-foreground/70">(credit notes deducted)</span></dt>
+                <dd className="num m-0 text-right">{euro(row.check.invoicedHtCents)}</dd>
+                <dt className="border-t border-border pt-2 font-medium">Difference</dt>
+                <dd className={cn("num m-0 border-t border-border pt-2 text-right font-medium", row.check.ok ? "text-success" : "text-warning")}>{row.check.diffCents == null ? "—" : euro(row.check.diffCents)}</dd>
+              </dl>
+            </section>
+          )}
+
           {invoice && invoice.display.status !== "paid" && invoice.review !== "rejected" && (
-            <Section title="Payment" description={invoice.suggestions.length ? "Debits from Qonto that may pay this invoice." : "No matching debit in Qonto yet."}>
+            <Section title="Payment" icon={<CreditCard className="size-4" />}
+              description={invoice.suggestions.length ? "Debits from Qonto that may pay this invoice."
+                : invoice.review === "ok" ? `Waiting for a ${euro(invoice.amountTtcCents)} debit in Qonto${row?.billing.iban ? ` to ${maskIban(row.billing.iban)}` : ""}.`
+                : "No matching debit in Qonto yet."}>
               {invoice.suggestions.map((s) => (
-                <div key={s.transactionId} className="flex flex-col gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm">
+                <div key={s.transactionId} className="flex flex-col gap-2 rounded-md bg-muted/60 px-3 py-2.5 text-sm">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span className="font-medium">{payee(s)}</span>
@@ -229,6 +330,10 @@ export function InvoiceDetail({
                     {(s.label || s.reference) && <span className="text-xs break-words text-muted-foreground">{[s.label, s.reference].filter(Boolean).join(" · ")}</span>}
                   </div>
                   <div className="flex gap-2">
+                    <Button variant="ghost" size="sm" disabled={locked}
+                      onClick={() => void act(`dismiss:${s.transactionId}`, () => api.post("dismiss_match", { invoiceId: invoice.id, transactionId: s.transactionId }), "Suggestion dismissed.")}>
+                      Dismiss
+                    </Button>
                     <Button size="sm" disabled={locked}
                       onClick={() => {
                         const extra = alsoPays[s.transactionId] ?? [];
@@ -239,15 +344,11 @@ export function InvoiceDetail({
                       }}>
                       {busy === `confirm:${s.transactionId}` ? "Confirming…" : (alsoPays[s.transactionId]?.length ? `Confirm for ${alsoPays[s.transactionId].length + 1} invoices` : "Confirm")}
                     </Button>
-                    <Button variant="ghost" size="sm" disabled={locked}
-                      onClick={() => void act(`dismiss:${s.transactionId}`, () => api.post("dismiss_match", { invoiceId: invoice.id, transactionId: s.transactionId }), "Suggestion dismissed.")}>
-                      Dismiss
-                    </Button>
                   </div>
                 </div>
                 {others.length > 0 && (
-                  <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0" aria-label={`Also pays (${s.counterparty || "this debit"})`}>
-                    <legend className="mb-1 p-0 text-xs text-muted-foreground">Also pays… (one payment for several invoices)</legend>
+                  <fieldset className="m-0 flex flex-col gap-1.5 border-0 border-t border-border p-0 pt-2" aria-label={`Also pays (${s.counterparty || "this debit"})`}>
+                    <legend className="float-left mb-1 p-0 text-xs text-muted-foreground">Also pays… (one payment for several invoices)</legend>
                     {others.map((o) => {
                       const picked = alsoPays[s.transactionId] ?? [];
                       return (
@@ -270,9 +371,15 @@ export function InvoiceDetail({
           )}
 
           {invoice?.display.status === "paid" && (
-            <Section title="Payment" description={`Paid ${dayMonth(invoice.paidAt)} from Qonto.`}>
+            <Section title="Payment" icon={<CreditCard className="size-4" />} description={`Paid ${dayMonth(invoice.paidAt)} from Qonto.`}
+              action={
+                <Button variant="ghost" size="sm" disabled={locked}
+                  onClick={() => void act("unlink", () => api.post("unlink", { invoiceId: invoice.id }), "Payment unlinked.")}>
+                  {busy === "unlink" ? "Unlinking…" : "Unlink payment"}
+                </Button>
+              }>
               {invoice.payment && (
-                <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 rounded-md bg-muted/60 px-3 py-2 text-sm">
+                <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 rounded-md bg-muted/60 px-3 py-2.5 text-sm">
                   <dt className="text-muted-foreground">Amount</dt>
                   <dd className="m-0 num font-medium">{euro(invoice.payment.amountCents)}
                     {invoice.amountTtcCents != null && invoice.payment.amountCents !== invoice.amountTtcCents && (
@@ -290,155 +397,291 @@ export function InvoiceDetail({
                   {invoice.payment.alsoPays.length > 0 && <><dt className="text-muted-foreground">Also paid</dt><dd className="m-0 num">{invoice.payment.alsoPays.join(", ")}</dd></>}
                 </dl>
               )}
-              <div>
-                <Button variant="outline" size="sm" disabled={locked}
-                  onClick={() => void act("unlink", () => api.post("unlink", { invoiceId: invoice.id }), "Payment unlinked.")}>
-                  {busy === "unlink" ? "Unlinking…" : "Unlink payment"}
-                </Button>
-              </div>
-            </Section>
-          )}
-
-          {row && (
-            <Section title="CRA check" description={<span className={toneClass[check.tone]}>{check.text}</span>}>
-              <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-sm">
-                <dt className="text-muted-foreground">Client days in the CRA</dt>
-                <dd className="num m-0 text-right">{row.expected ? dayCount(row.expected.days) : "—"}</dd>
-                {row.rates.map((r) => (
-                  <Fragment key={r.startDate}>
-                    <dt className="text-muted-foreground">TJM{row.rates.length > 1 ? ` from ${dayMonth(r.startDate)}` : ""}</dt>
-                    <dd className="num m-0 text-right">{euro(r.dailyRate * 100)}</dd>
-                  </Fragment>
-                ))}
-                {row.missingRate && (<><dt className="text-warning">TJM</dt><dd className="m-0 text-right text-warning">No TJM on file</dd></>)}
-                <dt className="text-muted-foreground">Expected HT</dt>
-                <dd className="num m-0 text-right">{euro(row.check.expectedCents)}</dd>
-                <dt className="text-muted-foreground">Invoiced HT (credit notes deducted)</dt>
-                <dd className="num m-0 text-right">{euro(row.check.invoicedHtCents)}</dd>
-                <dt className="text-muted-foreground">Difference</dt>
-                <dd className={cn("num m-0 text-right", row.check.ok ? "text-success" : "text-warning")}>{row.check.diffCents == null ? "—" : euro(row.check.diffCents)}</dd>
-              </dl>
             </Section>
           )}
 
           {invoice && edit && (
-            <Section title="Details" description="Read from the PDF. Saving sends the invoice back to To check.">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextField id="fi-number" label="Invoice number" value={edit.number} disabled={locked} onChange={(v) => setEdit({ ...edit, number: v })} />
-                <TextField id="fi-period" label="Month worked" type="month" value={edit.periodMonth} disabled={locked} onChange={(v) => setEdit({ ...edit, periodMonth: v })} />
-                <TextField id="fi-issue" label="Issue date" type="date" value={edit.issueDate} disabled={locked} onChange={(v) => setEdit({ ...edit, issueDate: v })} />
-                <TextField id="fi-due" label="Due date" type="date" value={edit.dueDate} disabled={locked} onChange={(v) => setEdit({ ...edit, dueDate: v })} />
-                <TextField id="fi-ht" label="Amount HT (€)" inputMode="decimal" value={edit.amountHt} disabled={locked} onChange={(v) => setEdit({ ...edit, amountHt: v })} />
-                <TextField id="fi-vat" label="VAT (€)" inputMode="decimal" value={edit.vat} disabled={locked} onChange={(v) => setEdit({ ...edit, vat: v })} />
-                <TextField id="fi-ttc" label="Amount TTC (€)" inputMode="decimal" value={edit.amountTtc} disabled={locked} onChange={(v) => setEdit({ ...edit, amountTtc: v })} />
-                <label className="flex items-center gap-2 self-end pb-2 text-sm">
-                  <Checkbox checked={edit.isCreditNote} disabled={locked} onCheckedChange={(v) => setEdit({ ...edit, isCreditNote: v === true })} />
-                  Credit note
-                </label>
-              </div>
-              {fieldsInvalid && <p role="alert" className="m-0 text-xs text-destructive">Type amounts in euros, like 8450 or 8450.50.</p>}
-              <div>
-                <Button variant="outline" size="sm" disabled={locked || !fieldsDirty}
-                  onClick={() => void act("fields", () => api.post("update_fields", { id: invoice.id, version: invoice.version, fields }), "Details saved.")}>
-                  {busy === "fields" ? "Saving…" : "Save details"}
-                </Button>
-              </div>
-            </Section>
-          )}
-
-          {row && (
-            <Section title="Upload an invoice" description="A PDF the freelancer could not send, such as the last one after they left. It is read and checked like an emailed one.">
-              <div>
-                <input ref={pdfInput} type="file" accept="application/pdf,.pdf" className="hidden"
-                  onChange={(e) => {
-                    const file = e.currentTarget.files?.[0];
-                    e.currentTarget.value = "";
-                    if (file) void uploadPdf(file);
-                  }} />
-                <Button variant="outline" size="sm" disabled={locked} onClick={() => pdfInput.current?.click()}>
-                  <Upload data-icon="inline-start" /> {busy === "upload" ? "Uploading…" : "Upload invoice"}
-                </Button>
-              </div>
+            <Section title="Invoice details" description={editingFields ? "Saving sends the invoice back to To check." : "Read from the PDF."}
+              action={!editingFields && <EditButton label="Edit invoice details" disabled={locked} onClick={() => setEditingFields(true)} />}>
+              {editingFields ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField id="fi-number" label="Invoice number" value={edit.number} disabled={locked} onChange={(v) => setEdit({ ...edit, number: v })} />
+                    <TextField id="fi-period" label="Month worked" type="month" value={edit.periodMonth} disabled={locked} onChange={(v) => setEdit({ ...edit, periodMonth: v })} />
+                    <TextField id="fi-issue" label="Issue date" type="date" value={edit.issueDate} disabled={locked} onChange={(v) => setEdit({ ...edit, issueDate: v })} />
+                    <TextField id="fi-due" label="Due date" type="date" value={edit.dueDate} disabled={locked} onChange={(v) => setEdit({ ...edit, dueDate: v })} />
+                    <TextField id="fi-ht" label="Amount HT (€)" inputMode="decimal" value={edit.amountHt} disabled={locked} onChange={(v) => setEdit({ ...edit, amountHt: v })} />
+                    <TextField id="fi-vat" label="VAT (€)" inputMode="decimal" value={edit.vat} disabled={locked} onChange={(v) => setEdit({ ...edit, vat: v })} />
+                    <TextField id="fi-ttc" label="Amount TTC (€)" inputMode="decimal" value={edit.amountTtc} disabled={locked} onChange={(v) => setEdit({ ...edit, amountTtc: v })} />
+                    <label className="flex items-center gap-2 self-end pb-2 text-sm">
+                      <Checkbox checked={edit.isCreditNote} disabled={locked} onCheckedChange={(v) => setEdit({ ...edit, isCreditNote: v === true })} />
+                      Credit note
+                    </label>
+                  </div>
+                  {fieldsInvalid && <p role="alert" className="m-0 text-xs text-destructive">Type amounts in euros, like 8450 or 8450.50.</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={locked || !fieldsDirty}
+                      onClick={() => void act("fields", () => api.post("update_fields", { id: invoice.id, version: invoice.version, fields }), "Details saved.")
+                        .then((ok) => { if (ok) setEditingFields(false); })}>
+                      {busy === "fields" ? "Saving…" : "Save details"}
+                    </Button>
+                    <Button variant="ghost" size="sm" disabled={locked} onClick={() => { setEdit(toEdit(invoice)); setEditingFields(false); }}>Cancel</Button>
+                  </div>
+                </>
+              ) : (
+                <dl className="m-0 grid grid-cols-2 gap-x-6">
+                  <Row label="Invoice number" mono>{invoice.number || "—"}</Row>
+                  <Row label="Month worked">{monthLabel(invoice.periodMonth, "long")}</Row>
+                  <Row label="Issue date">{fullDate(invoice.issueDate)}</Row>
+                  <Row label="Due date">{fullDate(invoice.dueDate)}</Row>
+                  <Row label="Credit note" last>{invoice.isCreditNote ? "Yes" : "No"}</Row>
+                  <Row label="Amounts" mono last>
+                    <span className="block">{euro(invoice.amountHtCents)} HT</span>
+                    <span className="block text-muted-foreground">+ {euro(invoice.vatCents)} VAT</span>
+                    <span className="block">= {euro(invoice.amountTtcCents)} TTC</span>
+                  </Row>
+                </dl>
+              )}
             </Section>
           )}
 
           {row && billing && (
-            <Section title="Billing details" description="Who we pay. Extra emails are other addresses this freelancer sends invoices from.">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextField id="fi-company" label="Company name" value={billing.companyName} disabled={locked} onChange={(v) => setBilling({ ...billing, companyName: v })} />
-                <TextField id="fi-siret" label="SIRET" value={billing.siret} disabled={locked} onChange={(v) => setBilling({ ...billing, siret: v })} />
-                <TextField id="fi-iban" label="IBAN" value={billing.iban} disabled={locked} onChange={(v) => setBilling({ ...billing, iban: v })} />
-                <TextField id="fi-emails" label="Extra emails" value={emails} disabled={locked} onChange={setEmails} placeholder="billing@company.fr" />
-              </div>
-              <div>
-                <Button variant="outline" size="sm" disabled={locked || !billingDirty}
-                  onClick={() => void act("billing", () => api.post("save_billing", {
-                    employeeId: row.employeeId, companyName: billing.companyName.trim(), siret: billing.siret.trim(), iban: billing.iban.trim(), extraEmails: emailList,
-                  }), "Billing details saved.")}>
-                  {busy === "billing" ? "Saving…" : "Save billing details"}
-                </Button>
-              </div>
+            <Section title="Billing details" description="Who we pay, for all this freelancer's invoices."
+              action={!editingBilling && <EditButton label="Edit billing details" disabled={locked} onClick={() => setEditingBilling(true)} />}>
+              {editingBilling ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField id="fi-company" label="Company name" value={billing.companyName} disabled={locked} onChange={(v) => setBilling({ ...billing, companyName: v })} />
+                    <TextField id="fi-siret" label="SIRET" value={billing.siret} disabled={locked} onChange={(v) => setBilling({ ...billing, siret: v })} />
+                    <TextField id="fi-iban" label="IBAN" value={billing.iban} disabled={locked} onChange={(v) => setBilling({ ...billing, iban: v })} />
+                    <TextField id="fi-emails" label="Extra emails" value={emails} disabled={locked} onChange={setEmails} placeholder="billing@company.fr" />
+                  </div>
+                  <p className="m-0 text-xs text-muted-foreground">Extra emails are other addresses this freelancer sends invoices from.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={locked || !billingDirty}
+                      onClick={() => void act("billing", () => api.post("save_billing", {
+                        employeeId: row.employeeId, companyName: billing.companyName.trim(), siret: billing.siret.trim(), iban: billing.iban.trim(), extraEmails: emailList,
+                      }), "Billing details saved.").then((ok) => { if (ok) setEditingBilling(false); })}>
+                      {busy === "billing" ? "Saving…" : "Save billing details"}
+                    </Button>
+                    <Button variant="ghost" size="sm" disabled={locked}
+                      onClick={() => { setBilling(row.billing); setEmails(row.billing.extraEmails.join(", ")); setEditingBilling(false); }}>Cancel</Button>
+                  </div>
+                </>
+              ) : (
+                <dl className="m-0 flex flex-col">
+                  <Row inline label="Company">{row.billing.companyName || <Empty />}</Row>
+                  <Row inline label="SIRET" mono>{row.billing.siret ? formatSiret(row.billing.siret) : <Empty />}</Row>
+                  <Row inline label="IBAN" mono>
+                    {row.billing.iban ? (
+                      <span className="inline-flex items-center gap-1">
+                        {showIban ? formatIban(row.billing.iban) : maskIban(row.billing.iban)}
+                        <Button variant="ghost" size="icon-sm" aria-label={showIban ? "Hide IBAN" : "Show full IBAN"} onClick={() => setShowIban(!showIban)}>
+                          {showIban ? <EyeOff /> : <Eye />}
+                        </Button>
+                      </span>
+                    ) : <Empty />}
+                  </Row>
+                  <Row inline label="Extra sender emails" last>{row.billing.extraEmails.length ? row.billing.extraEmails.join(", ") : <Empty text="None" />}</Row>
+                </dl>
+              )}
             </Section>
           )}
 
           {invoice && (
-            <Section title="History">
+            <section aria-labelledby="fi-history" className="flex flex-col gap-3 px-1">
+              <h3 id="fi-history" className="label-mono m-0">History</h3>
               {!events ? (
                 <p role="status" className="m-0 text-sm text-muted-foreground">Loading…</p>
               ) : events.length === 0 ? (
                 <p className="m-0 text-sm text-muted-foreground">Nothing yet.</p>
               ) : (
-                <ol className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
-                  {events.map((ev) => (
-                    <li key={ev.id} className="flex flex-wrap justify-between gap-x-3">
-                      <span>{EVENT_LABELS[ev.kind] ?? ev.kind}{typeof ev.detail?.note === "string" && ev.detail.note ? `: ${ev.detail.note}` : ""}</span>
-                      <span className="text-xs text-muted-foreground">{dayMonth(ev.created_at)} · {ev.actor_email}</span>
+                <ol className="m-0 flex list-none flex-col p-0">
+                  {events.map((ev, i) => (
+                    <li key={ev.id} className="flex gap-3">
+                      <div aria-hidden className="flex w-3 flex-col items-center">
+                        <span className={cn("mt-1.5 size-2 rounded-full", i === 0 ? eventDot(ev.kind) : "bg-muted-foreground/40")} />
+                        {i < events.length - 1 && <span className="mt-1 w-px flex-1 bg-border" />}
+                      </div>
+                      <div className={cn("flex min-w-0 flex-col", i < events.length - 1 && "pb-3")}>
+                        <span className="text-sm">{EVENT_LABELS[ev.kind] ?? ev.kind}{typeof ev.detail?.note === "string" && ev.detail.note ? `: ${ev.detail.note}` : ""}</span>
+                        <span className="text-xs text-muted-foreground">{dayMonth(ev.created_at)} · {ev.actor_email}</span>
+                      </div>
                     </li>
                   ))}
                 </ol>
               )}
-            </Section>
-          )}
-
-          {invoice && invoice.review !== "rejected" && (
-            <Section title="Review"
-              description={invoice.review === "ok"
-                ? (invoice.reviewNote ? `Approved: ${invoice.reviewNote}` : "Approved.")
-                : invoice.display.warning ? "The invoices of this month don't match the CRA. Accept the difference or reject the invoice, with a note." : "Approve the invoice or reject it, with a note."}>
-              <Field className="gap-1.5">
-                <FieldLabel htmlFor="fi-note">Review note</FieldLabel>
-                <Textarea id="fi-note" className="min-h-16 text-sm md:text-sm" value={note} maxLength={500} disabled={locked} onChange={(e) => setNote(e.target.value)} />
-                <FieldDescription className="text-xs">At least {NOTE_MIN} characters.</FieldDescription>
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                {invoice.review === "to_check" && (
-                  <Button disabled={locked || !noteOk}
-                    onClick={() => void act("accept", () => api.post("accept_difference", { id: invoice.id, note: note.trim() }), "Invoice approved.")}>
-                    {busy === "accept" ? "Saving…" : invoice.display.warning ? "Accept difference" : "Approve"}
-                  </Button>
-                )}
-                <Button variant="outline" className="text-destructive hover:text-destructive" disabled={locked || !noteOk}
-                  onClick={() => void act("reject", () => api.post("reject", { id: invoice.id, note: note.trim() }), "Invoice rejected.")}>
-                  {busy === "reject" ? "Rejecting…" : "Reject"}
-                </Button>
-              </div>
-            </Section>
-          )}
-          {invoice?.review === "rejected" && (
-            <p className="m-0 text-sm text-muted-foreground">Rejected{invoice.reviewNote ? `: ${invoice.reviewNote}` : "."}</p>
+            </section>
           )}
         </div>
+
+        {invoice?.review === "rejected" && (
+          <SheetFooter className="sm:justify-start">
+            <p className="m-0 flex items-center gap-2 text-sm text-muted-foreground"><X className="size-4 text-destructive" aria-hidden />Rejected{invoice.reviewNote ? `: ${invoice.reviewNote}` : "."}</p>
+          </SheetFooter>
+        )}
+
+        {showReview && invoice && (
+          <SheetFooter className="flex-col! items-stretch! gap-2.5 bg-card py-3">
+            {invoice.review === "ok" && !rejecting && (
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="m-0 flex min-w-0 flex-1 items-center gap-2 text-sm text-muted-foreground">
+                  <Check className="size-4 shrink-0 text-success" aria-hidden />
+                  {invoice.reviewNote ? `Approved: ${invoice.reviewNote}` : "Approved."}
+                  {invoice.display.status === "to_pay" ? " Paid when Qonto shows the debit." : ""}
+                </p>
+                <Button variant="outline" className="text-destructive hover:text-destructive" disabled={locked} onClick={() => setRejecting(true)}>Reject…</Button>
+              </div>
+            )}
+            {reviewOpen && (
+              <>
+                <Field className="gap-1.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <FieldLabel htmlFor="fi-note">Review note</FieldLabel>
+                    <FieldDescription className="text-xs">At least {NOTE_MIN} characters.</FieldDescription>
+                  </div>
+                  <Textarea id="fi-note" rows={2} className="min-h-12 text-sm md:text-sm" value={note} maxLength={500} disabled={locked} onChange={(e) => setNote(e.target.value)}
+                    placeholder={rejecting ? "Why it is rejected" : invoice.display.warning ? "Why the difference with the CRA is fine, or why you reject it" : "Approve or reject, with a note"} />
+                </Field>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" className="text-destructive hover:text-destructive" disabled={locked || !noteOk}
+                    onClick={() => void act("reject", () => api.post("reject", { id: invoice.id, note: note.trim() }), "Invoice rejected.").then((ok) => { if (ok) setRejecting(false); })}>
+                    {busy === "reject" ? "Rejecting…" : "Reject"}
+                  </Button>
+                  {rejecting && <Button variant="ghost" disabled={locked} onClick={() => { setRejecting(false); setNote(""); }}>Cancel</Button>}
+                  <span className="flex-1" />
+                  {invoice.review === "to_check" && (
+                    <Button disabled={locked || !noteOk}
+                      onClick={() => void act("accept", () => api.post("accept_difference", { id: invoice.id, note: note.trim() }), "Invoice approved.")}>
+                      <Check data-icon="inline-start" /> {busy === "accept" ? "Saving…" : invoice.display.warning ? "Accept difference" : "Approve"}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </SheetFooter>
+        )}
       </SheetContent>
     </Sheet>
   );
 }
 
-function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+const badgeVariant: Record<Tone, "success" | "warning" | "destructive" | "outline"> = {
+  ok: "success", warning: "warning", danger: "destructive", muted: "outline",
+};
+
+const DAY_MS = 86_400_000;
+
+/** The Due figure: "1 Dec · in 18 days", "overdue by 3 days", or the paid day. */
+function dueSummary(inv: InvoiceView): { value: string; sub: string; tone?: Tone } {
+  if (inv.display.status === "paid") return { value: dayMonth(inv.paidAt), sub: "from Qonto", tone: "ok" };
+  if (!inv.dueDate) return { value: "—", sub: "No due date read" };
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const days = Math.round((new Date(`${inv.dueDate}T12:00:00`).getTime() - today.getTime()) / DAY_MS);
+  if (inv.display.status === "rejected") return { value: dayMonth(inv.dueDate), sub: "Rejected" };
+  if (days < 0) return { value: dayMonth(inv.dueDate), sub: `Overdue by ${-days} day${days === -1 ? "" : "s"}`, tone: "danger" };
+  return { value: dayMonth(inv.dueDate), sub: days === 0 ? "Today" : `In ${days} day${days === 1 ? "" : "s"}` };
+}
+
+/** The CRA figure and the section's headline, from the same check as the table. */
+function craSummary(row: MonthRow | null): { value: string; sub: string; headline: string } {
+  const text = craCheck(row).text.replace(/^[✓⚠]\s*/, "");
+  if (!row) return { value: "—", sub: text, headline: text };
+  if (row.missingRate) return { value: "No TJM", sub: "Add a TJM to check", headline: "No TJM on file" };
+  const r = row.check.reason;
+  if (r === "unreadable") return { value: "Unreadable", sub: "Check the amounts", headline: "Amount unreadable" };
+  if (r === "no_cra" || !row.expected) return { value: "No CRA", sub: "Days can't be checked", headline: "No CRA filed for this month" };
+  if (row.check.ok) return { value: "Match", sub: text, headline: "Invoice matches the CRA" };
+  return { value: "Differs", sub: text, headline: `Off by ${euro(row.check.diffCents)}` };
+}
+
+function monthLabel(iso: string | null, month: "short" | "long" = "short"): string {
+  if (!iso) return "No period";
+  const d = new Date(`${iso.slice(0, 7)}-15T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? "No period" : d.toLocaleDateString("en-GB", { month, year: "numeric", timeZone: "UTC" });
+}
+
+const compact = (s: string) => s.replace(/\s+/g, "").toUpperCase();
+const formatIban = (iban: string) => compact(iban).replace(/(.{4})/g, "$1 ").trim();
+const maskIban = (iban: string) => { const c = compact(iban); return c.length > 8 ? `${c.slice(0, 4)} •••• ${c.slice(-4)}` : c; };
+const formatSiret = (siret: string) => { const c = siret.replace(/\s+/g, ""); return /^\d{14}$/.test(c) ? `${c.slice(0, 3)} ${c.slice(3, 6)} ${c.slice(6, 9)} ${c.slice(9)}` : siret; };
+
+function eventDot(kind: string): string {
+  if (kind === "rejected") return "bg-destructive";
+  if (kind.startsWith("paid_") || kind === "review_auto_ok" || kind === "difference_accepted") return "bg-success";
+  if (kind === "fields_updated" || kind === "match_suggested") return "bg-warning";
+  return "bg-muted-foreground";
+}
+
+/** Received → Checked → Approved → Paid, or a single rejected line. */
+function Progress({ invoice }: { invoice: InvoiceView }) {
+  if (invoice.review === "rejected") return null;
+  const paid = invoice.display.status === "paid";
+  const steps = [
+    { label: "Received", done: true },
+    { label: invoice.review === "to_check" ? "Check — needs you" : "Checked", done: invoice.review !== "to_check", current: invoice.review === "to_check" },
+    { label: "Approved", done: invoice.review === "ok" },
+    { label: "Paid from Qonto", done: paid, current: invoice.review === "ok" && !paid },
+  ];
+  return (
+    <ol aria-label="Invoice progress" className="m-0 grid list-none grid-cols-4 gap-1.5 p-0">
+      {steps.map((s) => (
+        <li key={s.label} aria-current={s.current ? "step" : undefined} className="flex flex-col gap-2">
+          <span className={cn("h-1 rounded-full", s.done ? "bg-chart-4" : s.current && invoice.review === "to_check" ? "bg-warning" : "bg-border")} />
+          <span className={cn("text-xs", s.done ? "text-foreground" : s.current && invoice.review === "to_check" ? "font-medium text-warning" : "text-muted-foreground")}>{s.label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Figure({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: Tone }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 px-4 py-2.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn("num m-0 truncate text-lg font-medium", tone && tone !== "muted" && toneClass[tone])}>{value}</dd>
+      <dd className="m-0 truncate text-xs text-muted-foreground">{sub}</dd>
+    </div>
+  );
+}
+
+function Term({ label, value, tone }: { label: string; value: string; tone?: Tone }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className={cn("num text-base", tone && toneClass[tone])}>{value}</span>
+    </div>
+  );
+}
+
+function Row({ label, children, mono, last, inline }: { label: string; children: ReactNode; mono?: boolean; last?: boolean; inline?: boolean }) {
+  return (
+    <div className={cn("flex gap-1 py-2.5", inline ? "items-center justify-between gap-4" : "flex-col", !last && "border-b border-border/70")}>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn("m-0 text-sm", mono && "num", inline && "text-right")}>{children}</dd>
+    </div>
+  );
+}
+
+function Empty({ text = "Not set" }: { text?: string }) {
+  return <span className="text-muted-foreground">{text}</span>;
+}
+
+function EditButton({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <Button variant="outline" size="sm" aria-label={label} disabled={disabled} onClick={onClick}>
+      <Pencil data-icon="inline-start" /> Edit
+    </Button>
+  );
+}
+
+function Section({ title, description, icon, action, children }: { title: string; description?: ReactNode; icon?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <Card size="sm">
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle className="flex items-center gap-2">{icon && <span aria-hidden className="text-muted-foreground">{icon}</span>}{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
+        {action && <CardAction>{action}</CardAction>}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">{children}</CardContent>
     </Card>

@@ -89,11 +89,23 @@ test("monthCheck: unreadable amount", () => {
 });
 
 test("displayStatus", () => {
-  assert.deepEqual(displayStatus(inv({ paidAt: "2026-11-05" }), false, "2026-11-11"), { status: "paid", warning: true, overdue: false });
-  assert.deepEqual(displayStatus(inv({ dueDate: "2026-10-01" }), true, "2026-11-11"), { status: "to_pay", warning: false, overdue: true });
+  assert.deepEqual(displayStatus(inv({ paidAt: "2026-11-05" }), false, "2026-11-11"), { status: "paid", warning: true, overdue: false, craMissing: false });
+  assert.deepEqual(displayStatus(inv({ dueDate: "2026-10-01" }), true, "2026-11-11"), { status: "to_pay", warning: false, overdue: true, craMissing: false });
   assert.equal(displayStatus(inv({ dueDate: "2026-11-11" }), true, "2026-11-11").overdue, false);
   assert.equal(displayStatus(inv({ review: "to_check" }), true, "2026-11-11").status, "to_check");
   assert.equal(displayStatus(inv({ review: "rejected" }), true, "2026-11-11").status, "rejected");
+});
+
+test("displayStatus: no CRA filed puts an unflagged invoice to pay, flagged as CRA missing", () => {
+  assert.deepEqual(displayStatus(inv({ review: "to_check", dueDate: "2026-10-01" }), false, "2026-11-11", true),
+    { status: "to_pay", warning: true, overdue: true, craMissing: true });
+  assert.equal(displayStatus(inv({ review: "ok" }), false, "2026-11-11", true).craMissing, true);
+  assert.equal(displayStatus(inv({ paidAt: "2026-11-05", review: "to_check" }), false, "2026-11-11", true).status, "paid");
+  // Other reasons to check still hold the invoice back.
+  assert.equal(displayStatus(inv({ review: "to_check", flags: ["iban_changed"] }), false, "2026-11-11", true).status, "to_check");
+  assert.equal(displayStatus(inv({ review: "to_check", periodMonth: null }), false, "2026-11-11", true).status, "to_check");
+  assert.equal(displayStatus(inv({ review: "to_check" }), false, "2026-11-11", false).status, "to_check");
+  assert.equal(displayStatus(inv({ review: "rejected" }), false, "2026-11-11", true).craMissing, false);
 });
 
 test("dueDate", () => {

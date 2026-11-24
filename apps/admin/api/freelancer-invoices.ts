@@ -345,13 +345,13 @@ const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const today = parisDay.format(nowOf(deps));
     const names = new Map(people.map((p) => [p.id, p.full_name ?? ""]));
     const billingOf = new Map(billing.map((b) => [b.employee_id, b]));
-    const view = (r: FullRow, monthOk: boolean) => {
+    const view = (r: FullRow, monthOk: boolean, noCra = false) => {
       const inv: FreelancerInvoice = toInvoice(r);
       return {
         ...inv,
         version: r.version,
         documentId: r.document_id,
-        display: displayStatus(inv, monthOk, today),
+        display: displayStatus(inv, monthOk, today, noCra),
         suggestions: suggestionsOf.get(r.id) ?? [],
         payment: paymentOf.get(r.id) ?? null,
       };
@@ -382,7 +382,7 @@ const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
           .filter((r) => r.rateKind === "daily" && r.dailyRate != null && r.startDate < monthEnd && (r.endDate == null || r.endDate >= month))
           .map((r) => ({ dailyRate: r.dailyRate as number, startDate: r.startDate, endDate: r.endDate })),
         check: result,
-        invoices: mine.map((r) => view(r, result.ok)),
+        invoices: mine.map((r) => view(r, result.ok, result.reason === "no_cra")),
         missing: (expected?.days ?? 0) > 0 && live.length === 0,
         billing: { companyName: b?.company_name ?? "", siret: b?.siret ?? "", iban: b?.iban ?? "", extraEmails: b?.extra_emails ?? [] },
       });

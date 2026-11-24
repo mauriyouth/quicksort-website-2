@@ -62,16 +62,23 @@ export function monthCheck(
   return { invoicedHtCents, expectedCents, diffCents, ok, reason: ok ? "match" : "mismatch" };
 }
 
+/**
+ * noCra: the freelancer filed no CRA for the invoice's month. Such an invoice
+ * cannot be checked yet, so when nothing else is wrong with it (no flags, a
+ * period) it is shown to pay, with craMissing so the screen says the CRA is due.
+ */
 export function displayStatus(
   inv: FreelancerInvoice,
   monthOk: boolean,
   today: string,
-): { status: "to_check" | "to_pay" | "paid" | "rejected"; warning: boolean; overdue: boolean } {
+  noCra = false,
+): { status: "to_check" | "to_pay" | "paid" | "rejected"; warning: boolean; overdue: boolean; craMissing: boolean } {
   const warning = !monthOk;
-  if (inv.review === "rejected") return { status: "rejected", warning, overdue: false };
-  if (inv.paidAt) return { status: "paid", warning, overdue: false };
-  if (inv.review === "to_check") return { status: "to_check", warning, overdue: false };
-  return { status: "to_pay", warning, overdue: inv.dueDate != null && inv.dueDate < today };
+  if (inv.review === "rejected") return { status: "rejected", warning, overdue: false, craMissing: false };
+  const craMissing = noCra && inv.periodMonth != null;
+  if (inv.paidAt) return { status: "paid", warning, overdue: false, craMissing };
+  if (inv.review === "to_check" && !(craMissing && inv.flags.length === 0)) return { status: "to_check", warning, overdue: false, craMissing };
+  return { status: "to_pay", warning, overdue: inv.dueDate != null && inv.dueDate < today, craMissing };
 }
 
 export function dueDate(issueDate: string | null, printedDue: string | null): string | null {

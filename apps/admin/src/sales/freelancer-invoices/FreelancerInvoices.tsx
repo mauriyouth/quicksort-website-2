@@ -77,7 +77,7 @@ function summaryOf(g: Group): string {
 // A paid invoice still to review shows under both Paid and To check; one with no period always needs a look.
 const inFilter: Record<Filter, (l: Line) => boolean> = {
   all: () => true,
-  "to-check": (l) => !!l.invoice && l.invoice.display.status !== "rejected" && (l.row === null || l.invoice.review === "to_check"),
+  "to-check": (l) => !!l.invoice && l.invoice.display.status !== "rejected" && (l.row === null || (l.invoice.review === "to_check" && l.invoice.display.status !== "to_pay")),
   "to-pay": (l) => l.invoice?.display.status === "to_pay",
   paid: (l) => l.invoice?.display.status === "paid",
   missing: (l) => l.invoice === null,
@@ -237,6 +237,7 @@ export function FreelancerInvoices() {
                         <TableCell className={cn("whitespace-normal text-[13px]", toneClass[status.tone])}>
                           {status.text}
                           {inv?.display.status === "paid" && inv.review === "to_check" && <div className="text-xs text-warning">To check</div>}
+                          {inv && inv.display.craMissing && <div className="text-xs text-warning">CRA missing</div>}
                           {inv && inv.display.status !== "paid" && inv.suggestions.length > 0 && <div className="text-xs text-muted-foreground">Payment to confirm</div>}
                           <div className={cn("mt-1 text-xs @2xl:hidden", toneClass[check.tone])}>{checkCell}</div>
                         </TableCell>

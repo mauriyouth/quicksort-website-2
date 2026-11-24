@@ -63,7 +63,7 @@ export type FreelancerInvoicesApi = ReturnType<typeof useFreelancerInvoicesApi>;
 export type DebitInfo = { transactionId: string; amountCents: number; settledAt: string; counterparty: string; label: string; reference: string; iban: string | null };
 export type Suggestion = DebitInfo & { why: string };
 export type Payment = DebitInfo & { matchedBy: "automatic" | "confirmed" | "manual"; decidedBy: string; alsoPays: string[] };
-export type DisplayStatus = { status: "to_check" | "to_pay" | "paid" | "rejected"; warning: boolean; overdue: boolean };
+export type DisplayStatus = { status: "to_check" | "to_pay" | "paid" | "rejected"; warning: boolean; overdue: boolean; craMissing: boolean };
 export type InvoiceView = {
   id: string;
   employeeId: string;

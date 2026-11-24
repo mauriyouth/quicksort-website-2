@@ -49,9 +49,11 @@ import { countryName, countryOptions, needsResidencePermit } from './countries';
 import { DocumentsPanel } from '../documents/DocumentsPanel';
 import { MatriculeEdit, PersonPayslips } from '../payslips/PersonPayslips';
 import { PersonSignatures } from '../signatures/PersonSignatures';
-import { CandidateApplication } from './CandidateApplication';
+import { CandidateApplication, ResumeBackground } from './CandidateApplication';
+import { sameChoices } from './skillFamilies';
 // PersonPayslips does not import its own stylesheet; it is loaded here.
-import { Action, Empty, Field, Form, SearchField, Section, SkillListField, Tag, checked, date, initials, label, nullable, number, text, today, useRetryCommand, type RunCommand } from './ui';
+import { SaveBar } from '../ui';
+import { Action, CredentialListField, Empty, Field, Form, SearchField, Section, SkillFamilyField, Tag, checked, date, initials, label, nullable, number, text, today, useRetryCommand, type RunCommand } from './ui';
 export const stages: ApplicationStage[] = ['application', 'screening', 'hr_interview', 'technical_interview', 'client_presentation', 'decision', 'offer', 'contract'];
 export const personName = (workspace: Workspace, id: string) => workspace.people.find(person => person.id === id)?.full_name ?? 'Unknown person';
 export const available = (workspace: Workspace, employee: Employee, day: string) => {
@@ -75,6 +77,8 @@ export type RecordContext = {
   openProject?: (projectId: string) => void;
 };
 export type PersonTab = 'profile' | 'applications' | 'employment' | 'projects' | 'cra' | 'history';
+/** Engaged: under a live contract (employee or freelancer, preboarding through offboarding). */
+const isEngaged = (employees: Employee[]) => employees.some(employee => employee.status !== 'ended');
 
 /* ---------- Small local building blocks ---------- */
 
@@ -174,6 +178,8 @@ export function PersonWorkspace({
   const craCount = useCraMonthCount(employees);
   // The assistant reloads the workspace after an approved card; the CRA tab keeps its own month state, so it is told to refetch in place.
   const [craReload, setCraReload] = useState(0);
+  // The application picked from the Profile's hiring record (engaged people have no Applications tab to pick from).
+  const [openedApplication, setOpenedApplication] = useState<string | null>(null);
   useAssistantPage({
     page: 'People',
     // The record id is the person's id: the server resolves the employment from it.
@@ -184,12 +190,13 @@ export function PersonWorkspace({
     key: 'profile',
     title: 'Profile'
   },
-  // Employees with no application on file don't need an empty Applications tab.
-  ...(!isEmployee || applications.length > 0 ? [{
+  // Once engaged, the application data lives on the Profile tab; the
+  // Applications tab stays reachable only through a deep link to it.
+  ...(!isEmployee || applications.length > 0) && (!isEngaged(employees) || tab === 'applications') ? [{
     key: 'applications',
     title: 'Applications',
     count: applications.length
-  }] : []), ...(isEmployee ? [{
+  }] : [], ...(isEmployee ? [{
     key: 'employment',
     title: 'Employment',
     count: employees.length
@@ -218,8 +225,11 @@ export function PersonWorkspace({
       </TabsList>
     </Tabs>
     <div className="flex min-w-0 flex-col gap-6" role="tabpanel" aria-label={tabs.find(item => item.key === activeTab)?.title}>
-      {activeTab === 'profile' && <Profile person={person} context={context} onNavigate={onNavigate} craCount={craCount ?? 0} />}
-      {activeTab === 'applications' && <Applications person={person} context={context} initialId={initialApplication} />}
+      {activeTab === 'profile' && <Profile person={person} context={context} onNavigate={onNavigate} onOpenApplication={id => {
+        setOpenedApplication(id);
+        onNavigate('applications');
+      }} craCount={craCount ?? 0} />}
+      {activeTab === 'applications' && <Applications person={person} context={context} initialId={openedApplication ?? initialApplication} />}
       {activeTab === 'employment' && <Employments person={person} context={context} initialId={initialEmployment} />}
       {activeTab === 'projects' && <Assignments person={person} context={context} />}
       {activeTab === 'cra' && <PersonCra reloadSignal={craReload} person={person} context={context} />}
@@ -241,33 +251,38 @@ function ProfileCard({ id, title, description, children, className }: { id?: str
 function Profile({
   person,
   onNavigate,
+  onOpenApplication,
   craCount,
-  context: {
-    workspace,
-    run,
-    busy,
-    actorEmail,
-    reload
-  }
+  context
 }: {
   person: Person;
   context: RecordContext;
   onNavigate: (tab: PersonTab) => void;
+  onOpenApplication: (id: string) => void;
   craCount: number;
 }) {
+  const { workspace, run, busy, actorEmail, reload } = context;
   const account = workspace.accounts.find(item => item.person_id === person.id);
   const applications = workspace.applications.filter(application => application.person_id === person.id);
   const employees = workspace.employees.filter(employee => employee.person_id === person.id);
   const assignments = workspace.assignments.filter(assignment => employees.some(employee => employee.id === assignment.employee_id));
+  const engaged = isEngaged(employees);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [fieldsKey, setFieldsKey] = useState(0);
+  // The save confirmation keeps the save bar up briefly, then it hides again.
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(''), 3000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
   const retry = useRetryCommand();
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
+    const families = z.record(z.string(), z.string()).catch({}).parse(JSON.parse(text(data, 'skill_families') || '{}'));
     setSaving(true);
     setError('');
     setMessage('');
@@ -288,7 +303,9 @@ function Profile({
         certifications: text(data, 'certifications'),
         notes: text(data, 'notes'),
         owner_email: text(data, 'owner_email'),
-        contact_allowed: checked(data, 'contact_allowed')
+        contact_allowed: checked(data, 'contact_allowed'),
+        // Sent only when changed, so saves keep working where the column is not migrated yet.
+        ...(sameChoices(families, person.skill_families) ? {} : { skill_families: families })
       // No workspace banner: the save bar confirms the save where it happened.
       }), '');
       retry.complete();
@@ -311,7 +328,7 @@ function Profile({
     n: assignments.length,
     label: 'Projects',
     tab: 'projects'
-  }, ...(!employees.length || applications.length ? [{
+  }, ...(!engaged && (!employees.length || applications.length) ? [{
     n: applications.length,
     label: 'Applications',
     tab: 'applications'
@@ -379,8 +396,9 @@ function Profile({
     value: person.source ? label(person.source) : 'Not recorded'
   }];
   return <div className="grid min-w-0 items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_17rem]">
+    <div className="flex min-w-0 flex-col gap-6">
     <form className="flex min-w-0 flex-col gap-6" onSubmit={event => void onSubmit(event)}>
-      <ProfileCard id="hr-profile-identity" key={`identity-${fieldsKey}`} title="Identity and contact" description="How this person appears across Quicksort, and where notifications go">
+      <ProfileCard id="hr-profile-identity" key={`identity-${fieldsKey}-${person.version}`} title="Identity and contact" description="How this person appears across Quicksort, and where notifications go">
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(14rem,1fr))]">
           <Field name="full_name" label="Full name" value={person.full_name} required />
           <Field name="headline" label="Professional headline" value={person.headline} />
@@ -399,42 +417,32 @@ function Profile({
           </UiField>
         </div>
       </ProfileCard>
-      <ProfileCard id="hr-profile-skills" key={`skills-${fieldsKey}`} title={<>Skills{skillCount > 0 && <span className="num font-normal text-muted-foreground"> · {skillCount}</span>}</>} description="Matched against project staffing requests">
-        <SkillListField name="skills" label="Add a skill" hideLabel value={person.skills} placeholder="Type a skill, then press Enter" />
+      <ProfileCard id="hr-profile-skills" key={`skills-${fieldsKey}-${person.version}`} title={<>Skills{skillCount > 0 && <span className="num font-normal text-muted-foreground"> · {skillCount}</span>}</>} description="Matched against staffing requests, and grouped by family as on client CVs. Click a skill to change its family.">
+        <SkillFamilyField skillsName="skills" familiesName="skill_families" skills={person.skills} choices={person.skill_families} />
       </ProfileCard>
-      <ProfileCard id="hr-profile-credentials" key={`credentials-${fieldsKey}`} title="Credentials" description="Shown on client CVs. Highest qualifications first.">
-        <div className="grid gap-6 [grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))]">
-          {[{
-            title: 'Languages',
-            hint: 'Spoken and written level, as presented to clients',
-            name: 'languages',
-            field: 'Add a language',
-            value: person.languages,
-            placeholder: 'e.g. French, native'
-          }, {
-            title: 'Education',
-            hint: 'Degree, school and year',
-            name: 'degrees',
-            field: 'Add a degree',
-            value: person.degrees,
-            placeholder: 'e.g. Master MIAGE, Dauphine'
-          }, {
-            title: 'Certifications',
-            hint: 'Accreditations with year obtained',
-            name: 'certifications',
-            field: 'Add a certification',
-            value: person.certifications,
-            placeholder: 'e.g. PSM I, 2023'
-          }].map(item => <div key={item.name} className="flex min-w-0 flex-col gap-1.5">
-            <h3 className="m-0 text-sm font-medium">{item.title}</h3>
-            <p className={cn(QUIET, 'mb-1 text-xs')}>{item.hint}</p>
-            <div className="mt-auto [&_[data-slot=field-description]]:hidden">
-              <SkillListField name={item.name} label={item.field} hideLabel value={item.value} placeholder={item.placeholder} />
-            </div>
-          </div>)}
-        </div>
+      <ProfileCard id="hr-profile-credentials" key={`credentials-${fieldsKey}-${person.version}`} title="Credentials" description="Shown on client CVs. Highest qualifications first.">
+        {[{
+          kind: 'degrees' as const,
+          title: 'Education',
+          hint: 'Degree, school and year, one row per degree',
+          value: person.degrees
+        }, {
+          kind: 'certifications' as const,
+          title: 'Certifications',
+          hint: 'Accreditation, issuer and year obtained',
+          value: person.certifications
+        }, {
+          kind: 'languages' as const,
+          title: 'Languages',
+          hint: 'Spoken and written level, as presented to clients',
+          value: person.languages
+        }].map(item => <div key={item.kind} className="flex min-w-0 flex-col gap-1.5">
+          <h3 className="m-0 text-sm font-medium">{item.title}</h3>
+          <p className={cn(QUIET, 'mb-1 text-xs')}>{item.hint}</p>
+          <CredentialListField name={item.kind} kind={item.kind} value={item.value} />
+        </div>)}
       </ProfileCard>
-      <ProfileCard key={`notes-${fieldsKey}`} title="Internal notes" description="Visible to Quicksort staff only. Never exported.">
+      <ProfileCard key={`notes-${fieldsKey}-${person.version}`} title="Internal notes" description="Visible to Quicksort staff only. Never exported.">
         <dl className="m-0 grid gap-x-6 gap-y-4 rounded-lg border border-border bg-muted/30 p-4 [grid-template-columns:repeat(auto-fit,minmax(8rem,1fr))]">
           {facts.map(fact => <Fact key={fact.label} term={fact.label} mono={fact.mono}>{fact.value}</Fact>)}
         </dl>
@@ -444,20 +452,22 @@ function Profile({
         <CheckField name="contact_allowed" defaultChecked={person.contact_allowed}>Contact permitted for future opportunities</CheckField>
       </ProfileCard>
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
-      <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-background/95 p-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/85">
-        <span className={cn(QUIET, 'min-w-0 flex-1 basis-48')} role="status">{message || 'Edits are kept as a draft until you save'}</span>
-        <Button type="button" variant="outline" disabled={busy || saving} onClick={() => {
+      <SaveBar
+        status={message}
+        idleStatus="Unsaved changes, kept as a draft until you save"
+        resetKey={`${person.version}-${fieldsKey}`}
+        saving={saving}
+        disabled={busy}
+        onCancel={() => {
           setFieldsKey(key => key + 1);
           setError('');
           setMessage('');
-        }}>
-          Discard
-        </Button>
-        <Button type="submit" disabled={busy || saving}>
-          {saving ? 'Saving…' : 'Save changes'}
-        </Button>
-      </div>
+        }}
+      />
     </form>
+    {/* Kept out of the form: these cards save on their own. */}
+    {engaged && <ResumeBackground person={person} context={context} />}
+    </div>
     <aside className="flex min-w-0 flex-col gap-6">
       <Card size="sm">
         <CardHeader>
@@ -508,6 +518,22 @@ function Profile({
               <dt className="text-muted-foreground">Status</dt><dd className="m-0">{label(employee.status)}{employee.end_date ? ` · to ${date(employee.end_date)}` : ''}</dd>
             </dl>)}
           </div>
+        </CardContent>
+      </Card>}
+      {engaged && applications.length > 0 && <Card size="sm">
+        <CardHeader>
+          <CardHeading>Hiring record</CardHeading>
+        </CardHeader>
+        <CardContent>
+          <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+            {applications.map(application => <li className="flex items-start justify-between gap-2 py-2.5 text-sm first:pt-0 last:pb-0" key={application.id}>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="truncate">{workspace.opportunities.find(item => item.id === application.opportunity_id)?.title ?? 'Hiring need'}</span>
+                <small className="text-xs text-muted-foreground">{label(application.status)} · applied {date(application.created_at)}</small>
+              </span>
+              <Button type="button" variant="ghost" size="xs" onClick={() => onOpenApplication(application.id)}>View</Button>
+            </li>)}
+          </ul>
         </CardContent>
       </Card>}
       <Card size="sm" id="hr-profile-portal" className="scroll-mt-20">
@@ -2307,7 +2333,7 @@ function AssignmentEdit({
   }
   const id = (field: string) => `edit-${assignment.id}-${field}`;
   return <PanelShell title="Edit this assignment" aside={project && <small className="text-xs text-muted-foreground">{project.title}{windowEnd ? ` · ends ${date(windowEnd)}` : ''}</small>} summary={summary} error={error} actions={<>
-    <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Discard</Button>
+    <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
     <Button type="button" disabled={!ready || busy || saving} onClick={() => void submit()}>
       {saving ? 'Saving…' : 'Save changes'}
     </Button>

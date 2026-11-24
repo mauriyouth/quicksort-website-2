@@ -20,6 +20,8 @@ const personSchema = z.object({
   contact_allowed: z.boolean(),
   linkedin_url: z.string().catch(''),
   summary: z.string().catch(''),
+  // HR's hand-made skill family choices; {} before the column exists.
+  skill_families: z.record(z.string(), z.string()).catch({}),
   // Malformed positions are dropped rather than failing the whole workspace.
   experience: z.array(z.unknown()).catch([]).transform(items => items.flatMap(item => {
     const parsed = experienceItemSchema.safeParse(item);
@@ -288,7 +290,7 @@ const text = z.string();
 const date = z.iso.date();
 const nullableDate = date.nullable().optional();
 const version = { expected_version: z.number().int().positive() };
-const personFields = { full_name: text.trim().min(1).max(200), email: text.max(200).optional(), phone:text.max(40).optional(), headline:text.optional(),location:text.optional(),skills:text.optional(),languages:text.optional(),degrees:text.optional(),certifications:text.optional(),notes:text.optional(),source:text.optional(),owner_email:text.optional(),contact_allowed:z.boolean().optional(),linkedin_url:text.max(300).optional(),summary:text.max(5000).optional(),experience:z.array(experienceItemSchema).max(MAX_EXPERIENCE_ITEMS).optional() };
+const personFields = { full_name: text.trim().min(1).max(200), email: text.max(200).optional(), phone:text.max(40).optional(), headline:text.optional(),location:text.optional(),skills:text.optional(),languages:text.optional(),degrees:text.optional(),certifications:text.optional(),notes:text.optional(),source:text.optional(),owner_email:text.optional(),contact_allowed:z.boolean().optional(),linkedin_url:text.max(300).optional(),summary:text.max(5000).optional(),experience:z.array(experienceItemSchema).max(MAX_EXPERIENCE_ITEMS).optional(),skill_families:z.record(z.string().max(80),z.string().max(40)).optional() };
 const requisitionFields = {title:text.trim().min(1),hiring_mode:z.enum(['sur_mission','sur_profil']),job_id:uuid.nullable().optional(),project_id:uuid.nullable().optional(),client_ids:z.array(uuid).optional(),client_need:text.optional(),skill_family:text.optional(),owner_email:text.optional(),target_tjm:z.number().nonnegative().nullable().optional(),justification:text.optional()};
 const commandSchemas = {
  create_person:z.object({kind:z.literal('create_person'),...personFields}),
@@ -352,7 +354,18 @@ export async function executeCommand(input: unknown): Promise<CommandResult> {
  const command = z.json().parse({...present,request_id:parsed.request_id ?? crypto.randomUUID()});
  const result = await db().rpc('hr_command',{command});
  if(result.error) throw result.error;
- return resultSchema.parse(result.data);
+ const parsedResult = resultSchema.parse(result.data);
+ if(EMPLOYMENT_CHANGES.has(parsed.kind) && parsedResult.person_id) await syncPersonFolder(parsedResult.person_id);
+ return parsedResult;
+}
+/** Commands that open or end an employment period, so may move the person's Drive folder in or out of archived/. */
+const EMPLOYMENT_CHANGES = new Set(['hire','engage_person','import_person','cancel_hire','complete_exit']);
+async function syncPersonFolder(personId: string) {
+ try {
+  await (await import('../documents/client')).placePersonFolder(personId);
+ } catch(e) {
+  throw new Error(`Saved, but the person's Drive folder could not be moved: ${e instanceof Error ? e.message : String(e)}`);
+ }
 }
 export async function loadRequirements(applicationId: string,toStage: string): Promise<Requirement[]> {
  const result = await db().rpc('hr_application_requirements',{application_id:uuid.parse(applicationId),to_stage:toStage});

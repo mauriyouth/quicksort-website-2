@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db, errorMessage } from '@quicksort/hr-db';
 import { MAX_INTAKE_PDF_BYTES, certificationLines, educationLines, languageLines, parsedProfileSchema, type ParsedProfile } from '../candidate-intake';
 import { Button, Card, CardContent, Checkbox, Field as UiField, FieldLabel } from '@quicksort-sas/ui';
-import { Field, Form, Tag, checked, text, type RunCommand } from './ui';
+import { CredentialListField, Field, Form, Tag, checked, text, type RunCommand } from './ui';
 import type { Opportunity } from './domain';
 import { fileCv } from './recruitmentCv';
 /** Positions a new candidate can be filed against (closed ones are hidden). */
@@ -198,9 +198,22 @@ export function Intake({
           label: value.replace(/_/g, ' ')
         }))} required />
         <Field name="skills" label="Skills" type="textarea" value={profile?.skills.join(', ')} />
-        <Field name="degrees" label="Education" type="textarea" value={profile ? educationLines(profile.education) : ''} hint="One per line: Degree — School — 2016–2018" />
-        <Field name="certifications" label="Certifications" type="textarea" value={profile ? certificationLines(profile.certifications) : ''} hint="One per line: Certification — Issuer — Year" />
-        <Field name="languages" label="Languages" type="textarea" value={profile ? languageLines(profile.languages) : ''} hint="One per line: Language — Level" />
+        {[{
+          kind: 'degrees' as const,
+          title: 'Education',
+          value: profile ? educationLines(profile.education) : ''
+        }, {
+          kind: 'certifications' as const,
+          title: 'Certifications',
+          value: profile ? certificationLines(profile.certifications) : ''
+        }, {
+          kind: 'languages' as const,
+          title: 'Languages',
+          value: profile ? languageLines(profile.languages) : ''
+        }].map(item => <UiField key={item.kind} className="col-span-full gap-1.5">
+          <FieldLabel>{item.title}</FieldLabel>
+          <CredentialListField name={item.kind} kind={item.kind} value={item.value} />
+        </UiField>)}
         <Field name="notes" label="Profile notes" type="textarea" value={profile ? `Resume source: ${fileName}` : ''} />
         <UiField orientation="horizontal" className="col-span-full gap-2">
           <Checkbox id="hr-intake-contact" name="contact_allowed" value="on" defaultChecked />

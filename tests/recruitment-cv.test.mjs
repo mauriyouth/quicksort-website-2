@@ -77,6 +77,12 @@ function mockDrive(t, { files = [] } = {}) {
       const parent = q.match(/'([^']+)' in parents/)[1];
       return json({ files: files.filter(f => f.parents?.includes(parent)) });
     }
+    if (method === 'PATCH') {
+      const id = target.pathname.split('/').pop();
+      const file = files.find(f => f.id === id);
+      file.appProperties = { ...file.appProperties, ...JSON.parse(init.body).appProperties };
+      return json(file);
+    }
     // GET /files/<id>: Shared Drive check before uploads.
     return json({ id: target.pathname.split('/').pop(), name: 'folder', driveId: 'shared-1' });
   });
@@ -168,4 +174,35 @@ test('find: returns the newest filed CV, or null when none is filed', async t =>
   res = await post({ action: 'find', personId: '55555555-5555-4555-8555-555555555555' });
   assert.equal(res.code, 200);
   assert.equal(res.body.file, null);
+});
+
+test('find: the newest resume per language, and an untagged one apart', async t => {
+  const tag = (id, lang) => ({ id, name: `${id}.pdf`, parents: ['p'], appProperties: { quicksortPersonId: personId, ...(lang ? { quicksortCvLanguage: lang } : {}) } });
+  // The fake Drive returns files in the order given: newest first, as orderBy asks.
+  mockDrive(t, { files: [tag('fr-2', 'fr'), tag('legacy', null), tag('en-1', 'en'), tag('fr-1', 'fr')] });
+  const res = await post({ action: 'find', personId });
+  assert.equal(res.code, 200, JSON.stringify(res.body));
+  assert.equal(res.body.file.id, 'fr-2');
+  assert.equal(res.body.resumes.en.id, 'en-1');
+  assert.equal(res.body.resumes.fr.id, 'fr-2');
+  assert.equal(res.body.resumes.other.id, 'legacy');
+});
+
+test('file: a language-tagged resume is named and tagged by language', async t => {
+  mockDrive(t);
+  const res = await post({ action: 'file', storagePath: 'user_abc/0d6c1d1e-1111-4111-8111-111111111111.pdf', personId, personName: 'Jane Doe', position: null, language: 'en' });
+  assert.equal(res.code, 200, JSON.stringify(res.body));
+  assert.equal(res.body.file.name, 'Jane Doe (CV EN).pdf');
+  assert.equal(res.body.file.appProperties.quicksortCvLanguage, 'en');
+  const bad = await post({ action: 'file', storagePath: 'user_abc/0d6c1d1e-1111-4111-8111-111111111111.pdf', personId, personName: 'Jane Doe', language: 'de' });
+  assert.equal(bad.code, 400);
+});
+
+test('set_language: labels one of the person\'s CVs, never someone else\'s', async t => {
+  const drive = mockDrive(t, { files: [{ id: 'legacy', name: 'Jane.pdf', parents: ['p'], appProperties: { quicksortPersonId: personId } }] });
+  let res = await post({ action: 'set_language', personId, fileId: 'legacy', language: 'fr' });
+  assert.equal(res.code, 200, JSON.stringify(res.body));
+  assert.equal(drive.files[0].appProperties.quicksortCvLanguage, 'fr');
+  res = await post({ action: 'set_language', personId: '55555555-5555-4555-8555-555555555555', fileId: 'legacy', language: 'en' });
+  assert.equal(res.code, 404);
 });

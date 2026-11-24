@@ -38,7 +38,7 @@ export const intakeRequest = z
       z.object({ kind: z.literal("storage"), path: z.string().trim().min(1).max(500), name: z.string().trim().min(1).max(250) }),
       z.object({ kind: z.literal("text"), text: z.string().trim().min(50).max(MAX_INTAKE_TEXT_CHARS) }),
       // The person's newest CV filed on Google Drive (Applications → Import from resume).
-      z.object({ kind: z.literal("drive"), personId: z.string().uuid() }),
+      z.object({ kind: z.literal("drive"), personId: z.string().uuid(), fileId: z.string().min(1).max(200).optional() }),
       z.object({
         kind: z.literal("linkedin"),
         url: linkedInUrl,
@@ -91,6 +91,85 @@ export const languageItemSchema = z.object({
 // hr_people stores education, certifications and languages as one entry per
 // line, fields joined by " — " (the format the record page parses back).
 const line = (...fields: string[]) => fields.map(field => field.trim()).filter(Boolean).join(" — ");
+/** Credential entries as the record edits them, one field per part of the stored line. */
+export type EducationEntry = { degree: string; school: string; year: string };
+export type CertificationEntry = { name: string; issuer: string; year: string };
+export type LanguageEntry = { language: string; level: string };
+const YEAR_PART = /^(19|20)\d{2}(\s*[–-]\s*(19|20)\d{2})?$/;
+const SINGLE_YEAR = /^(19|20)\d{2}$/;
+const LEVEL_WORD = /^(a1|a2|b1|b2|c1|c2|native|natif|native speaker|langue maternelle|maternelle|fluent|courant|bilingual|bilingue|intermediate|interm[ée]diaire|beginner|d[ée]butant|professional|professionnel|notions?|basic|advanced|avanc[ée])$/i;
+/**
+ * The parts of a stored line. Lines written by the app (editor, CV parser)
+ * join parts with " — ", so only that separates them and a name like
+ * "Université Paris - Dauphine" stays whole; older hand-typed lines
+ * ("MSc · Sorbonne | 2015", "French: native") fall back to looser separators.
+ */
+const fieldsOf = (raw: string) => raw.split(/\s+—\s+/.test(raw) ? /\s+—\s+/ : /\s+[–·|-]\s+|\s*:\s+/).map(field => field.trim()).filter(Boolean);
+const normaliseYears = (value: string) => value.replace(/\s*[–-]\s*/g, "–");
+/** Trailing parts matching `pattern`, removed from `fields`. */
+function trailing(fields: string[], pattern: RegExp) {
+  const found: string[] = [];
+  while (fields.length > 1 && pattern.test(fields[fields.length - 1])) found.unshift(fields.pop()!);
+  return found;
+}
+
+/**
+ * Reads a stored education line back into its fields: "MSc — Sorbonne —
+ * 2013–2015" → { degree: "MSc", school: "Sorbonne", year: "2013–2015" }.
+ * Trailing years are the year, the first other field the degree, the rest
+ * the school.
+ */
+export function educationEntry(raw: string): EducationEntry {
+  const fields = fieldsOf(raw);
+  const years = fields.length === 1 && YEAR_PART.test(fields[0]) ? [] : trailing(fields, YEAR_PART);
+  const [degree = "", ...school] = fields;
+  return { degree, school: school.join(", "), year: normaliseYears(years.join("–")) };
+}
+export const educationLine = (entry: EducationEntry) => line(entry.degree, entry.school, normaliseYears(entry.year));
+
+/** "CKA — CNCF — 2021" → { name: "CKA", issuer: "CNCF", year: "2021" }. */
+export function certificationEntry(raw: string): CertificationEntry {
+  const fields = fieldsOf(raw);
+  const [year = ""] = trailing(fields, SINGLE_YEAR).slice(-1);
+  const [name = "", ...issuer] = fields;
+  return { name, issuer: issuer.join(", "), year };
+}
+export const certificationLine = (entry: CertificationEntry) => line(entry.name, entry.issuer, entry.year);
+
+/** "English — C1" → { language: "English", level: "C1" }. */
+export function languageEntry(raw: string): LanguageEntry {
+  const [language = "", ...level] = fieldsOf(raw);
+  return { language, level: level.join(", ") };
+}
+export const languageLine = (entry: LanguageEntry) => line(entry.language, entry.level);
+
+export type CredentialKind = "degrees" | "certifications" | "languages";
+const STRUCTURED = /\s[—–·|]\s|\s*:\s/;
+/**
+ * The entries of a stored credential field, one per line. The profile form
+ * used to join entries with commas instead, so a line is split on commas
+ * too: a bare year or level ("PSM I, 2023", "French, native") first goes
+ * back onto the entry before it, then languages always split, and degrees
+ * and certifications split when every piece is a structured entry ("MSc —
+ * Sorbonne — 2015, BSc — Lyon — 2013"; certifications also when none is).
+ */
+export function credentialLines(kind: CredentialKind, raw: string) {
+  const tail = kind === "certifications" ? SINGLE_YEAR : kind === "languages" ? LEVEL_WORD : null;
+  return raw.split("\n").flatMap(text => {
+    const pieces = text.split(",").map(piece => piece.trim()).filter(Boolean).reduce<string[]>((entries, piece) => {
+      if (tail?.test(piece) && entries.length) entries[entries.length - 1] += ` — ${piece}`;
+      else entries.push(piece);
+      return entries;
+    }, []);
+    const structured = pieces.filter(piece => STRUCTURED.test(piece)).length;
+    const split = kind === "languages" || structured === pieces.length || (structured === 0 && kind === "certifications");
+    return pieces.length > 1 && split ? pieces : text.trim() ? [text.trim()] : [];
+  });
+}
+export const educationEntries = (raw: string) => credentialLines("degrees", raw).map(educationEntry);
+export const certificationEntries = (raw: string) => credentialLines("certifications", raw).map(certificationEntry);
+export const languageEntries = (raw: string) => credentialLines("languages", raw).map(languageEntry);
+
 export const educationLines = (items: z.infer<typeof educationItemSchema>[]) => items.map(item => line(item.degree, item.school, yearRange(item.start_year, item.end_year))).filter(Boolean).join("\n");
 export const certificationLines = (items: z.infer<typeof certificationItemSchema>[]) => items.map(item => line(item.name, item.issuer, item.year)).filter(Boolean).join("\n");
 export const languageLines = (items: z.infer<typeof languageItemSchema>[]) => items.map(item => line(item.language, item.level)).filter(Boolean).join("\n");

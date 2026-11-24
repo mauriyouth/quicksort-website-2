@@ -159,7 +159,14 @@ test('a rehire record retains both application and employment histories', async 
   await mock(page);
   await page.goto(`${harness.url}?view=people`);
   await page.getByRole('button', { name: /Sam Rivera/ }).click();
-  await page.getByRole('tab', { name: /Applications/ }).click();
+  // Engaged people have no Applications tab: the application data sits on the
+  // Profile, and the hiring record there opens the full application.
+  await page.getByRole('tab', { name: /Profile/ }).click();
+  await expect(page.getByRole('tab', { name: /Applications/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Resumes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Experience' })).toBeVisible();
+  await page.getByRole('listitem').filter({ hasText: 'Platform Engineer' }).getByRole('button', { name: 'View' }).click();
+  await expect(page.getByRole('tab', { name: /Applications/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('Application', { exact: true }).locator('option')).toHaveCount(2);
   await expect(page.getByText('Signed in Youtrust', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /Employment/ }).click();
@@ -393,7 +400,9 @@ const signatureRequest = (title: string, application_id: string | null) => ({
 async function openSamApplication(page: Page) {
   await page.goto(`${harness.url}?view=people`);
   await page.getByRole('button', { name: /Sam Rivera/ }).click();
-  await page.getByRole('tab', { name: /Applications/ }).click();
+  // Sam is engaged, so the application opens from the Profile's hiring record.
+  await page.getByRole('tab', { name: /Profile/ }).click();
+  await page.getByRole('listitem').filter({ hasText: 'Platform Engineer' }).getByRole('button', { name: 'View' }).click();
 }
 
 test('an admin sends the hiring contract from the application at the Contract stage', async ({ page }) => {
@@ -432,7 +441,8 @@ test('the hire prerequisites include the Youtrust signature', async ({ page }) =
 test('Import from resume reads the CV and saves it to the record in one click, with undo', async ({ page }) => {
   const { requests, snapshot } = await mock(page);
   Object.assign(snapshot.people.find((person) => person.id === SAM)!, { degrees: 'BSc Mathematics — Sorbonne — 2013' });
-  await page.route('**/api/recruitment-cv', (route) => reply(route, { file: { id: 'drive-cv-1', name: 'Sam Rivera - CV.pdf', createdTime: '2026-11-01T10:00:00Z' } }));
+  const cv = { id: 'drive-cv-1', name: 'Sam Rivera - CV.pdf', createdTime: '2026-11-01T10:00:00Z' };
+  await page.route('**/api/recruitment-cv', (route) => reply(route, { file: cv, resumes: { en: cv, fr: null, other: null } }));
   const parses: unknown[] = [];
   await page.route('**/api/parse-candidate', (route) => {
     parses.push(route.request().postDataJSON());
@@ -449,7 +459,7 @@ test('Import from resume reads the CV and saves it to the record in one click, w
   await openSamApplication(page);
   await page.getByRole('button', { name: 'Import from resume' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Updated from the resume' })).toContainText('description, 1 position, 2 degrees, 1 certification, 1 language, 1 skill');
-  expect(parses).toEqual([{ profile: { kind: 'drive', personId: SAM } }]);
+  expect(parses).toEqual([{ profile: { kind: 'drive', personId: SAM, fileId: 'drive-cv-1' } }]);
   // Saved straight away — no separate Apply step.
   const update = requests.filter((item) => item.kind === 'update_person');
   expect(update).toHaveLength(1);
@@ -478,4 +488,75 @@ test('education shows the start and end year of each degree', async ({ page }) =
   await expect(education.getByText('2010–2013', { exact: true })).toBeVisible();
   await expect(education.getByText('2010', { exact: true })).toBeVisible();
   await expect(education.getByText('Lyon 1', { exact: true })).toBeVisible();
+});
+
+test('the profile edits education, certifications and languages as one field per part', async ({ page }, info) => {
+  const { requests, snapshot } = await mock(page);
+  // Languages as the old chip editor saved them: comma-joined.
+  Object.assign(snapshot.people.find((person) => person.id === SAM)!, { degrees: 'MSc Computer Science — Sorbonne — 2013–2015', certifications: 'CKA — CNCF — 2021', languages: 'French — native, English — C1' });
+  await page.goto(`${harness.url}?view=people`);
+  await page.getByRole('button', { name: /Sam Rivera/ }).click();
+  await page.getByRole('tab', { name: /Profile/ }).click();
+  // The save bar takes its unchanged baseline 150 ms after the form appears.
+  await page.waitForTimeout(300);
+  const first = page.getByRole('group', { name: 'Degree 1' });
+  await expect(first.getByLabel('Degree', { exact: true })).toHaveValue('MSc Computer Science');
+  await expect(first.getByLabel('School', { exact: true })).toHaveValue('Sorbonne');
+  await expect(first.getByLabel('Year', { exact: true })).toHaveValue('2013–2015');
+  await page.getByRole('button', { name: 'Add a degree' }).click();
+  const second = page.getByRole('group', { name: 'Degree 2' });
+  await expect(second.getByLabel('Degree', { exact: true })).toBeFocused();
+  await second.getByLabel('Degree', { exact: true }).fill('Master MIAGE, apprenticeship');
+  await second.getByLabel('School', { exact: true }).fill('Dauphine');
+  await second.getByLabel('Year', { exact: true }).fill('2016 - 2018');
+  const certification = page.getByRole('group', { name: 'Certification 1' });
+  await expect(certification.getByLabel('Certification', { exact: true })).toHaveValue('CKA');
+  await expect(certification.getByLabel('Issuer', { exact: true })).toHaveValue('CNCF');
+  await expect(certification.getByLabel('Year', { exact: true })).toHaveValue('2021');
+  await page.getByRole('button', { name: 'Add a certification' }).click();
+  await page.getByRole('group', { name: 'Certification 2' }).getByLabel('Certification', { exact: true }).fill('PSM I');
+  await page.getByRole('group', { name: 'Certification 2' }).getByLabel('Year', { exact: true }).fill('2023');
+  await expect(page.getByRole('group', { name: 'Language 2' }).getByLabel('Language', { exact: true })).toHaveValue('English');
+  await expect(page.getByRole('group', { name: 'Language 2' }).getByLabel('Level', { exact: true })).toHaveValue('C1');
+  await page.getByRole('button', { name: 'Remove French' }).click();
+  await page.locator('#hr-profile-credentials').screenshot({ path: info.outputPath('profile-credentials.png') });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => requests.filter((item) => item.kind === 'update_person').length).toBe(1);
+  const update = requests.find((item) => item.kind === 'update_person');
+  // One line per row; a comma inside a degree no longer splits it.
+  expect(update).toMatchObject({
+    degrees: 'MSc Computer Science — Sorbonne — 2013–2015\nMaster MIAGE, apprenticeship — Dauphine — 2016–2018',
+    certifications: 'CKA — CNCF — 2021\nPSM I — 2023',
+    languages: 'English — C1',
+  });
+});
+
+test('skills show by family, and a skill can be moved to another family', async ({ page }, info) => {
+  const { requests, snapshot } = await mock(page);
+  Object.assign(snapshot.people.find((person) => person.id === SAM)!, { skills: 'Python, Kubernetes, PostgreSQL, Covenant monitoring' });
+  await page.goto(`${harness.url}?view=people`);
+  await page.getByRole('button', { name: /Sam Rivera/ }).click();
+  await page.getByRole('tab', { name: /Profile/ }).click();
+  const skills = page.locator('#hr-profile-skills');
+  for (const family of ['Programming', 'Cloud and DevOps', 'Databases', 'Other']) await expect(skills.getByRole('heading', { name: family, exact: true })).toBeVisible();
+  // A save that does not touch families does not send them. The save bar
+  // takes its unchanged baseline 150 ms after the form appears.
+  await page.waitForTimeout(300);
+  await page.getByLabel('Phone').fill('+33 6 00 00 00 00');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => requests.filter((item) => item.kind === 'update_person').length).toBe(1);
+  expect(requests.find((item) => item.kind === 'update_person')).not.toHaveProperty('skill_families');
+  await skills.getByRole('button', { name: /^Covenant monitoring: Other/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Business domains' }).click();
+  await expect(skills.getByRole('button', { name: /^Covenant monitoring: Business domains/ })).toBeVisible();
+  await skills.getByLabel('Add a skill').fill('Hive');
+  await skills.getByLabel('Add a skill').press('Enter');
+  await expect(skills.getByRole('heading', { name: 'Data engineering', exact: true })).toBeVisible();
+  await skills.screenshot({ path: info.outputPath('skill-families.png') });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => requests.filter((item) => item.kind === 'update_person').length).toBe(2);
+  expect(requests.filter((item) => item.kind === 'update_person')[1]).toMatchObject({
+    skills: 'Python, Kubernetes, PostgreSQL, Covenant monitoring, Hive',
+    skill_families: { 'covenant monitoring': 'business' },
+  });
 });

@@ -27,7 +27,7 @@ async function post(getToken: GetToken, body: unknown): Promise<{ ok: true; data
 }
 
 /** Files the intake PDF (still in the candidate-documents bucket). Returns a warning, or "" on success. */
-export async function fileCv(getToken: GetToken, input: { storagePath: string; personId: string; personName: string; position: CvPosition | null }) {
+export async function fileCv(getToken: GetToken, input: { storagePath: string; personId: string; personName: string; position: CvPosition | null; language?: CvLanguage }) {
   const result = await post(getToken, { action: "file", ...input });
   return result.ok ? "" : `The person was saved, but the CV was not filed on Google Drive: ${result.error}`;
 }
@@ -39,6 +39,29 @@ export async function copyCv(getToken: GetToken, input: { personId: string; pers
 }
 
 export type FiledCv = { id: string; name: string; webViewLink?: string; modifiedTime?: string; createdTime?: string };
+export type CvLanguage = "en" | "fr";
+/** The newest CV per language; `other` is one filed before languages were tracked. */
+export type FiledCvs = { en: FiledCv | null; fr: FiledCv | null; other: FiledCv | null };
+
+/** The person's English and French resumes on Drive. Throws a readable message on failure. */
+export async function findCvs(getToken: GetToken, personId: string): Promise<FiledCvs> {
+  const result = await post(getToken, { action: "find", personId });
+  if (!result.ok) throw new Error(result.error);
+  const resumes = result.data.resumes as Partial<FiledCvs> | undefined;
+  return { en: resumes?.en ?? null, fr: resumes?.fr ?? null, other: resumes?.other ?? null };
+}
+
+/** Files a PDF already uploaded to the candidate-documents bucket as the person's resume in one language. Throws on failure. */
+export async function fileResume(getToken: GetToken, input: { storagePath: string; personId: string; personName: string; language: CvLanguage }) {
+  const result = await post(getToken, { action: "file", ...input, position: null });
+  if (!result.ok) throw new Error(result.error);
+}
+
+/** Tags a CV filed before languages were tracked. Throws on failure. */
+export async function setCvLanguage(getToken: GetToken, input: { personId: string; fileId: string; language: CvLanguage }) {
+  const result = await post(getToken, { action: "set_language", ...input });
+  if (!result.ok) throw new Error(result.error);
+}
 
 /** The person's newest CV on Drive, or null when none is filed. Throws a readable message on failure. */
 export async function findCv(getToken: GetToken, personId: string): Promise<FiledCv | null> {

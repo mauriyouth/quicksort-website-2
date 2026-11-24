@@ -11,6 +11,13 @@ import {
   Dialog as UiDialog,
   DialogContent,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
   Empty as UiEmpty,
   Field as UiField,
   FieldDescription,
@@ -23,6 +30,8 @@ import {
 import { DateField } from '../DateField';
 import { PersonPhoto } from '../documents/PersonPhoto';
 import type { CommandResult } from './domain';
+import { SKILL_FAMILIES, groupSkills, keptChoices, skillKey, type SkillFamilyChoices } from './skillFamilies';
+import { certificationEntries, certificationLine, educationEntries, educationLine, languageEntries, languageLine, type CertificationEntry, type CredentialKind, type EducationEntry, type LanguageEntry } from '../candidate-intake';
 /*
  * HR primitives on @quicksort-sas/ui. Export names, props and FormData keys
  * are a stable contract shared with PersonWorkspace and the HR shell.
@@ -323,6 +332,127 @@ export function SkillListField({
       Press Enter to add · Backspace removes the last entry.
     </FieldDescription>
   </UiField>;
+}
+/**
+ * Skills grouped by family, as on Quicksort consultant CVs. Typed skills
+ * land in the catalogue's family; each chip opens a menu to move it to
+ * another family. Submits the flat skills list (`skillsName`) and HR's
+ * family choices as JSON (`familiesName`).
+ */
+export function SkillFamilyField({ skillsName, familiesName, skills: initialSkills = '', choices: initialChoices = {}, placeholder = 'Type a skill, then press Enter' }: {
+  skillsName: string;
+  familiesName: string;
+  skills?: string;
+  choices?: SkillFamilyChoices;
+  placeholder?: string;
+}) {
+  const id = useId();
+  const [skills, setSkills] = useState<string[]>(() => initialSkills.split(/[\n,]/).map(item => item.trim()).filter(Boolean));
+  const [choices, setChoices] = useState<SkillFamilyChoices>(initialChoices);
+  const [draft, setDraft] = useState('');
+  const add = () => {
+    const skill = draft.trim().replace(/,$/, '');
+    if (skill && !skills.some(item => skillKey(item) === skillKey(skill))) setSkills(current => [...current, skill]);
+    setDraft('');
+  };
+  const move = (skill: string, family: string) => setChoices(current => ({ ...current, [skillKey(skill)]: family }));
+  return <UiField className="@container col-span-full min-w-0 gap-3">
+    <FieldLabel htmlFor={id} className="sr-only">Add a skill</FieldLabel>
+    <Input id={id} value={draft} placeholder={placeholder} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+      if (event.key === 'Enter' || event.key === ',') {
+        event.preventDefault();
+        add();
+      }
+    }} onBlur={add} />
+    {groupSkills(skills, choices).map(group => <div key={group.key} className="grid min-w-0 gap-1.5 @lg:grid-cols-[10rem_minmax(0,1fr)] @lg:gap-4">
+      <h4 className="label-mono m-0 pt-1.5 text-muted-foreground">{group.label}</h4>
+      <div className="flex min-w-0 flex-wrap gap-1.5">
+        {group.skills.map(skill => <span key={skill} className="inline-flex max-w-full items-center rounded-full border border-border bg-secondary text-[13px] font-medium text-secondary-foreground">
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<button type="button" aria-label={`${skill}: ${group.label}. Change family`} className="truncate rounded-l-full py-0.5 pr-1 pl-2.5 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" />}>
+              {skill}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-56">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Family of {skill}</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={group.key} onValueChange={value => move(skill, String(value))}>
+                  {SKILL_FAMILIES.map(family => <DropdownMenuRadioItem key={family.key} value={family.key}>{family.label}</DropdownMenuRadioItem>)}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <button type="button" aria-label={`Remove ${skill}`} onClick={() => setSkills(current => current.filter(item => item !== skill))} className="mr-0.5 grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <X className="size-3" aria-hidden="true" />
+          </button>
+        </span>)}
+      </div>
+    </div>)}
+    {!skills.length && <p className="m-0 text-sm text-muted-foreground">No skill recorded.</p>}
+    <input type="hidden" name={skillsName} value={skills.join(', ')} />
+    <input type="hidden" name={familiesName} value={JSON.stringify(keptChoices(skills, choices))} />
+  </UiField>;
+}
+
+type CredentialField = { key: string; label: string; placeholder: string; year?: boolean };
+/** The fields each credential list edits, in stored order, and how its rows are named. */
+export const CREDENTIAL_FORMS: Record<CredentialKind, { fields: CredentialField[]; columns: string; noun: string; add: string; empty: string; read: (raw: string) => Record<string, string>[]; write: (entry: Record<string, string>) => string }> = {
+  degrees: {
+    fields: [{ key: 'degree', label: 'Degree', placeholder: 'Degree, e.g. Master MIAGE' }, { key: 'school', label: 'School', placeholder: 'School, e.g. Dauphine' }, { key: 'year', label: 'Year', placeholder: '2016–2018', year: true }],
+    columns: '@xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_7rem_2rem]',
+    noun: 'Degree', add: 'Add a degree', empty: 'No degree recorded.',
+    read: educationEntries, write: entry => educationLine(entry as EducationEntry)
+  },
+  certifications: {
+    fields: [{ key: 'name', label: 'Certification', placeholder: 'Certification, e.g. PSM I' }, { key: 'issuer', label: 'Issuer', placeholder: 'Issuer, e.g. Scrum.org' }, { key: 'year', label: 'Year', placeholder: '2023', year: true }],
+    columns: '@xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_7rem_2rem]',
+    noun: 'Certification', add: 'Add a certification', empty: 'No certification recorded.',
+    read: certificationEntries, write: entry => certificationLine(entry as CertificationEntry)
+  },
+  languages: {
+    fields: [{ key: 'language', label: 'Language', placeholder: 'Language, e.g. English' }, { key: 'level', label: 'Level', placeholder: 'Level, e.g. C1 or native' }],
+    columns: '@xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_2rem]',
+    noun: 'Language', add: 'Add a language', empty: 'No language recorded.',
+    read: languageEntries, write: entry => languageLine(entry as LanguageEntry)
+  }
+};
+
+/**
+ * A credential list (education, certifications, languages) as rows with one
+ * input per field, stored as one "A — B — C" line per entry in a hidden
+ * input named `name`.
+ */
+export function CredentialListField({ name, kind, value = '' }: { name: string; kind: CredentialKind; value?: string }) {
+  const id = useId();
+  const form = CREDENTIAL_FORMS[kind];
+  const [rows, setRows] = useState<{ key: number; entry: Record<string, string> }[]>(() => form.read(value).map((entry, key) => ({ key, entry })));
+  const next = useRef(rows.length);
+  const set = (key: number, field: string, text: string) => setRows(current => current.map(row => row.key === key ? { ...row, entry: { ...row.entry, [field]: text } } : row));
+  const add = () => {
+    const key = next.current++;
+    setRows(current => [...current, { key, entry: Object.fromEntries(form.fields.map(field => [field.key, ''])) }]);
+    // Focus the new row's first field once it renders.
+    requestAnimationFrame(() => document.getElementById(`${id}-${key}-0`)?.focus());
+  };
+  // A row needs something other than its year to be kept.
+  const stored = rows.filter(row => form.fields.some(field => !field.year && row.entry[field.key]?.trim())).map(row => form.write(row.entry)).join('\n');
+  // Its own container: rows go across once the field itself is wide enough.
+  return <div className="@container col-span-full flex min-w-0 flex-col gap-2">
+    {rows.length > 0 && <div className={cn('hidden gap-2 px-0.5 text-xs text-muted-foreground @xl:grid', form.columns)} aria-hidden="true">
+      {form.fields.map(field => <span key={field.key}>{field.label}</span>)}<span />
+    </div>}
+    {rows.map((row, index) => <fieldset key={row.key} className={cn('m-0 grid min-w-0 gap-2 border-0 p-0 max-@xl:rounded-lg max-@xl:border max-@xl:border-border max-@xl:p-2.5', form.columns)}>
+      <legend className="sr-only">{form.noun} {index + 1}</legend>
+      {form.fields.map((field, column) => <Input key={field.key} id={`${id}-${row.key}-${column}`} aria-label={field.label} placeholder={field.placeholder} inputMode={field.year ? 'numeric' : undefined} className={field.year ? 'num' : undefined} value={row.entry[field.key] ?? ''} onChange={event => set(row.key, field.key, event.target.value)} />)}
+      <Button type="button" variant="ghost" size="icon-sm" className="justify-self-end self-center" aria-label={`Remove ${row.entry[form.fields[0].key] || `this ${form.noun.toLowerCase()}`}`} onClick={() => setRows(current => current.filter(item => item.key !== row.key))}>
+        <X aria-hidden="true" />
+      </Button>
+    </fieldset>)}
+    {!rows.length && <p className="m-0 text-sm text-muted-foreground">{form.empty}</p>}
+    <div>
+      <Button type="button" variant="outline" size="sm" onClick={add}>{form.add}</Button>
+    </div>
+    <input type="hidden" name={name} value={stored} />
+  </div>;
 }
 export function Form({
   children,

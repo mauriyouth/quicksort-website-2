@@ -58,7 +58,9 @@ return async function handler(req: Request, res: Response) {
     if (input.kind === "drive") {
       const sa = await loadDriveSettings(client);
       if (!sa) return res.status(503).json({ error: "Google Drive is not connected. Set it up in Settings → Google Drive." });
-      const [cv] = await personCvs(sa, input.personId);
+      // A specific resume (English or French) when asked for, else the newest.
+      const cvs = await personCvs(sa, input.personId);
+      const cv = input.fileId ? cvs.find(file => file.id === input.fileId) : cvs[0];
       if (!cv) return res.status(404).json({ error: "No CV is filed on Google Drive for this person." });
       const download = await createDriveStorage(sa).download(cv.id);
       pdf = Buffer.from(await download.arrayBuffer());

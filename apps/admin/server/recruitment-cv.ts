@@ -31,9 +31,14 @@ import {
  *     Copies the person's latest filed CV into the position folder. No CV on
  *     Drive yet → { copied: false, reason: "no-cv" }.
  *   { action: "find", personId }
- *     The person's newest filed CV ({ file } or { file: null }), to preview it
- *     on the record. The page embeds Drive's own viewer, so the HR user needs
- *     access to the CV folder in Drive.
+ *     The person's newest filed CV ({ file } or { file: null }), plus the
+ *     newest per language ({ resumes: { en, fr, other } }; other = a CV filed
+ *     before languages were tracked), to preview on the record. The page
+ *     embeds Drive's own viewer, so the HR user needs access to the CV folder.
+ *   { action: "set_language", personId, fileId, language }
+ *     Tags one of the person's filed CVs as English or French.
+ * "file" takes an optional language ("en" | "fr"): a person keeps one
+ * English and one French resume, the newest of each language winning.
  * position = { title, openedAt } — names come from the caller's workspace;
  * opportunities are admin-only under RLS, so HR cannot be checked here.
  */
@@ -42,6 +47,10 @@ type Response = { setHeader(name: string, value: string): void; status(code: num
 
 export const SPONTANEOUS_FOLDER = "Candidatures spontanées";
 const PERSON_KEY = "quicksortPersonId";
+const LANGUAGE_KEY = "quicksortCvLanguage";
+export const CV_LANGUAGES = ["en", "fr"] as const;
+export type CvLanguage = (typeof CV_LANGUAGES)[number];
+const language = z.enum(CV_LANGUAGES);
 
 const name = z.string().trim().min(1).max(200);
 const position = z.object({ title: name, openedAt: z.string().max(40) });
@@ -52,6 +61,7 @@ const actionSchema = z.discriminatedUnion("action", [
     personId: z.string().uuid(),
     personName: name,
     position: position.nullable().optional(),
+    language: language.optional(),
   }),
   z.object({
     action: z.literal("copy"),
@@ -63,6 +73,12 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("find"),
     personId: z.string().uuid(),
   }),
+  z.object({
+    action: z.literal("set_language"),
+    personId: z.string().uuid(),
+    fileId: z.string().min(1).max(200).regex(/^[\w-]+$/),
+    language,
+  }),
 ]);
 
 /** Drive accepts any name; strip separators and control characters so paths read cleanly. */
@@ -72,6 +88,18 @@ export const cleanName = (value: string) => value.replace(/[\u0000-\u001f/\\]+/g
 export function cvYear(openedAt: string | null | undefined, now = new Date()) {
   const year = openedAt ? new Date(openedAt).getFullYear() : NaN;
   return String(Number.isFinite(year) ? year : now.getFullYear());
+}
+
+type PersonCv = DriveFile & { createdTime?: string; appProperties?: Record<string, string> };
+
+/** The newest CV of each language; `other` is the newest untagged one (filed before languages were tracked). */
+export function resumesByLanguage(files: PersonCv[]) {
+  const newest = (match: (tag: string | undefined) => boolean) => files.find(file => match(file.appProperties?.[LANGUAGE_KEY])) ?? null;
+  return {
+    en: newest(tag => tag === "en"),
+    fr: newest(tag => tag === "fr"),
+    other: newest(tag => !CV_LANGUAGES.includes(tag as CvLanguage)),
+  };
 }
 
 /** "<Name>.pdf", then "<Name> – <date>.pdf", then "<Name> – <date> (2).pdf"… */
@@ -93,10 +121,10 @@ async function folderNames(sa: DriveSettings, folderId: string) {
 
 /** The person's filed CVs on Drive, newest first. */
 export async function personCvs(sa: DriveSettings, personId: string) {
-  const found = await driveApi<{ files?: (DriveFile & { createdTime?: string })[] }>(sa, "/files", {
+  const found = await driveApi<{ files?: PersonCv[] }>(sa, "/files", {
     query: {
       q: `appProperties has { key='${PERSON_KEY}' and value='${personId}' } and trashed=false`,
-      fields: `files(${FILE_FIELDS},createdTime)`,
+      fields: `files(${FILE_FIELDS},createdTime,appProperties)`,
       orderBy: "createdTime desc",
       pageSize: "20",
       corpora: "allDrives",
@@ -149,14 +177,26 @@ export function createRecruitmentCvHandler(deps = { createClient }) {
         if (data.length > MAX_INTAKE_PDF_BYTES || data.subarray(0, 5).toString() !== "%PDF-")
           return res.status(400).json({ error: "Only PDF CVs up to 10 MB can be filed." });
         const folder = await targetFolder(sa, rootId, action.position);
-        const fileName = uniqueCvName(action.personName, await folderNames(sa, folder.id));
-        const file = await uploadFileContent(sa, { name: fileName, mimeType: "application/pdf", data, appProperties: { [PERSON_KEY]: action.personId } }, folder.id);
+        const label = action.language ? `${action.personName} (CV ${action.language.toUpperCase()})` : action.personName;
+        const fileName = uniqueCvName(label, await folderNames(sa, folder.id));
+        const appProperties = { [PERSON_KEY]: action.personId, ...(action.language ? { [LANGUAGE_KEY]: action.language } : {}) };
+        const file = await uploadFileContent(sa, { name: fileName, mimeType: "application/pdf", data, appProperties }, folder.id);
         return res.status(200).json({ filed: true, file, folder });
       }
 
       // copy / find — the person's newest CV anywhere in the Shared Drive(s).
       const files = await personCvs(sa, action.personId);
-      if (action.action === "find") return res.status(200).json({ file: files[0] ?? null });
+      if (action.action === "find") return res.status(200).json({ file: files[0] ?? null, resumes: resumesByLanguage(files) });
+      if (action.action === "set_language") {
+        // Only a CV already tagged with this person can be relabelled.
+        if (!files.some(file => file.id === action.fileId)) return res.status(404).json({ error: "This CV is not filed for this person." });
+        const file = await driveApi<DriveFile>(sa, `/files/${action.fileId}`, {
+          method: "PATCH",
+          query: { fields: FILE_FIELDS, supportsAllDrives: "true" },
+          body: { appProperties: { [LANGUAGE_KEY]: action.language } },
+        });
+        return res.status(200).json({ file });
+      }
       if (!files.length) return res.status(200).json({ copied: false, reason: "no-cv" });
       const folder = await targetFolder(sa, rootId, action.position);
       const existing = files.find(file => file.parents?.includes(folder.id));
@@ -165,7 +205,7 @@ export function createRecruitmentCvHandler(deps = { createClient }) {
       const file = await driveApi<DriveFile>(sa, `/files/${files[0].id}/copy`, {
         method: "POST",
         query: { fields: FILE_FIELDS, supportsAllDrives: "true" },
-        body: { name: fileName, parents: [folder.id], appProperties: { [PERSON_KEY]: action.personId } },
+        body: { name: fileName, parents: [folder.id], appProperties: { [PERSON_KEY]: action.personId, ...(files[0].appProperties?.[LANGUAGE_KEY] ? { [LANGUAGE_KEY]: files[0].appProperties[LANGUAGE_KEY] } : {}) } },
       });
       return res.status(200).json({ copied: true, file, folder });
     } catch (e) {

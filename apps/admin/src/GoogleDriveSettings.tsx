@@ -92,6 +92,23 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load the Google Drive status."));
   }, [session?.id]);
 
+  async function archiveLeavers() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { placePersonFolders } = await import("./documents/client");
+      const result = await placePersonFolders();
+      setMessage(result.moved.length
+        ? `Moved ${result.moved.length} of ${result.checked} person folders.`
+        : `All ${result.checked} person folders were already in place.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function save(remove = false) {
     setBusy(true);
     setError("");
@@ -244,6 +261,14 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
                 Identity cards, cartes Vitale and employment contracts are filed here, one folder per person. Share it with the
                 service account and <strong>HR only</strong>, never with the whole domain. The ID is the last part of the folder URL.
               </Hint>
+              {status?.peopleRootFolderName && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => void archiveLeavers()}>
+                    Archive leavers' folders
+                  </Button>
+                  <Hint>People who have left are filed under <strong>archived/&lt;year they left&gt;</strong> automatically; this catches up on earlier leavers.</Hint>
+                </div>
+              )}
             </SettingsRow>
 
             <SettingsRow

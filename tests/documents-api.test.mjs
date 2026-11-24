@@ -30,6 +30,7 @@ function fakeSupabase({ role = 'admin', tables = {}, rpc = {} } = {}) {
     sales_clients: [{ id: clientId, name: 'Teamwill' }],
     sales_projects: [{ id: projectId, title: 'Refonte CRM', client_id: clientId, drive_folder_id: null }],
     document_folders: [],
+    employees: [],
     admin_statuses: [],
     hr_events: [],
     documents: [],
@@ -479,4 +480,67 @@ test('company register checks the folder and registers without an owner column',
   const doc = supa.calls.find(([name]) => name === 'register_document')[1].document;
   assert.equal(doc.owner_kind, 'company');
   assert.deepEqual([doc.person_id, doc.client_id, doc.project_id], [null, null, null]);
+});
+
+const personBase = (id = personId, folder = 'person-folder') => ({ storage_provider: 'gdrive', owner_kind: 'person', owner_id: id, folder_code: '', provider_folder_id: folder, folder_name: 'LOVELACE Ada', folder_link: '' });
+
+test('first upload for a person who has left creates their folder under archived/<last end year>', async () => {
+  const { storage, handler } = setup({ role: 'hr', tables: { employees: [
+    { person_id: personId, status: 'ended', end_date: '2024-03-31' },
+    { person_id: personId, status: 'ended', end_date: '2025-06-30' },
+  ] } });
+  const res = await call(handler, { action: 'prepare-upload', owner: { kind: 'person', id: personId }, typeCode: 'RIB', title: 'RIB', fileName: 'rib.pdf', mimeType: 'application/pdf', size: 10 });
+  assert.equal(res.code, 200, JSON.stringify(res.body));
+  assert.deepEqual(storage.log[0], ['ensureFolder', 'people', ['archived', '2025', 'LOVELACE Ada – 22222222']]);
+});
+
+test('place-person-folder moves a leaver under archived/<year>, a rehire back to the root, and skips folders in place', async () => {
+  const left = setup({ role: 'hr', tables: { document_folders: [personBase()], employees: [{ person_id: personId, status: 'ended', end_date: '2026-10-15' }] } });
+  left.storage.files['person-folder'] = { id: 'person-folder', folderIds: ['people:'], isFolder: true };
+  let res = await call(left.handler, { action: 'place-person-folder', personId });
+  assert.equal(res.code, 200, JSON.stringify(res.body));
+  assert.equal(res.body.moved, true);
+  assert.deepEqual(left.storage.log.filter(l => l[0] === 'move'), [['move', 'person-folder', 'people:', 'people:archived|2026']]);
+
+  const rehired = setup({ role: 'hr', tables: { document_folders: [personBase()], employees: [
+    { person_id: personId, status: 'ended', end_date: '2026-10-15' },
+    { person_id: personId, status: 'active', end_date: null },
+  ] } });
+  rehired.storage.files['person-folder'] = { id: 'person-folder', folderIds: ['people:archived|2026'], isFolder: true };
+  res = await call(rehired.handler, { action: 'place-person-folder', personId });
+  assert.deepEqual(rehired.storage.log.filter(l => l[0] === 'move'), [['move', 'person-folder', 'people:archived|2026', 'people:']]);
+
+  const inPlace = setup({ role: 'hr', tables: { document_folders: [personBase()], employees: [{ person_id: personId, status: 'active', end_date: null }] } });
+  inPlace.storage.files['person-folder'] = { id: 'person-folder', folderIds: ['people:'], isFolder: true };
+  res = await call(inPlace.handler, { action: 'place-person-folder', personId });
+  assert.equal(res.body.moved, false);
+  assert.equal(inPlace.storage.log.some(l => l[0] === 'move'), false);
+});
+
+test('place-person-folder leaves candidates and people with no folder alone', async () => {
+  const candidate = setup({ role: 'hr', tables: { document_folders: [personBase()] } });
+  candidate.storage.files['person-folder'] = { id: 'person-folder', folderIds: ['people:'], isFolder: true };
+  let res = await call(candidate.handler, { action: 'place-person-folder', personId });
+  assert.equal(res.body.moved, false);
+
+  const noFolder = setup({ role: 'hr', tables: { employees: [{ person_id: personId, status: 'ended', end_date: '2026-01-01' }] } });
+  res = await call(noFolder.handler, { action: 'place-person-folder', personId });
+  assert.equal(res.body.moved, false);
+  assert.deepEqual(noFolder.storage.log, []);
+});
+
+test('place-person-folders catches up on every person folder; sales roles are refused', async () => {
+  const otherId = '66666666-6666-4666-8666-666666666666';
+  const { storage, handler } = setup({ role: 'hr', tables: {
+    document_folders: [personBase(), personBase(otherId, 'other-folder')],
+    employees: [{ person_id: personId, status: 'ended', end_date: '2025-02-01' }, { person_id: otherId, status: 'active', end_date: null }],
+  } });
+  storage.files['person-folder'] = { id: 'person-folder', folderIds: ['people:'], isFolder: true };
+  storage.files['other-folder'] = { id: 'other-folder', folderIds: ['people:'], isFolder: true };
+  const res = await call(handler, { action: 'place-person-folders' });
+  assert.equal(res.code, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body, { moved: [personId], checked: 2 });
+
+  const sales = setup({ role: 'sales' });
+  assert.equal((await call(sales.handler, { action: 'place-person-folders' })).code, 403);
 });

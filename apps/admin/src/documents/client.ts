@@ -175,6 +175,19 @@ export async function previewOwnDocument(doc: Pick<DocumentRecord, "id">) {
   }
 }
 
+/**
+ * Files the person's Drive folder under archived/<year> once they have left,
+ * or back at the people root when rehired. Safe to call any time.
+ */
+export async function placePersonFolder(personId: string) {
+  return await request<{ moved: boolean }>({ action: "place-person-folder", personId });
+}
+
+/** Catch-up: places every person's folder (people who left before this existed). */
+export async function placePersonFolders() {
+  return await request<{ moved: string[]; checked: number }>({ action: "place-person-folders" });
+}
+
 /** Re-files a payslip under another person; the old record is archived. */
 export async function movePayslip(documentId: string, toPersonId: string) {
   return await request<{ document: DocumentRecord; previousMatricule: { employeeId: string; value: string } | null }>({

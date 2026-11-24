@@ -11,6 +11,7 @@ function fakeClient({ rpcResult, existing = null } = {}) {
     document_types: types,
     hr_people: [{ id: personId, full_name: 'Ada Lovelace' }],
     document_folders: [],
+    employees: [],
     documents: existing ? [existing] : [],
   };
   const rpcCalls = [];

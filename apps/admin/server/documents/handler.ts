@@ -5,7 +5,7 @@ import { COMPANY_NAME, COMPANY_OWNER_ID, FOLDER_LABELS, datedSubfolder, document
 import { createDriveStorage, driveStorageFromEncrypted, loadDriveSettings } from "./storage/google-drive.ts";
 import { MAX_UPLOAD_BYTES, type DocumentStorage, type StorageFolder, type StoredFile } from "./storage/types.ts";
 import { browserOrigin } from "./storage/origin.ts";
-import { archivedProjectPrefix } from "./archive.ts";
+import { archivedProjectPrefix, leftPersonPrefix } from "./archive.ts";
 
 /**
  * Document registry API. Only what needs storage credentials lives here;
@@ -38,6 +38,11 @@ import { archivedProjectPrefix } from "./archive.ts";
  *     document of the caller's own HR folder (payslips excepted) and logs it.
  *   Owners are a person, client or project by id, or the company itself
  *   ({ kind: "company", id: COMPANY_OWNER_ID }, admins only).
+ *   { action: "place-person-folder", personId }
+ *     HR. Files the person's folder under <people root>/archived/<year> once
+ *     every employment period has ended, back at the root when rehired.
+ *   { action: "place-person-folders" }
+ *     HR. The same for everyone with a folder (catch-up for earlier leavers).
  *   { action: "move-payslip", documentId, toPersonId, requestId? }
  *     HR. Moves a wrongly filed payslip to another person's folder; move_payslip
  *     archives the old row and registers the new one atomically.
@@ -103,6 +108,8 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("download-own-payslip"), documentId: uuid, preview: z.boolean().optional().default(false) }),
   z.object({ action: z.literal("download-own-document"), documentId: uuid, preview: z.boolean().optional().default(false) }),
   z.object({ action: z.literal("move-payslip"), documentId: uuid, toPersonId: uuid, requestId: uuid.optional() }),
+  z.object({ action: z.literal("place-person-folder"), personId: uuid }),
+  z.object({ action: z.literal("place-person-folders") }),
 ]);
 
 type Owner = z.infer<typeof ownerSchema>;
@@ -200,8 +207,9 @@ export async function resolveFolder(client: SupabaseClient, storage: DocumentSto
     let base = await existingBaseFolder(client, storage, owner);
     if (!base) {
       const { root, path } = folderPath(names, "");
-      // An archived project's first document opens its folder under archived/<year>.
-      const prefix = owner.kind === "project" ? await archivedProjectPrefix(client, owner.id) : [];
+      // An archived project's, or a departed person's, first document opens its folder under archived/<year>.
+      const prefix = owner.kind === "project" ? await archivedProjectPrefix(client, owner.id)
+        : owner.kind === "person" ? await leftPersonPrefix(client, owner.id) : [];
       base = await storage.ensureFolder(root, [...prefix, ...path]);
     }
     base = await cacheFolder(client, storage, owner, "", base);
@@ -213,6 +221,21 @@ export async function resolveFolder(client: SupabaseClient, storage: DocumentSto
     folder = await cacheFolder(client, storage, owner, path.join("/"), await storage.ensureChild(folder, part));
   }
   return folder;
+}
+
+/**
+ * Moves a person's folder to where their employment says it belongs:
+ * archived/<year> once they have left, the people root otherwise. Folders are
+ * cached by id, so links and uploads keep working. No folder yet: nothing to do.
+ */
+export async function placePersonFolder(client: SupabaseClient, storage: DocumentStorage, personId: string) {
+  const base = await cachedFolder(client, storage, { kind: "person", id: personId }, "");
+  if (!base) return { personId, moved: false };
+  const target = await storage.ensureFolder("people", await leftPersonPrefix(client, personId));
+  const parents = (await storage.getFile(base.id)).folderIds;
+  if (parents.length === 1 && parents[0] === target.id) return { personId, moved: false };
+  await storage.move(base.id, parents.join(","), target.id);
+  return { personId, moved: true };
 }
 
 async function ownerFolderIds(client: SupabaseClient, storage: DocumentStorage, owner: Owner) {
@@ -378,7 +401,22 @@ export function createDocumentsHandler(deps: {
       }
 
       const storage = await storageFor(client);
+      // No Drive, no folders to file: placing one is a no-op, not an error.
+      if (!storage && (action.action === "place-person-folder" || action.action === "place-person-folders"))
+        return res.status(200).json({ moved: false });
       if (!storage) return res.status(503).json({ error: "Connect Google Drive first (Settings → Google Drive)." });
+
+      if (action.action === "place-person-folder")
+        return res.status(200).json(await placePersonFolder(client, storage, action.personId));
+
+      if (action.action === "place-person-folders") {
+        const { data, error } = await client.from("document_folders").select("owner_id")
+          .eq("storage_provider", storage.provider).eq("owner_kind", "person").eq("folder_code", "");
+        if (error) throw error;
+        const results = [];
+        for (const row of data || []) results.push(await placePersonFolder(client, storage, row.owner_id as string));
+        return res.status(200).json({ moved: results.filter(r => r.moved).map(r => r.personId), checked: results.length });
+      }
 
       if (action.action === "move-payslip") {
         const { data: doc, error } = await client.from("documents").select("id,type_code,status,person_id,provider_file_id,provider_folder_id,valid_from,storage_provider").eq("id", action.documentId).maybeSingle();

@@ -1159,12 +1159,12 @@ function AssignmentEditForm({
       <PanelFoot summary={summary}>
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
           disabled={saving}
           onClick={onClose}
         >
-          Discard
+          Cancel
         </Button>
         <Button
           type="button"

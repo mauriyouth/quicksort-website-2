@@ -28,7 +28,7 @@ import {
   NativeSelectOption,
   Textarea,
 } from "@quicksort-sas/ui";
-import { EmptyState, linkButton, PageAlerts, StatusBadge } from "./ui";
+import { EmptyState, linkButton, PageAlerts, SaveBar, StatusBadge } from "./ui";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { DateField } from "./DateField";
@@ -140,7 +140,7 @@ function BlogEditor({post,busy,onCancel,onSave}: {post:BlogRecord|null;busy:bool
     const value = (name:string) => String(f.get(name) || "").trim();
     void onSave({title:title.trim(),slug,description:value("description"),content:body.trim(),content_fr:value("content_fr"),category:value("category") as Values["category"],author:value("author"),image_path:post?.image_path || "",image_alt:value("image_alt"),published,published_at:new Date(`${value("date")}T00:00:00Z`).toISOString()},file);
   }
-  return <Card>
+  return <Card className="overflow-visible">
     <CardHeader><CardTitle>{post ? "Edit blog post" : "Create a blog post"}</CardTitle></CardHeader>
     <CardContent>
       <form onSubmit={submit}><fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
@@ -205,10 +205,7 @@ function BlogEditor({post,busy,onCancel,onSave}: {post:BlogRecord|null;busy:bool
             <Checkbox id="blog-published" checked={published} onCheckedChange={(checked) => setPublished(checked === true)}/>
             <FieldLabel htmlFor="blog-published" className="font-normal">Publish on the website</FieldLabel>
           </Field>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy || Boolean(imageError)}>{busy?"Saving…":"Save post"}</Button>
-            <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
-          </div>
+          <SaveBar status={post ? undefined : "New post, not saved yet"} saveLabel="Save post" saving={busy} disabled={Boolean(imageError)} onCancel={onCancel}/>
         </FieldGroup>
       </fieldset></form>
     </CardContent>

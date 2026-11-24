@@ -78,7 +78,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@quicksort-sas/ui";
-import { EmptyState, PageAlerts, PageHeading } from "../ui";
+import { EmptyState, PageAlerts, PageHeading, SaveBar } from "../ui";
 import {
   money,
   useSales,
@@ -347,11 +347,14 @@ async function craConsumptionFromEntries(
     part?: string;
   }[] = [];
   for (let offset = 0; ; offset += PAGE) {
-    const page = await db()
+    // Stable order (the primary key) so pages never overlap or skip rows.
+    const base = db()
       .from("cra_entries")
       .select(craSelect)
       .eq("status", "client_project")
-      .range(offset, offset + PAGE - 1);
+      .order("day")
+      .order("employee_id");
+    const page = await (halfDays ? base.order("part") : base).range(offset, offset + PAGE - 1);
     if (page.error) {
       if (offset === 0 && halfDays) {
         halfDays = false;
@@ -473,6 +476,28 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
     amount: number;
   } | null>(null);
   const projectsRef = useRef<Project[]>([]);
+  const listRef = useRef<HTMLDivElement>(null);
+  // Summary tiles that double as shortcuts to a list tab.
+  function statLink(target: ProjectsTab) {
+    const go = () => {
+      setTab(target);
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    return {
+      role: "button",
+      tabIndex: 0,
+      "aria-pressed": tab === target,
+      onClick: go,
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          go();
+        }
+      },
+      className:
+        "-m-2 cursor-pointer rounded-md p-2 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
+    } as const;
+  }
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -1245,20 +1270,6 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                   </p>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:*:flex-1">
-                <Button type="button" variant="outline" onClick={closeProjectDialog}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  form="pj-form"
-                  variant="pivot"
-                  data-save-shortcut
-                  disabled={busy}
-                >
-                  {editing ? "Save changes" : "Create project"}
-                </Button>
-              </div>
             </header>
           </div>
           {editing && (
@@ -1310,6 +1321,13 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
               );
             }}
           />
+          <SaveBar
+            form="pj-form"
+            status={editing ? undefined : "The project is created once you save"}
+            saveLabel={editing ? "Save changes" : "Create project"}
+            disabled={busy}
+            onCancel={closeProjectDialog}
+          />
         </div>
       )}
       {editing === undefined && (
@@ -1328,7 +1346,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
           <Card role="region" aria-label="Summary">
             <CardContent>
               <StatGrid className="grid-cols-2 @2xl:grid-cols-3 @6xl:grid-cols-5">
-                <Stat size="sm">
+                <Stat size="sm" {...statLink("all")}>
                   <StatValue className={STAT_VALUE}>{activeCount}</StatValue>
                   <StatLabel>Active projects</StatLabel>
                   <StatSource>
@@ -1368,7 +1386,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                     {money(invoicedTotal)} of {money(contractTotal)} contract value
                   </StatSource>
                 </Stat>
-                <Stat size="sm">
+                <Stat size="sm" {...statLink("attention")}>
                   <StatValue
                     className={cn(
                       STAT_VALUE,
@@ -1383,7 +1401,12 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
               </StatGrid>
             </CardContent>
           </Card>
-          <Card role="region" aria-label="Project list" className="pb-0">
+          <Card
+            ref={listRef}
+            role="region"
+            aria-label="Project list"
+            className="scroll-mt-4 pb-0"
+          >
             <CardHeader className="flex flex-col gap-3 @5xl:flex-row @5xl:items-center @5xl:justify-between">
               <Tabs
                 value={tab}

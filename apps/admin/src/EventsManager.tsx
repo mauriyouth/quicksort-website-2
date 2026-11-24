@@ -22,7 +22,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from '@quicksort-sas/ui';
-import { EmptyState, linkButton, PageAlerts, PageHeading, StatusBadge } from './ui';
+import { EmptyState, linkButton, PageAlerts, PageHeading, SaveBar, StatusBadge } from './ui';
 
 type EventRecord = Row<'events'>;
 type EventValues = Database['public']['Tables']['events']['Insert'];
@@ -134,7 +134,7 @@ function EventEditor({event,busy,onSave,onCancel}: {event:EventRecord|null;busy:
     setError('');
     void onSave({title:value('title'),event_date:value('event_date'),location:value('location'),event_url:value('event_url'),banner_url:event?.banner_url || '',published},file);
   }
-  return <Card>
+  return <Card className="overflow-visible">
     <CardHeader><CardTitle>{event ? 'Edit event' : 'Add event'}</CardTitle></CardHeader>
     <CardContent className="flex flex-col gap-4">
       <PageAlerts error={error} />
@@ -172,10 +172,7 @@ function EventEditor({event,busy,onSave,onCancel}: {event:EventRecord|null;busy:
             <Checkbox id="event-published" checked={published} onCheckedChange={(checked) => setPublished(checked === true)}/>
             <FieldLabel htmlFor="event-published" className="font-normal">Publish on the website</FieldLabel>
           </Field>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save event'}</Button>
-            <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
-          </div>
+          <SaveBar status={event ? undefined : 'New event, not saved yet'} saveLabel="Save event" saving={busy} onCancel={onCancel}/>
         </FieldGroup>
       </fieldset></form>
     </CardContent>

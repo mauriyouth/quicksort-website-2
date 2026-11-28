@@ -124,6 +124,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [legacyCssLayer(), tailwindcss(), react(), apiRoutes()],
     // packages/* still resolve React 18 for the other apps; admin bundles one React 19.
-    resolve: { dedupe: ['react', 'react-dom'] },
+    // pnpm also gives packages/* their own @clerk/react instance (keyed on the React
+    // peer), so dedupe it too: two copies mean two contexts, and hooks called from
+    // packages/hr-db can't see the <ClerkProvider> mounted in main.tsx.
+    resolve: { dedupe: ['react', 'react-dom', '@clerk/react'] },
   };
 });

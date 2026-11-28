@@ -1,26 +1,48 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
-import { Badge, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@quicksort-sas/ui";
+import {
+  Badge,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@quicksort-sas/ui";
 import type { InvoiceLine } from "./ops/business-plan/actuals";
 import { kEur } from "./ops/business-plan/model";
+import {
+  displayName,
+  MONTHS,
+  MonthStrip,
+  PanelStat,
+  SplitBar,
+} from "./overviewPanelParts";
 import type { Turnover } from "./ops/business-plan/turnover";
 
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
+const eur = (v: number) =>
+  `${Math.round(v).toLocaleString("en-GB").replace(/,/g, " ")} €`;
+const share = (part: number, total: number) =>
+  total > 0 ? `${Math.round((part / total) * 100)} %` : "—";
 
-const eur = (v: number) => `${Math.round(v).toLocaleString("en-GB").replace(/,/g, " ")} €`;
-const share = (part: number, total: number) => (total > 0 ? `${Math.round((part / total) * 100)} %` : "—");
-
-type ClientGroup = { key: string; client: string; via: string | null; total: number; lines: InvoiceLine[] };
+type ClientGroup = {
+  key: string;
+  client: string;
+  via: string | null;
+  total: number;
+  lines: InvoiceLine[];
+};
 
 /** Invoices of the month grouped by end client (intermediary shown as "via"), biggest first. */
 function byClient(lines: InvoiceLine[]): ClientGroup[] {
   const groups = new Map<string, ClientGroup>();
   for (const l of lines) {
     const key = l.clientId ?? (l.endClient || l.client || "—");
-    const g = groups.get(key) ?? { key, client: l.endClient || l.client || "No client", via: null, total: 0, lines: [] };
+    const g = groups.get(key) ?? {
+      key,
+      client: l.endClient || l.client || "No client",
+      via: null,
+      total: 0,
+      lines: [],
+    };
     g.total += l.amount;
     g.via ??= l.intermediary;
     g.lines.push(l);
@@ -50,6 +72,11 @@ export function TurnoverMonthPanel({
   const groups = byClient(invoices);
   const prev = m > 0 ? monthly[m - 1] : 0;
   const delta = prev > 0 ? Math.round(((total - prev) / prev) * 100) : null;
+  const paid = invoices
+    .filter((l) => l.status === "paid")
+    .reduce((a, l) => a + l.amount, 0);
+  const due = invoices.filter((l) => l.status !== "paid");
+  const dueTotal = due.reduce((a, l) => a + l.amount, 0);
 
   return (
     <SheetContent side="right" className="w-full gap-0 sm:max-w-[520px]">
@@ -61,7 +88,9 @@ export function TurnoverMonthPanel({
               <SheetTitle className="text-2xl">
                 {MONTHS[m]} {year}
               </SheetTitle>
-              <Badge variant="outline">{closed ? "Invoiced" : "Projected"}</Badge>
+              <Badge variant="outline">
+                {closed ? "Invoiced" : "Projected"}
+              </Badge>
             </div>
             <SheetDescription>
               {closed
@@ -70,7 +99,7 @@ export function TurnoverMonthPanel({
             </SheetDescription>
           </div>
 
-          <div className="flex items-center gap-1" role="group" aria-label="Month">
+          <div className="flex items-end gap-1.5">
             <button
               type="button"
               aria-label="Previous month"
@@ -80,25 +109,16 @@ export function TurnoverMonthPanel({
             >
               <ChevronLeft size={16} />
             </button>
-            <div className="grid flex-1 grid-cols-12 gap-0.5">
-              {MONTHS.map((name, i) => (
-                <button
-                  key={name}
-                  type="button"
-                  aria-label={`${name}: ${kEur(monthly[i] ?? 0)}`}
-                  aria-pressed={i === m}
-                  onClick={() => setM(i)}
-                  className={`h-8 rounded-md text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-                    i === m
-                      ? "bg-accent font-medium text-foreground"
-                      : actual[i]
-                        ? "text-foreground hover:bg-accent/50"
-                        : "text-muted-foreground hover:bg-accent/50"
-                  }`}
-                >
-                  {name[0]}
-                </button>
-              ))}
+            <div className="min-w-0 flex-1">
+              <MonthStrip
+                values={monthly}
+                actual={actual}
+                selected={m}
+                onSelect={setM}
+                label={(i) =>
+                  `${MONTHS[i]}: ${kEur(monthly[i] ?? 0)} ${actual[i] ? "invoiced" : "projected"}`
+                }
+              />
             </div>
             <button
               type="button"
@@ -112,16 +132,77 @@ export function TurnoverMonthPanel({
           </div>
 
           <dl className="m-0 grid grid-cols-3 gap-2">
-            <Stat value={kEur(total)} label={delta === null ? "Turnover HT" : `HT · ${delta > 0 ? "+" : ""}${delta} % vs ${MONTHS[m - 1].slice(0, 3)}`} />
-            <Stat value={String(Math.round(detail.cons[m] ?? 0))} label="Consultants" />
-            <Stat value={detail.dailyRate[m] ? eur(detail.dailyRate[m]) : "—"} label={`Daily rate · ${Math.round(detail.billedDays[m] ?? 0)} days`} />
+            <PanelStat
+              value={kEur(total)}
+              label="Turnover HT"
+              note={
+                delta === null
+                  ? undefined
+                  : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta)} % vs ${MONTHS[m - 1].slice(0, 3)}`
+              }
+              tone={
+                delta === null || delta === 0
+                  ? undefined
+                  : delta > 0
+                    ? "up"
+                    : "down"
+              }
+            />
+            <PanelStat
+              value={String(Math.round(detail.cons[m] ?? 0))}
+              label="Consultants"
+            />
+            <PanelStat
+              value={detail.dailyRate[m] ? eur(detail.dailyRate[m]) : "—"}
+              label="Daily rate"
+              note={`${Math.round(detail.billedDays[m] ?? 0)} days billed`}
+            />
           </dl>
 
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
-            <Split label="CDI" value={salaried} total={total} color="var(--chart-1)" />
-            <Split label="Freelance" value={free} total={total} color="var(--chart-2)" />
-            {none > 0 && <Split label="No consultant" value={none} total={total} color="var(--chart-2)" hollow />}
-          </ul>
+          <SplitBar
+            format={eur}
+            parts={[
+              {
+                key: "cdi",
+                label: "CDI",
+                value: salaried,
+                color: "var(--chart-1)",
+              },
+              {
+                key: "free",
+                label: "Freelance",
+                value: free,
+                color: "var(--chart-2)",
+              },
+              {
+                key: "none",
+                label: "No consultant",
+                value: none,
+                color: "var(--chart-2)",
+                hatched: true,
+              },
+            ]}
+          />
+
+          {closed && invoices.length > 0 && (
+            <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>
+                Paid{" "}
+                <span className="tabular-nums text-foreground">
+                  {eur(paid)}
+                </span>
+              </span>
+              {dueTotal > 0 && (
+                <span>
+                  Awaiting payment{" "}
+                  <span className="tabular-nums text-warning">
+                    {eur(dueTotal)}
+                  </span>{" "}
+                  · {due.length} {due.length === 1 ? "invoice" : "invoices"}
+                </span>
+              )}
+            </p>
+          )}
         </SheetHeader>
 
         {closed ? (
@@ -130,8 +211,14 @@ export function TurnoverMonthPanel({
               <section key={g.key} aria-label={g.client}>
                 <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-muted px-6 py-2.5">
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate label-mono text-foreground">{g.client}</span>
-                    {g.via && <span className="truncate text-xs text-muted-foreground">via {g.via}</span>}
+                    <span className="truncate label-mono text-foreground">
+                      {g.client}
+                    </span>
+                    {g.via && (
+                      <span className="truncate text-xs text-muted-foreground">
+                        via {g.via}
+                      </span>
+                    )}
                   </span>
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                     {eur(g.total)} · {share(g.total, total)}
@@ -143,16 +230,21 @@ export function TurnoverMonthPanel({
               </section>
             ))
           ) : (
-            <p className="m-0 p-6 text-sm text-muted-foreground">No invoice on file for {MONTHS[m]}.</p>
+            <p className="m-0 p-6 text-sm text-muted-foreground">
+              No invoice on file for {MONTHS[m]}.
+            </p>
           )
         ) : (
           <div className="flex flex-col gap-2 p-6 text-sm text-muted-foreground">
             <p className="m-0">
-              {Math.round(detail.cons[m] ?? 0)} consultants forecast ({detail.pctFree} % freelancers), about{" "}
-              {Math.round(detail.billedDays[m] ?? 0)} billed days at {eur(detail.tjm)} a day.
+              {Math.round(detail.cons[m] ?? 0)} consultants forecast (
+              {detail.pctFree} % freelancers), about{" "}
+              {Math.round(detail.billedDays[m] ?? 0)} billed days at{" "}
+              {eur(detail.tjm)} a day.
             </p>
             <p className="m-0">
-              The hypotheses and the monthly sales and exits are set in Operations › Business plan.
+              The hypotheses and the monthly sales and exits are set in
+              Operations › Business plan.
             </p>
           </div>
         )}
@@ -162,60 +254,51 @@ export function TurnoverMonthPanel({
 }
 
 function InvoiceRow({ line }: { line: InvoiceLine }) {
+  const paid = line.status === "paid";
   return (
-    <div className="flex items-center gap-3.5 border-b border-border px-6 py-3">
+    <div className="flex items-start gap-4 border-b border-border px-6 py-3">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex items-baseline justify-between gap-3">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className={`truncate text-[15px] font-medium ${line.consultant ? "text-foreground" : "text-muted-foreground"}`}>
-              {line.consultant || "No consultant"}
-            </span>
-            {line.freelance && <Badge variant="outline">Freelance</Badge>}
-            {line.status === "finalized" && <Badge variant="outline">Unpaid</Badge>}
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            className={`truncate text-[15px] font-medium ${line.consultant ? "text-foreground" : "text-muted-foreground"}`}
+          >
+            {line.consultant ? displayName(line.consultant) : "No consultant"}
           </span>
-          <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">{eur(line.amount)}</span>
+          {line.freelance && <Badge variant="outline">Freelance</Badge>}
         </span>
-        <span className="flex items-center gap-1.5 truncate text-[13px] text-muted-foreground">
-          {line.project || "No project"}
-          {line.number && <span className="font-mono text-[11px]">· {line.number}</span>}
-          {line.byIssueDate && <span>· by issue date</span>}
+        <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+          <span className="truncate">{line.project || "No project"}</span>
+          {line.number && (
+            <span className="shrink-0 font-mono text-[11px]">
+              · {line.number}
+            </span>
+          )}
+          {line.byIssueDate && (
+            <span className="shrink-0">· by issue date</span>
+          )}
           {line.url && (
             <a
               href={line.url}
               target="_blank"
               rel="noreferrer"
               aria-label={`Open invoice ${line.number}`}
-              className="text-muted-foreground hover:text-foreground"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
             >
               <ExternalLink size={12} />
             </a>
           )}
         </span>
       </span>
-    </div>
-  );
-}
-
-function Split({ label, value, total, color, hollow }: { label: string; value: number; total: number; color: string; hollow?: boolean }) {
-  return (
-    <li className="flex items-center gap-2">
-      <span
-        aria-hidden
-        className="inline-block size-2.5 rounded-[2px]"
-        style={hollow ? { boxShadow: `inset 0 0 0 1px ${color}` } : { background: color }}
-      />
-      <span className="flex-1 text-muted-foreground">{label}</span>
-      <span className="tabular-nums text-foreground">{eur(value)}</span>
-      <span className="w-12 text-right text-xs tabular-nums text-muted-foreground">{share(value, total)}</span>
-    </li>
-  );
-}
-
-function Stat({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-card px-3.5 py-2.5">
-      <dd className="m-0 text-xl font-medium tracking-[-0.02em] tabular-nums text-foreground">{value}</dd>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <span className="flex shrink-0 flex-col items-end gap-0.5">
+        <span className="text-sm font-medium tabular-nums text-foreground">
+          {eur(line.amount)}
+        </span>
+        <span
+          className={`text-xs ${paid ? "text-muted-foreground" : "text-warning"}`}
+        >
+          {paid ? "Paid" : "Awaiting payment"}
+        </span>
+      </span>
     </div>
   );
 }

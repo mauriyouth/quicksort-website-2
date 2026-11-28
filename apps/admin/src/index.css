@@ -48,3 +48,24 @@ html {
   --qs-radius-lg: 3px;
   --qs-radius-xl: 4px;
 }
+
+/* Overview KPI tiles that open a detail panel. */
+.stat.stat-button {
+  /* Buttons centre their content vertically: lay it out from the top like the other tiles. */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.stat.stat-button:hover {
+  border-color: var(--qs-ink, currentColor);
+}
+.stat.stat-button:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 2px;
+}

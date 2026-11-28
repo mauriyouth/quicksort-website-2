@@ -52,7 +52,18 @@ import {
   DoorOpen,
   Briefcase,
   KanbanSquare,
+  TrendingUp,
+  Euro,
+  UserCheck,
+  ArrowLeftRight,
 } from "lucide-react";
+import { kEur } from "./ops/business-plan/model";
+import type { Turnover } from "./ops/business-plan/turnover";
+import { OnMissionPanel, onMission, type MissionContract } from "./OnMissionPanel";
+import { MovesChart, SalesChurnStat, TurnoverChart } from "./OverviewCharts";
+import { SalesChurnPanel } from "./SalesChurnPanel";
+import { TurnoverMonthPanel } from "./TurnoverMonthPanel";
+import { Sheet } from "@quicksort-sas/ui";
 
 // Loaded on demand so each audience only downloads its own shell.
 const HrPortal = lazy(() =>
@@ -255,6 +266,11 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     [requests, setRequests] = useState<Row<"tool_requests">[]>([]),
     [opportunities, setOpportunities] = useState<Row<"opportunities">[]>([]),
     [hr, setHr] = useState<Workspace | null>(null),
+    [turnover, setTurnover] = useState<Turnover | null>(null),
+    [turnoverError, setTurnoverError] = useState(""),
+    [missionPanel, setMissionPanel] = useState<MissionContract | null>(null),
+    [movesPanel, setMovesPanel] = useState(false),
+    [turnoverMonth, setTurnoverMonth] = useState<number | null>(null),
     [candidateRequests, setCandidateRequests] = useState<Row<"candidate_requests">[]>([]),
     [projects, setProjects] = useState<
       { id: string; title: string; status: string; clientName: string }[]
@@ -395,6 +411,22 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
   const pipelineBreaches = pipeline.filter(a => (Date.now() - Date.parse(a.stage_entered_at)) / 86400000 > 14);
   const offersToMove = hr?.offers.filter(o => ["draft", "pending_approval", "pending_direction", "shared"].includes(o.status)) || [];
   const exits = hr?.exits.filter(e => e.status === "open") || [];
+  const cdiOnMission = onMission(hr, "CDI").length;
+  const freelancersOnMission = onMission(hr, "Freelance").length;
+  // Turnover KPIs: loaded once, the first time the overview opens (the
+  // business-plan loaders are split out of the main bundle).
+  const onOverview = location.pathname === "/overview";
+  useEffect(() => {
+    if (!onOverview || turnover) return;
+    let cancelled = false;
+    import("./ops/business-plan/turnover")
+      .then((m) => m.loadTurnover())
+      .then((t) => !cancelled && setTurnover(t))
+      .catch((e) => !cancelled && setTurnoverError(`Unavailable: ${errorMessage(e)}`));
+    return () => {
+      cancelled = true;
+    };
+  }, [onOverview, turnover]);
   useEffect(() => {
     setEditing(undefined);
     setError("");
@@ -636,6 +668,103 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
               Create a job
             </button>
           </div>
+          <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
+            <div className="stat">
+              <div className="stat-top">
+                Turnover to date
+                <Euro size={18} />
+              </div>
+              <strong>{turnover ? kEur(turnover.toDate) : "—"}</strong>
+              <small>
+                {turnover ? `Invoiced in ${turnover.year}, finalized or paid` : turnoverError || "Loading…"}
+              </small>
+            </div>
+            <div className="stat">
+              <div className="stat-top">
+                Projected turnover
+                <TrendingUp size={18} />
+              </div>
+              <strong>{turnover ? kEur(turnover.projected) : "—"}</strong>
+              <small>
+                {turnover ? `End of ${turnover.year}, from the business plan` : turnoverError || "Loading…"}
+              </small>
+            </div>
+            <SalesChurnStat
+              turnover={turnover}
+              error={turnoverError}
+              icon={<ArrowLeftRight size={18} />}
+              onOpen={() => setMovesPanel(true)}
+            />
+            {([
+              ["CDI", "CDI on mission", cdiOnMission, UserCheck],
+              ["Freelance", "Freelancers on mission", freelancersOnMission, Briefcase],
+            ] as const).map(([contract, label, value, Icon]) => (
+              <button
+                key={contract}
+                type="button"
+                className="stat stat-button"
+                onClick={() => setMissionPanel(contract)}
+                aria-haspopup="dialog"
+              >
+                <div className="stat-top">
+                  {label}
+                  <Icon size={18} />
+                </div>
+                <strong>{value.toString().padStart(2, "0")}</strong>
+                <small>On a client project today · see who</small>
+              </button>
+            ))}
+          </div>
+          <div className="grid-two" style={{ marginBottom: 26 }}>
+            <section className="panel" aria-labelledby="overview-turnover">
+              <TurnoverChart
+                turnover={turnover}
+                error={turnoverError}
+                headingId="overview-turnover"
+                onOpenMonth={setTurnoverMonth}
+              />
+            </section>
+            <section className="panel" aria-labelledby="overview-moves">
+              <MovesChart hr={hr} year={new Date().getFullYear()} currentMonth={new Date().getMonth()} headingId="overview-moves" />
+            </section>
+          </div>
+          <Sheet
+            open={turnoverMonth !== null && !!turnover}
+            onOpenChange={(open) => {
+              if (!open) setTurnoverMonth(null);
+            }}
+          >
+            {turnoverMonth !== null && turnover && (
+              <TurnoverMonthPanel turnover={turnover} initialMonth={turnoverMonth} />
+            )}
+          </Sheet>
+          <Sheet open={movesPanel && !!turnover} onOpenChange={setMovesPanel}>
+            {movesPanel && turnover && (
+              <SalesChurnPanel
+                turnover={turnover}
+                onOpenProject={(id) => {
+                  setMovesPanel(false);
+                  openProject(id);
+                }}
+              />
+            )}
+          </Sheet>
+          <Sheet open={!!missionPanel && !!hr} onOpenChange={(open) => { if (!open) setMissionPanel(null); }}>
+            {missionPanel && hr && (
+              <OnMissionPanel
+                hr={hr}
+                contract={missionPanel}
+                onOpenPerson={(id) => {
+                  setMissionPanel(null);
+                  routerNavigate(`/hr/people/${encodeURIComponent(id)}`);
+                }}
+                onOpenProject={(id) => {
+                  setMissionPanel(null);
+                  openProject(id);
+                }}
+              />
+            )}
+          </Sheet>
           <div className="stats">
             <Stat
               label="In the funnel"

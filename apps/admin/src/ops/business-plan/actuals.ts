@@ -195,7 +195,8 @@ export type MoveLine = {
   /** Mission start date (ventes) or exit date (départs). */
   date: string;
   freelance: boolean;
-  /** Ventes: the mission's project and client. */
+  /** Ventes: the mission's project and client. Départs: the last mission started on or before the exit. */
+  projectId?: string;
   project?: string;
   client?: string | null;
   /** Départs: exit already effective (end date) vs only planned. */
@@ -319,6 +320,9 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
   const revenueMonth = (inv: InvoiceRow) =>
     (revenueBasis === "issue" ? inv.issue_date || inv.period_month : inv.period_month || inv.issue_date) || "";
   const caByMonth = new Map<string, number>();
+  // Revenue split by who is billed: a freelancer, or no consultant on the invoice (the rest is salaried).
+  const caFreeByMonth = new Map<string, number>();
+  const caNoneByMonth = new Map<string, number>();
   const encByMonth = new Map<string, number>();
   const invByMonth = new Map<string, InvoiceRow[]>();
   const paidByMonth = new Map<string, InvoiceRow[]>();
@@ -328,6 +332,8 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
       const key = revenueMonth(inv).slice(0, 7);
       if (key) {
         caByMonth.set(key, (caByMonth.get(key) || 0) + cents(inv.total_ht));
+        const split = !inv.employee_id ? caNoneByMonth : isFree.get(inv.employee_id) ? caFreeByMonth : null;
+        split?.set(key, (split.get(key) || 0) + cents(inv.total_ht));
         invByMonth.set(key, [...(invByMonth.get(key) || []), inv]);
       }
     }
@@ -442,6 +448,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
             name: e ? displayName(e) : "Consultant",
             date: a.start_date,
             freelance: !!isFree.get(a.employee_id),
+            projectId: a.project_id,
             project: project?.title ?? "Projet",
             client: project?.client_id ? clientName.get(project.client_id) ?? null : null,
           };
@@ -455,15 +462,29 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
           // Closed months: the effective exit, else the planned one. Open months: planned exits of people still here.
           const exit = closed ? e.end_date ?? e.planned_exit_date : e.planned_exit_date ?? e.end_date;
           if (!closed && e.status === "ended") return false;
+          // An intern's end of internship is not churn.
+          if (e.contract_type === "Internship") return false;
           return !!exit && exit >= from && exit <= to && (isFree.get(e.id) || !inStructureOn(e, exit) || staffedIn(e.id, from, to));
         })
-        .map((e): MoveLine => ({
-          employeeId: e.id,
-          name: displayName(e),
-          date: (closed ? e.end_date ?? e.planned_exit_date : e.planned_exit_date ?? e.end_date)!,
-          freelance: !!isFree.get(e.id),
-          planned: !e.end_date,
-        }))
+        .map((e): MoveLine => {
+          const date = (closed ? e.end_date ?? e.planned_exit_date : e.planned_exit_date ?? e.end_date)!;
+          const last = staffedRows
+            .filter((a) => a.employee_id === e.id && a.start_date <= date)
+            .sort((a, b) => b.start_date.localeCompare(a.start_date))[0];
+          const project = last ? projectTitle.get(last.project_id) : undefined;
+          return {
+            employeeId: e.id,
+            name: displayName(e),
+            date,
+            freelance: !!isFree.get(e.id),
+            planned: !e.end_date,
+            ...(last && {
+              projectId: last.project_id,
+              project: project?.title ?? "Projet",
+              client: project?.client_id ? clientName.get(project.client_id) ?? null : null,
+            }),
+          };
+        })
         .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
     );
   }
@@ -627,6 +648,8 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
     months.push({
       cons: staffed.size,
       ca: (caByMonth.get(key) || 0) / 100,
+      caFree: (caFreeByMonth.get(key) || 0) / 100,
+      caNone: (caNoneByMonth.get(key) || 0) / 100,
       free,
       sal,
       inter,

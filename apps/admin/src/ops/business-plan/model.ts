@@ -94,6 +94,9 @@ export type ActualMonth = {
   cons: number;
   /** Revenue invoiced for the month, € HT. */
   ca: number;
+  /** Part of `ca` invoiced for freelancers, and part with no consultant on the invoice (the rest: salaried). */
+  caFree?: number;
+  caNone?: number;
   /** Freelance cost (CRA days × buy rate). */
   free: number;
   /** Loaded cost of salaried consultants. */
@@ -141,7 +144,10 @@ export type MonthInput = {
 };
 
 export type Series = {
-  cons: number[]; ca: number[]; free: number[]; sal: number[]; inter: number[]; prod: number[];
+  cons: number[]; ca: number[];
+  /** Revenue from freelancers / with no consultant on the invoice (forecast: freelancers only). */
+  caFree: number[]; caNone: number[];
+  free: number[]; sal: number[]; inter: number[]; prod: number[];
   fac: number[]; pic: number[]; ch: number[]; varr: number[]; mb: number[]; mbp: number[];
   /** Employer social charges: on consultants (production), on structure (fixed), and by item. */
   cotc: number[]; cots: number[]; cu: number[]; cmu: number[]; ctr: number[]; cme: number[]; cot: number[];
@@ -189,7 +195,7 @@ export function computePlan(h: Hypotheses, months: MonthInput[], consStart: numb
   const pf = h.pctFree / 100;
   const S: Series = {
     jo: [], jfs: [], jf: [], abs: [], taci: [], tace: [], itc: [], tjmR: [], cjm: [], mj: [], ts: [], cac: [],
-    cons: [], ca: [], free: [], sal: [], inter: [], prod: [], fac: [], pic: [], ch: [], varr: [], mb: [], mbp: [],
+    cons: [], ca: [], caFree: [], caNone: [], free: [], sal: [], inter: [], prod: [], fac: [], pic: [], ch: [], varr: [], mb: [], mbp: [],
     cotc: [], cots: [], cu: [], cmu: [], ctr: [], cme: [], cot: [], cpc: [], cps: [],
     fs: [], fpr: [], fl: [], fo: [], fm: [], fh: [], fdp: [], fd: [], fix: [], eb: [], ebp: [], da: [], ex: [], exp: [], enc: [], treso: [],
     tvaCol: [], tvaDed: [], tvaRem: [], tva: [],
@@ -204,6 +210,7 @@ export function computePlan(h: Hypotheses, months: MonthInput[], consStart: numb
   // CJM base: forfait days of the month, prorated on presence (salaried working days ÷ the month's).
   const forfait: number[] = [];
   months.forEach((m, i) => {
+    let caFree: number, caNone: number;
     let ca: number, free: number, sal: number, inter: number, ventes: number, departs: number;
     let jo: number, jfs: number, jf: number, abs: number;
     let cc: SocialCharges;
@@ -211,6 +218,8 @@ export function computePlan(h: Hypotheses, months: MonthInput[], consStart: numb
     let cpc: number;
     if (m.actual) {
       ({ ca, free, sal, inter, ventes, departs } = m.actual);
+      caFree = m.actual.caFree ?? 0;
+      caNone = m.actual.caNone ?? 0;
       ({ jo = 0, jfs = 0, jf = 0, abs = 0 } = m.actual);
       c = m.actual.cons;
       cc = m.cotConsultants ?? NO_CHARGES;
@@ -222,6 +231,8 @@ export function computePlan(h: Hypotheses, months: MonthInput[], consStart: numb
       const nf = c * pf, ns = c * (1 - pf);
       const d = cal.jo[i] ?? 0, t = cal.taci[i] ?? 0;
       ca = nf * d * h.tjm + ns * d * t * h.tjm;
+      caFree = nf * d * h.tjm;
+      caNone = 0;
       free = nf * d * h.coutFree;
       sal = ns * h.salaire;
       jo = ns * d; jfs = jo * t; jf = jfs + nf * d; abs = ns * (cal.abs[i] ?? 0);
@@ -247,7 +258,7 @@ export function computePlan(h: Hypotheses, months: MonthInput[], consStart: numb
       : { loyer: h.fLoyer, outils: h.fOutils, marketing: h.fMarketing, honoraires: h.fHonoraires, deplacements: h.fDeplacements, divers: h.fDivers };
     const fixMonth = fStructure + cots + cps + h.fPresident + fx.loyer + fx.outils + fx.marketing + fx.honoraires + fx.deplacements + fx.divers;
     const eb = mb - fixMonth;
-    S.cons.push(c); S.ca.push(ca); S.free.push(free); S.sal.push(sal); S.inter.push(inter); S.prod.push(prod);
+    S.cons.push(c); S.ca.push(ca); S.caFree.push(caFree); S.caNone.push(caNone); S.free.push(free); S.sal.push(sal); S.inter.push(inter); S.prod.push(prod);
     S.fac.push(fac); S.pic.push(pic); S.ch.push(ch); S.varr.push(varr); S.mb.push(mb); S.mbp.push(ca ? mb / ca : 0);
     S.fs.push(fStructure); S.fpr.push(h.fPresident); S.fl.push(fx.loyer); S.fo.push(fx.outils); S.fm.push(fx.marketing); S.fh.push(fx.honoraires); S.fdp.push(fx.deplacements); S.fd.push(fx.divers);
     S.fix.push(fixMonth); S.eb.push(eb); S.ebp.push(ca ? eb / ca : 0);

@@ -124,6 +124,7 @@ export function OpsBoard({
   const [renamingBoard, setRenamingBoard] = useState(""); // board id being renamed
   const [renamingColumn, setRenamingColumn] = useState(""); // column id being renamed
   const [selectedId, setSelectedId] = useState(""); // selected card id
+  const [deleting, setDeleting] = useState<Card | null>(null); // card awaiting delete confirmation
   const [dragOver, setDragOver] = useState(""); // column id highlighted during drag
 
   const loadBoards = useCallback(async () => {
@@ -199,11 +200,12 @@ export function OpsBoard({
   }, [boardId, loadBoard]);
 
   // Keyboard shortcuts for the selected card: Space assigns it to me (or
-  // unassigns when already mine), Enter opens the editor, Escape deselects.
+  // unassigns when already mine), Enter opens the editor, Delete/Backspace
+  // asks to delete it, Escape deselects.
   useEffect(() => {
     if (!selectedId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (editing || addingTo || creatingBoard || renamingBoard || renamingColumn) return;
+      if (editing || deleting || addingTo || creatingBoard || renamingBoard || renamingColumn) return;
       if ((e.target as HTMLElement | null)?.closest("input, textarea, select")) return;
       const card = cards.find((c) => c.id === selectedId);
       if (!card) return;
@@ -213,13 +215,16 @@ export function OpsBoard({
       } else if (e.key === "Enter") {
         e.preventDefault();
         setEditing(card);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        setDeleting(card);
       } else if (e.key === "Escape") {
         setSelectedId("");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, cards, editing, addingTo, creatingBoard, renamingBoard, renamingColumn]);
+  }, [selectedId, cards, editing, deleting, addingTo, creatingBoard, renamingBoard, renamingColumn]);
 
   async function action(work: () => Promise<void>, success = "Saved.") {
     setBusy(true);
@@ -377,6 +382,15 @@ export function OpsBoard({
     }, "Card updated.");
   }
 
+  async function deleteCard(card: Card) {
+    await action(async () => {
+      const result = await db().from("ops_cards").delete().eq("id", card.id);
+      if (result.error) throw result.error;
+      setEditing((current) => (current?.id === card.id ? null : current));
+      setSelectedId((current) => (current === card.id ? "" : current));
+    }, "Card deleted.");
+  }
+
   async function moveCard(card: Card, columnId: string) {
     if (card.column_id === columnId) return;
     await action(async () => {
@@ -501,7 +515,7 @@ export function OpsBoard({
           </span>
           {selectedId && (
             <span className="ml-auto hidden items-center gap-1.5 sm:inline-flex">
-              <Kbd>Space</Kbd> assign to me · <Kbd>Enter</Kbd> edit · <Kbd>Esc</Kbd> deselect
+              <Kbd>Space</Kbd> assign to me · <Kbd>Enter</Kbd> edit · <Kbd>Del</Kbd> delete · <Kbd>Esc</Kbd> deselect
             </span>
           )}
           {canManage(board) ? (
@@ -592,7 +606,7 @@ export function OpsBoard({
                   size="sm"
                   data-board-card=""
                   className={cn(
-                    "cursor-grab gap-2 py-3 transition-[border-color,box-shadow] outline-none hover:border-faint focus-visible:ring-2 focus-visible:ring-ring/30 active:cursor-grabbing",
+                    "group/card relative cursor-grab gap-2 py-3 transition-[border-color,box-shadow] outline-none hover:border-faint focus-visible:ring-2 focus-visible:ring-ring/30 active:cursor-grabbing",
                     selectedId === card.id && "border-foreground ring-1 ring-foreground hover:border-foreground",
                   )}
                   draggable
@@ -600,13 +614,30 @@ export function OpsBoard({
                   tabIndex={0}
                   aria-label={`Card ${card.title}`}
                   aria-pressed={selectedId === card.id}
-                  title="Click to select · double-click to edit"
+                  title="Click to select · double-click to edit · Delete to remove"
                   onDragStart={(e) => e.dataTransfer.setData("text/plain", card.id)}
                   onClick={() => setSelectedId(card.id)}
                   onDoubleClick={() => setEditing(card)}
                 >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="absolute top-1 right-1 text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 hover:text-destructive"
+                    aria-label={`Delete ${card.title}`}
+                    title="Delete card"
+                    disabled={busy}
+                    draggable={false}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleting(card);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    <Trash2 />
+                  </Button>
                   <div className="flex flex-col gap-2 px-3">
-                    <div className="flex items-start gap-2">
+                    <div className="flex items-start gap-2 pr-6">
                       {card.priority && (
                         <Badge variant={PRIORITY_BADGE[card.priority] ?? "secondary"} className="mt-0.5 shrink-0">
                           {card.priority}
@@ -746,16 +777,31 @@ export function OpsBoard({
           onClose={() => setEditing(null)}
           onSave={(draft) => void saveCard(draft)}
           onMove={(columnId) => void moveCard(cards.find((c) => c.id === editing.id) ?? editing, columnId)}
-          onDelete={() => {
-            const card = editing;
-            void action(async () => {
-              const result = await db().from("ops_cards").delete().eq("id", card.id);
-              if (result.error) throw result.error;
-              setEditing(null);
-            }, "Card deleted.");
-          }}
+          onDelete={() => void deleteCard(editing)}
         />
       )}
+
+      <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{deleting?.title}"?</AlertDialogTitle>
+            <AlertDialogDescription>The card and its content are removed from the board. This cannot be undone.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const card = deleting;
+                setDeleting(null);
+                if (card) void deleteCard(card);
+              }}
+            >
+              Delete card
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -24,7 +24,11 @@ custom kanban board (`src/ops/OpsBoard.tsx`).
   pipeline board, per sales.md §10).
 - **Selecting cards**: a click selects a card (lime ring) without opening it;
   **Space** assigns it to me (or unassigns when already mine), **Enter** opens
-  the editor, **Escape** deselects. Double-click also opens the editor.
+  the editor, **Delete**/**Backspace** asks to delete it, **Escape** deselects.
+  Double-click also opens the editor.
+- **Deleting cards**: a trash button appears on hover on each card, alongside
+  the Delete key shortcut and the Delete button in the card editor; all three
+  confirm before removing the card.
 - **Filtering**: a search box narrows the visible cards on the selected board
   by ticket title or owner email.
 - **Persistence**: three tables — `ops_boards`, `ops_columns`, `ops_cards`

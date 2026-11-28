@@ -20,6 +20,7 @@
   "type": "module",
   "private": true,
   "dependencies": {
+    "@ai-sdk/mcp": "2.0.45",
     "@ai-sdk/openai": "4.0.60",
     "@ai-sdk/react": "4.0.96",
     "@clerk/react": "6.15.1",

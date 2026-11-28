@@ -54,6 +54,7 @@ function apiRoutes(): Plugin {
     '/api/freelancer-invoices': '/api/freelancer-invoices.ts',
     '/api/freelancer-invoices-cron': '/api/freelancer-invoices-cron.ts',
     '/api/google-drive': '/api/google-drive.ts',
+    '/api/gmail-connect': '/api/gmail-connect.ts',
     '/api/recruitment-cv': '/api/recruitment-cv.ts',
     '/api/documents': '/api/documents.ts',
     '/api/documents-extract': '/api/documents-extract.ts',

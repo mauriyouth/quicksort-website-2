@@ -19,6 +19,7 @@ import {
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { getSessionToken } from "@quicksort/hr-db";
+import { rememberGmailReturn, takeGmailCallback } from "./gmail-callback.ts";
 import type { SpotlightEmployee, SpotlightProject } from "../SpotlightSearch.tsx";
 import type { Mention } from "./mentions.ts";
 import type { Proposal } from "./proposal.ts";
@@ -52,6 +53,10 @@ type InternalValue = AssistantValue & {
   page: string;
   record: Mention | undefined;
   removeRecord(): void;
+  /** The user's own Gmail, connected with Google sign-in (read-only). */
+  gmail: GmailState;
+  connectGmail(): void;
+  disconnectGmail(): void;
   /** Cards are addressed by `cardKey(toolCallId, proposal)`. */
   card(key: string): CardState;
   approve(key: string, p: Proposal): void;
@@ -63,6 +68,20 @@ const AssistantContext = createContext<InternalValue | null>(null);
 const DEFAULT_PAGE = "Workspace";
 const PENDING: CardState = { status: "pending", detail: "", edits: {} };
 const FAILED = "Something went wrong. Try again.";
+export type GmailState = { status: "loading" | "unconfigured" | "disconnected" | "connected" | "busy"; email: string | null; error: string | null };
+const GMAIL_API = "/api/gmail-connect";
+
+/** Calls /api/gmail-connect with the Clerk token; non-2xx replies are `{ error }`. */
+async function gmailApi(method: "GET" | "POST" | "DELETE", body?: unknown) {
+  const response = await fetch(GMAIL_API, {
+    method,
+    headers: { Authorization: `Bearer ${(await getSessionToken()) ?? ""}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = (await response.json().catch(() => ({}))) as { error?: string; configured?: boolean; connected?: boolean; email?: string | null; url?: string };
+  if (!response.ok) throw new Error(data.error || "Gmail could not be reached. Try again.");
+  return data;
+}
 
 /** Proposal ids repeat across turns (`leave:<employee>:<month>`), so a card is keyed by its tool call too. */
 export const cardKey = (toolCallId: string, p: Proposal) => `${toolCallId}:${p.id}`;
@@ -93,6 +112,7 @@ export function AssistantProvider({
   const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
   const [dismissedRecord, setDismissedRecord] = useState<string | null>(null);
   const [cards, setCards] = useState<Record<string, CardState>>({});
+  const [gmail, setGmail] = useState<GmailState>({ status: "loading", email: null, error: null });
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const reloadRef = useRef<(() => void) | undefined>(undefined);
   const results = useRef(new Map<string, ActionResult>());
@@ -103,7 +123,7 @@ export function AssistantProvider({
   const setMessagesRef = useRef<(update: (messages: UIMessage[]) => UIMessage[]) => void>(() => {});
 
   const record = pageInfo?.record && pageInfo.record.id !== dismissedRecord ? pageInfo.record : undefined;
-  const context = { page: pageInfo?.page || DEFAULT_PAGE, ...(record ? { record: { type: record.type, id: record.id, label: record.label } } : {}) };
+  const context = { page: pageInfo?.page || DEFAULT_PAGE, ...(record ? { record: { type: record.type, id: record.id, label: record.label } } : {}), ...(gmail.status === "connected" ? { gmail: true } : {}) };
   const contextRef = useRef(context);
   contextRef.current = context;
 
@@ -237,6 +257,53 @@ export function AssistantProvider({
     setDismissedRecord(null);
   }, [setMessages, stop]);
 
+  // Gmail: load the status, or finish a Google sign-in the browser just came back from.
+  // Started once (a ref, so StrictMode's second effect run reuses it instead of racing the finish).
+  const gmailLoad = useRef<Promise<{ state: GmailState; openPanel: boolean }> | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    gmailLoad.current ??= (async () => {
+      const pending = takeGmailCallback();
+      try {
+        if (pending?.error) throw new Error(pending.error === "access_denied" ? "Gmail was not connected: access was declined on Google's screen." : "Google sign-in failed. Try again.");
+        if (pending) {
+          const done = await gmailApi("POST", { action: "finish", code: pending.code, state: pending.state });
+          return { state: { status: "connected" as const, email: done.email ?? null, error: null }, openPanel: true };
+        }
+        const s = await gmailApi("GET");
+        const status = !s.configured ? ("unconfigured" as const) : s.connected ? ("connected" as const) : ("disconnected" as const);
+        return { state: { status, email: s.email ?? null, error: null }, openPanel: false };
+      } catch (failure) {
+        return { state: { status: "disconnected" as const, email: null, error: failure instanceof Error ? failure.message : "Gmail could not be reached." }, openPanel: Boolean(pending) };
+      }
+    })();
+    let live = true;
+    void gmailLoad.current.then(({ state, openPanel }) => {
+      if (!live) return;
+      setGmail(state);
+      if (openPanel) setOpenState(true);
+    });
+    return () => { live = false; };
+  }, [enabled]);
+
+  const connectGmail = useCallback(() => {
+    setGmail((g) => ({ ...g, status: "busy", error: null }));
+    gmailApi("POST", { action: "start", returnTo: window.location.pathname + window.location.search })
+      .then(({ url }) => {
+        if (!url) throw new Error("Google sign-in could not start.");
+        rememberGmailReturn(window.location.pathname + window.location.search);
+        window.location.assign(url);
+      })
+      .catch((failure: unknown) => setGmail({ status: "disconnected", email: null, error: failure instanceof Error ? failure.message : "Google sign-in could not start." }));
+  }, []);
+
+  const disconnectGmail = useCallback(() => {
+    setGmail((g) => ({ ...g, status: "busy", error: null }));
+    gmailApi("DELETE")
+      .then(() => setGmail({ status: "disconnected", email: null, error: null }))
+      .catch((failure: unknown) => setGmail((g) => ({ ...g, status: "connected", error: failure instanceof Error ? failure.message : "Gmail could not be disconnected." })));
+  }, []);
+
   // Pages read this one (useAssistant): memoised so streaming tokens do not re-render them.
   const publicValue = useMemo<AssistantValue>(
     () => ({ enabled, open: enabled && open, setOpen, ask, highlight }),
@@ -258,6 +325,9 @@ export function AssistantProvider({
     page: context.page,
     record,
     removeRecord: () => record && setDismissedRecord(record.id),
+    gmail,
+    connectGmail,
+    disconnectGmail,
     card: (key) => cards[key] ?? PENDING,
     approve: (key, p) => void approve(key, p),
     skip,

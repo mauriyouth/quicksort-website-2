@@ -4,9 +4,11 @@ import { createRoot } from "react-dom/client";
 import { ClerkProvider } from "@clerk/react";
 import App from "./App";
 import { installSaveShortcut } from "./save-shortcut";
+import { captureGmailCallback } from "./assistant/gmail-callback";
 import "./index.css";
 import "@quicksort/hr-ui/styles.css";
 import "./admin-theme.css";
+captureGmailCallback();
 installSaveShortcut();
 // @quicksort-sas/ui switches palettes on the `dark` class; the admin (and the
 // shared ThemeToggle) switch on data-theme. Keep the class in step with it.

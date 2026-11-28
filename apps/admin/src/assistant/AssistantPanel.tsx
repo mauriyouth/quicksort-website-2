@@ -7,9 +7,25 @@ import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
-import { Check, Plus, Sparkles, X } from "lucide-react";
-import { Alert, AlertDescription, Badge, Button, Sheet, SheetContent, Spinner, useSidebar } from "@quicksort-sas/ui";
-import { cardKey, useAssistantInternal } from "./AssistantProvider.tsx";
+import { Check, Mail, Plus, Sparkles, X } from "lucide-react";
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Sheet,
+  SheetContent,
+  Spinner,
+  useSidebar,
+} from "@quicksort-sas/ui";
+import { cardKey, useAssistantInternal, type GmailState } from "./AssistantProvider.tsx";
 import { ActionCard } from "./ActionCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { parseMentionTokens } from "./mentions.ts";
@@ -31,6 +47,7 @@ function balances(o: Out) {
 }
 
 /** Present tense while running, then a one-line summary of what came back. */
+const GMAIL_READ = { running: "Reading Gmail…", done: () => "Read Gmail" };
 const READS: Record<string, { running: string; done: (o: Out) => string }> = {
   search_employees: { running: "Searching employees…", done: (o) => `Found ${plural(count(o), "person", "people")}` },
   get_employee: { running: "Reading the employee record…", done: (o) => `Read ${(o.person as { full_name?: string } | undefined)?.full_name ?? "the employee"}'s record` },
@@ -56,7 +73,8 @@ function proposalsOf(part: ToolPart): { proposals: Proposal[] } | { error: strin
 }
 
 function StepLine({ part }: { part: ToolPart }) {
-  const read = READS[getToolName(part)] ?? { running: "Working…", done: () => "Done" };
+  const name = getToolName(part);
+  const read = READS[name] ?? (name.startsWith("gmail_") ? GMAIL_READ : { running: "Working…", done: () => "Done" });
   if (part.state === "output-available") {
     const output = (part.output ?? {}) as Out;
     if (output && typeof output === "object" && "error" in output) {
@@ -215,6 +233,7 @@ function PanelBody() {
         </span>
         <h2 className="text-[15px] font-medium">Assistant</h2>
         <span className="flex-1" />
+        <GmailControl gmail={a.gmail} onConnect={a.connectGmail} onDisconnect={a.disconnectGmail} />
         <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat" onClick={a.newChat}>
           <Plus />
         </Button>
@@ -223,6 +242,11 @@ function PanelBody() {
         </Button>
       </header>
       <div ref={thread} role="log" aria-live="polite" className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
+        {a.gmail.error && (
+          <Alert variant="destructive">
+            <AlertDescription>{a.gmail.error}</AlertDescription>
+          </Alert>
+        )}
         {a.messages.map(renderMessage)}
         {a.error && (
           <Alert variant="destructive">
@@ -243,5 +267,35 @@ function PanelBody() {
         onStop={a.stop}
       />
     </aside>
+  );
+}
+
+/** Connect Gmail (Google sign-in, read-only), or who is connected with a way to disconnect. */
+function GmailControl({ gmail, onConnect, onDisconnect }: { gmail: GmailState; onConnect(): void; onDisconnect(): void }) {
+  if (gmail.status === "loading" || gmail.status === "unconfigured") return null;
+  if (gmail.status === "busy") return <Spinner className="size-4" aria-label="Gmail" />;
+  if (gmail.status === "disconnected") {
+    return (
+      <Button variant="outline" size="xs" onClick={onConnect} title="Sign in with Google so the assistant can read your email (read-only)">
+        <Mail /> Connect Gmail
+      </Button>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="xs" aria-label={`Gmail connected as ${gmail.email ?? ""}`} />}>
+        <Mail /> Gmail <span className="size-1.5 rounded-full bg-success" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="font-normal">
+            <span className="block text-xs text-muted-foreground">Connected · read-only</span>
+            <span className="block truncate">{gmail.email}</span>
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onDisconnect}>Disconnect Gmail</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

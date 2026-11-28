@@ -1,14 +1,13 @@
 // The assistant's read-only view of the signed-in user's own mailbox, through
-// Google's hosted Gmail MCP server. No per-user OAuth: the Drive service
-// account (already granted gmail.readonly domain-wide delegation for
-// freelancer invoices) mints a token for the user's own Workspace address, so
-// the assistant can only ever read the mailbox of whoever is signed in, and
-// Google refuses any send, modify or trash call under that scope.
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+// Google's hosted Gmail MCP server. Access comes from the user's own Google
+// consent ("Connect Gmail", gmail.readonly): their refresh token, stored
+// encrypted in gmail_connections and readable only by them under RLS, is
+// turned into a short-lived access token for each assistant request. Google
+// refuses any send, modify or trash call under that scope.
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createMCPClient } from "@ai-sdk/mcp";
 import type { ToolSet } from "ai";
-import { loadDriveSettings } from "../documents/storage/google-drive.ts";
-import { gmailToken } from "../freelancer-invoices/gmail.ts";
+import { GmailAccessError, oauthClient, openRefreshToken, refreshAccessToken } from "./oauth.ts";
 
 export const GMAIL_MCP_URL = "https://gmailmcp.googleapis.com/mcp/v1";
 
@@ -23,41 +22,35 @@ export function readOnlyGmailTools(tools: ToolSet): ToolSet {
   );
 }
 
-type Deps = {
-  createMCPClient: typeof createMCPClient;
-  gmailToken: typeof gmailToken;
-  loadDriveSettings: typeof loadDriveSettings;
-  createClient: typeof createClient;
-};
-const defaults: Deps = { createMCPClient, gmailToken, loadDriveSettings, createClient };
-
-/**
- * google_drive_settings is admin-only under RLS; HR users read it through the
- * service role when the server has one. The ciphertext is only decrypted here.
- */
-function settingsClient(userClient: SupabaseClient, deps: Deps): SupabaseClient {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) return userClient;
-  return deps.createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-}
+type Deps = { createMCPClient: typeof createMCPClient; refreshAccessToken: typeof refreshAccessToken; oauthClient: typeof oauthClient };
+const defaults: Deps = { createMCPClient, refreshAccessToken, oauthClient };
 
 export type GmailSession = { email: string; tools: ToolSet; close: () => Promise<void> };
 
-/** Opens the Gmail MCP connection for the signed-in user (`userId` from sync_clerk_profile). */
-export async function openGmailTools(client: SupabaseClient, userId: string, deps: Deps = defaults): Promise<GmailSession> {
-  const profile = await client.from("profiles").select("email").eq("id", userId).single();
-  const email = String(profile.data?.email || "").trim().toLowerCase();
-  if (profile.error || !email) throw new Error("Your account has no email address to read Gmail from.");
-  const drive = await deps.loadDriveSettings(settingsClient(client, deps));
-  if (!drive) throw new Error("Gmail needs the Google service account (Administration → Google Drive).");
-  const token = await deps.gmailToken(drive, email);
+/**
+ * Opens the Gmail MCP connection for the signed-in user (`userId` from
+ * sync_clerk_profile), or null when they have not connected Gmail. A revoked
+ * grant removes the stale row and throws a GmailAccessError the user can act on.
+ */
+export async function openGmailTools(client: SupabaseClient, userId: string, deps: Deps = defaults): Promise<GmailSession | null> {
+  const row = await client.from("gmail_connections").select("email,encrypted_refresh_token").eq("user_id", userId).maybeSingle();
+  if (row.error) throw new GmailAccessError("Could not read the Gmail connection.");
+  if (!row.data) return null;
+  const google = deps.oauthClient();
+  if (!google) throw new GmailAccessError("Google sign-in is not configured on the server.");
+  let token: string;
+  try {
+    token = await deps.refreshAccessToken(google, openRefreshToken(userId, row.data.encrypted_refresh_token));
+  } catch (failure) {
+    if (failure instanceof GmailAccessError && failure.revoked) await client.from("gmail_connections").delete().eq("user_id", userId);
+    throw failure;
+  }
   const mcp = await deps.createMCPClient({
     clientName: "quicksort-admin-assistant",
     transport: { type: "http", url: GMAIL_MCP_URL, headers: { Authorization: `Bearer ${token}` } },
   });
   try {
-    return { email, tools: readOnlyGmailTools(await mcp.tools()), close: () => mcp.close() };
+    return { email: row.data.email, tools: readOnlyGmailTools(await mcp.tools()), close: () => mcp.close() };
   } catch (failure) {
     await mcp.close().catch(() => {});
     throw failure;

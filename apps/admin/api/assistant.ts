@@ -9,6 +9,7 @@ import { parisDate } from "../server/assistant/dates.ts";
 import { buildInstructions } from "../server/assistant/instructions.ts";
 import { createTools } from "../server/assistant/tools.ts";
 import { openGmailTools, type GmailSession } from "../server/gmail/mcp.ts";
+import { GmailAccessError } from "../server/gmail/oauth.ts";
 
 export const config = { maxDuration: 120 };
 type Request = { method?: string; headers: Record<string, string | string[] | undefined>; body: unknown };
@@ -23,7 +24,7 @@ const requestSchema = z.object({
   context: z.object({
     page: z.string().max(200),
     record: z.object({ type: z.enum(["employee", "project"]), id: z.string().max(100), label: z.string().max(200) }).optional(),
-    /** The user switched on "Read my Gmail" in the panel. */
+    /** The user has connected Gmail in the panel. */
     gmail: z.boolean().optional(),
   }),
 });
@@ -79,12 +80,12 @@ export function createAssistant(deps = { createClient, streamText, loadModelSett
       if (input.data.context.gmail) {
         try {
           gmail = await deps.openGmailTools(client, identity.data);
+          if (!gmail) gmailNote = "The user has not connected Gmail. Ask them to click Connect Gmail in the assistant.";
         } catch (failure) {
           // Gmail is optional: answer without it and tell the model why.
-          // A signature only: Google's messages name the mailbox.
-          const status = (failure as { status?: unknown })?.status;
-          console.error(`[assistant] gmail unavailable (${failure instanceof Error ? failure.name : "unknown"}${status ? ` ${status}` : ""})`);
-          gmailNote = "Gmail could not be reached for this request.";
+          // Logged as a signature only: Google's messages can name the mailbox.
+          console.error(`[assistant] gmail unavailable (${failure instanceof Error ? failure.name : "unknown"})`);
+          gmailNote = failure instanceof GmailAccessError ? failure.message : "Gmail could not be reached for this request.";
         }
       }
       const result = deps.streamText({

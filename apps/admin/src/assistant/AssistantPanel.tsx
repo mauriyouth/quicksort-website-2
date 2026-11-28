@@ -7,7 +7,7 @@ import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
-import { Check, Plus, Sparkles, X } from "lucide-react";
+import { Check, Mail, Plus, Sparkles, X } from "lucide-react";
 import { Alert, AlertDescription, Badge, Button, Sheet, SheetContent, Spinner, useSidebar } from "@quicksort-sas/ui";
 import { cardKey, useAssistantInternal } from "./AssistantProvider.tsx";
 import { ActionCard } from "./ActionCard.tsx";
@@ -31,6 +31,7 @@ function balances(o: Out) {
 }
 
 /** Present tense while running, then a one-line summary of what came back. */
+const GMAIL_READ = { running: "Reading Gmail…", done: () => "Read Gmail" };
 const READS: Record<string, { running: string; done: (o: Out) => string }> = {
   search_employees: { running: "Searching employees…", done: (o) => `Found ${plural(count(o), "person", "people")}` },
   get_employee: { running: "Reading the employee record…", done: (o) => `Read ${(o.person as { full_name?: string } | undefined)?.full_name ?? "the employee"}'s record` },
@@ -56,7 +57,8 @@ function proposalsOf(part: ToolPart): { proposals: Proposal[] } | { error: strin
 }
 
 function StepLine({ part }: { part: ToolPart }) {
-  const read = READS[getToolName(part)] ?? { running: "Working…", done: () => "Done" };
+  const name = getToolName(part);
+  const read = READS[name] ?? (name.startsWith("gmail_") ? GMAIL_READ : { running: "Working…", done: () => "Done" });
   if (part.state === "output-available") {
     const output = (part.output ?? {}) as Out;
     if (output && typeof output === "object" && "error" in output) {
@@ -215,6 +217,16 @@ function PanelBody() {
         </span>
         <h2 className="text-[15px] font-medium">Assistant</h2>
         <span className="flex-1" />
+        <Button
+          variant={a.gmail ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-label="Read my Gmail"
+          aria-pressed={a.gmail}
+          title={a.gmail ? "Reading your Gmail (read-only) · click to stop" : "Let the assistant read your Gmail (read-only)"}
+          onClick={() => a.setGmail(!a.gmail)}
+        >
+          <Mail />
+        </Button>
         <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat" onClick={a.newChat}>
           <Plus />
         </Button>

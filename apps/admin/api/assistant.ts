@@ -8,6 +8,7 @@ import { kimiChatModel } from "../server/assistant/model.ts";
 import { parisDate } from "../server/assistant/dates.ts";
 import { buildInstructions } from "../server/assistant/instructions.ts";
 import { createTools } from "../server/assistant/tools.ts";
+import { openGmailTools, type GmailSession } from "../server/gmail/mcp.ts";
 
 export const config = { maxDuration: 120 };
 type Request = { method?: string; headers: Record<string, string | string[] | undefined>; body: unknown };
@@ -22,6 +23,8 @@ const requestSchema = z.object({
   context: z.object({
     page: z.string().max(200),
     record: z.object({ type: z.enum(["employee", "project"]), id: z.string().max(100), label: z.string().max(200) }).optional(),
+    /** The user switched on "Read my Gmail" in the panel. */
+    gmail: z.boolean().optional(),
   }),
 });
 const actionResultSchema = z.object({ id: z.string(), outcome: z.string(), detail: z.string().default("") });
@@ -48,7 +51,7 @@ function disconnected(res: Response): AbortSignal {
   return controller.signal;
 }
 
-export function createAssistant(deps = { createClient, streamText, loadModelSettings: loadClassifierSettings }) {
+export function createAssistant(deps = { createClient, streamText, loadModelSettings: loadClassifierSettings, openGmailTools }) {
   return async (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "no-store");
     if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "Use POST." }); }
@@ -60,6 +63,9 @@ export function createAssistant(deps = { createClient, streamText, loadModelSett
     const key = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
     if (!url || !key) return res.status(503).json({ error: "The portal connection is not configured." });
     let model: string | null = null;
+    let gmail: GmailSession | null = null;
+    // The stream is awaited below, so closing in finally runs once the answer is done.
+    const closeGmail = () => { gmail?.close().catch(() => {}); gmail = null; };
     try {
       const client = deps.createClient(url, key, { accessToken: async () => authorization.slice(7) });
       const identity = await client.rpc("sync_clerk_profile");
@@ -69,12 +75,24 @@ export function createAssistant(deps = { createClient, streamText, loadModelSett
       const settings = await deps.loadModelSettings(client);
       if (!settings.apiKey) return res.status(503).json({ error: "Add a Kimi API key in Administration → Kimi (Moonshot)." });
       model = settings.model;
+      let gmailNote: string | null = null;
+      if (input.data.context.gmail) {
+        try {
+          gmail = await deps.openGmailTools(client, identity.data);
+        } catch (failure) {
+          // Gmail is optional: answer without it and tell the model why.
+          // A signature only: Google's messages name the mailbox.
+          const status = (failure as { status?: unknown })?.status;
+          console.error(`[assistant] gmail unavailable (${failure instanceof Error ? failure.name : "unknown"}${status ? ` ${status}` : ""})`);
+          gmailNote = "Gmail could not be reached for this request.";
+        }
+      }
       const result = deps.streamText({
         model: kimiChatModel(settings),
-        system: buildInstructions(input.data.context, parisDate()),
+        system: buildInstructions(input.data.context, parisDate(), gmail ? { email: gmail.email } : gmailNote ? { unavailable: gmailNote } : null),
         messages: await convertToModelMessages(input.data.messages as UIMessage[], { convertDataPart }),
-        tools: createTools(client),
-        stopWhen: stepCountIs(8),
+        tools: { ...createTools(client), ...gmail?.tools },
+        stopWhen: stepCountIs(gmail ? 12 : 8),
         maxRetries: 1,
         abortSignal: AbortSignal.any([AbortSignal.timeout(110000), disconnected(res)]),
       });
@@ -93,6 +111,8 @@ export function createAssistant(deps = { createClient, streamText, loadModelSett
       if (!res.headersSent) return res.status(502).json({ error: message });
       // Mid-stream: the status is already sent; close the stream so the function does not hang.
       res.end();
+    } finally {
+      closeGmail();
     }
   };
 }

@@ -52,6 +52,9 @@ type InternalValue = AssistantValue & {
   page: string;
   record: Mention | undefined;
   removeRecord(): void;
+  /** "Read my Gmail": the server reads the signed-in user's own mailbox, read-only. */
+  gmail: boolean;
+  setGmail(on: boolean): void;
   /** Cards are addressed by `cardKey(toolCallId, proposal)`. */
   card(key: string): CardState;
   approve(key: string, p: Proposal): void;
@@ -63,6 +66,9 @@ const AssistantContext = createContext<InternalValue | null>(null);
 const DEFAULT_PAGE = "Workspace";
 const PENDING: CardState = { status: "pending", detail: "", edits: {} };
 const FAILED = "Something went wrong. Try again.";
+const GMAIL_KEY = "quicksort.assistant.gmail";
+// A per-browser preference; storage can be unavailable (private windows), so it falls back to off.
+const readGmailPref = () => { try { return localStorage.getItem(GMAIL_KEY) === "on"; } catch { return false; } };
 
 /** Proposal ids repeat across turns (`leave:<employee>:<month>`), so a card is keyed by its tool call too. */
 export const cardKey = (toolCallId: string, p: Proposal) => `${toolCallId}:${p.id}`;
@@ -93,6 +99,11 @@ export function AssistantProvider({
   const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
   const [dismissedRecord, setDismissedRecord] = useState<string | null>(null);
   const [cards, setCards] = useState<Record<string, CardState>>({});
+  const [gmail, setGmailState] = useState(readGmailPref);
+  const setGmail = useCallback((on: boolean) => {
+    setGmailState(on);
+    try { localStorage.setItem(GMAIL_KEY, on ? "on" : "off"); } catch { /* kept for this session only */ }
+  }, []);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const reloadRef = useRef<(() => void) | undefined>(undefined);
   const results = useRef(new Map<string, ActionResult>());
@@ -103,7 +114,7 @@ export function AssistantProvider({
   const setMessagesRef = useRef<(update: (messages: UIMessage[]) => UIMessage[]) => void>(() => {});
 
   const record = pageInfo?.record && pageInfo.record.id !== dismissedRecord ? pageInfo.record : undefined;
-  const context = { page: pageInfo?.page || DEFAULT_PAGE, ...(record ? { record: { type: record.type, id: record.id, label: record.label } } : {}) };
+  const context = { page: pageInfo?.page || DEFAULT_PAGE, ...(record ? { record: { type: record.type, id: record.id, label: record.label } } : {}), ...(gmail ? { gmail: true } : {}) };
   const contextRef = useRef(context);
   contextRef.current = context;
 
@@ -258,6 +269,8 @@ export function AssistantProvider({
     page: context.page,
     record,
     removeRecord: () => record && setDismissedRecord(record.id),
+    gmail,
+    setGmail,
     card: (key) => cards[key] ?? PENDING,
     approve: (key, p) => void approve(key, p),
     skip,

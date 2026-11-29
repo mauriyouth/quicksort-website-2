@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { db } from "@quicksort/hr-db";
 import {
@@ -52,6 +52,7 @@ import {
   type SalesClient,
 } from "./data";
 import { DateField } from "../DateField";
+import { DocumentsPanel } from "../documents/DocumentsPanel";
 
 type Sales = ReturnType<typeof useSales>;
 
@@ -84,6 +85,7 @@ export function ClientDetail({
   const people = data.people.filter((p) => p.client_id === client.id);
   const opportunities = data.opportunities.filter((o) => o.client_id === client.id);
   const activities = data.activities.filter((a) => a.client_id === client.id);
+  const documentsStatus = useClientDocumentsStatus(client.id, opportunities);
 
   function saveClient(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -466,6 +468,17 @@ export function ClientDetail({
         </Card>
       </div>
 
+      {documentsStatus !== "hidden" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Documents</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <DocumentsPanel owner={{ kind: "client", id: client.id }} title="" />
+          </CardContent>
+        </Card>
+      )}
+
       <Dialog open={showPerson} onOpenChange={setShowPerson}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
@@ -612,4 +625,40 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
       <dd className="m-0 truncate text-sm">{value || "—"}</dd>
     </div>
   );
+}
+
+/**
+ * Client documents (dossier de référencement, contrat-cadre, NDA…) are only
+ * filed for clients we work with now or about to: a running project, direct
+ * or as the intermediary we bill through, or an opportunity in negotiation
+ * or won. A client that already holds documents keeps showing them after
+ * the work ends. Files go to <clients root>/<Client>/_Societe in Drive.
+ */
+function useClientDocumentsStatus(clientId: string, opportunities: { stage: string }[]) {
+  const soon = opportunities.some((o) => o.stage === "negotiation" || o.stage === "won");
+  const [status, setStatus] = useState<"hidden" | "shown">("hidden");
+  useEffect(() => {
+    if (soon) {
+      setStatus("shown");
+      return;
+    }
+    let live = true;
+    const today = new Date().toISOString().slice(0, 10);
+    void Promise.all([
+      db()
+        .from("sales_projects")
+        .select("end_date")
+        .or(`client_id.eq.${clientId},intermediary_client_id.eq.${clientId}`)
+        .neq("status", "archive"),
+      db().from("documents").select("id", { count: "exact", head: true }).eq("client_id", clientId),
+    ]).then(([projects, documents]) => {
+      if (!live) return;
+      const running = (projects.data || []).some((p) => !p.end_date || p.end_date >= today);
+      setStatus(running || (documents.count ?? 0) > 0 ? "shown" : "hidden");
+    });
+    return () => {
+      live = false;
+    };
+  }, [clientId, soon]);
+  return status;
 }

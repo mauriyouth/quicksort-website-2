@@ -8,7 +8,7 @@ import { kimiChatModel } from "../server/assistant/model.ts";
 import { parisDate } from "../server/assistant/dates.ts";
 import { buildInstructions } from "../server/assistant/instructions.ts";
 import { createTools } from "../server/assistant/tools.ts";
-import { openGmailTools, type GmailSession } from "../server/gmail/mcp.ts";
+import { describeGmailFailure, openGmailTools, type GmailSession } from "../server/gmail/mcp.ts";
 import { GmailAccessError } from "../server/gmail/oauth.ts";
 
 export const config = { maxDuration: 120 };
@@ -83,8 +83,8 @@ export function createAssistant(deps = { createClient, streamText, loadModelSett
           if (!gmail) gmailNote = "The user has not connected Gmail. Ask them to click Connect Gmail in the assistant.";
         } catch (failure) {
           // Gmail is optional: answer without it and tell the model why.
-          // Logged as a signature only: Google's messages can name the mailbox.
-          console.error(`[assistant] gmail unavailable (${failure instanceof Error ? failure.name : "unknown"})`);
+          // Addresses and tokens are stripped from the line.
+          console.error(`[assistant] gmail unavailable: ${describeGmailFailure(failure)}`);
           gmailNote = failure instanceof GmailAccessError ? failure.message : "Gmail could not be reached for this request.";
         }
       }

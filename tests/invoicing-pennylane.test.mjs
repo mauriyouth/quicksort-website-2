@@ -1,0 +1,167 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createPennylaneProvider, vatRateForCode } from "../apps/admin/server/invoicing/pennylane.ts";
+import { ProviderError } from "../apps/admin/server/invoicing/provider.ts";
+
+function fakeFetch(responses) {
+  const calls = [];
+  const queue = [...responses];
+  const impl = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body });
+    const next = queue.shift();
+    if (!next) throw new Error("no queued response");
+    return next;
+  };
+  return { impl, calls };
+}
+const json = (body, status = 200, headers = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+const BASE = "https://app.pennylane.com/api/external/v2";
+const mk = (responses, sleep = async () => {}) => {
+  const f = fakeFetch(responses);
+  return { ...f, p: createPennylaneProvider({ token: "tok" }, f.impl, sleep) };
+};
+
+const draft = {
+  clientId: "c1", issueDate: "2026-10-01", dueDate: "2026-10-31", currency: "EUR",
+  periodStart: "2026-09-01", periodEnd: "2026-09-30", purchaseOrder: "",
+  lines: [{ title: "Dev", description: "Sept", quantity: "10", unit: "day", unitPrice: "650.00", vatRate: "0", vatCode: "intracom_21" }],
+};
+const inv = (o = {}) => ({ id: 1, status: "upcoming", invoice_number: "F-1", currency: "EUR", currency_amount_before_tax: "100.00", currency_tax: "20.00", currency_amount: "120.00", date: "2026-10-01", deadline: "2026-10-31", customer: { id: 5 }, email_status: "not_sent", ...o });
+
+test("createDraft posts a draft with product lines and the stored VAT code", async () => {
+  const { p, calls } = mk([json(inv({ status: "draft" }), 201)]);
+  await p.createDraft(draft);
+  const c = calls[0];
+  assert.equal(c.url, `${BASE}/customer_invoices`);
+  assert.equal(c.method, "POST");
+  assert.equal(c.headers.authorization, "Bearer tok");
+  const b = JSON.parse(c.body);
+  assert.equal(b.draft, true);
+  assert.equal(b.customer_id, "c1");
+  assert.equal(b.date, "2026-10-01");
+  assert.equal(b.deadline, "2026-10-31");
+  assert.equal(b.invoice_lines[0].vat_rate, "intracom_21");
+  assert.equal(b.invoice_lines[0].raw_currency_unit_price, "650.00");
+  assert.ok(b.pdf_invoice_free_text.includes("Période : 1–30 septembre 2026"));
+  assert.equal("purchase_order_reference" in b, false);
+});
+
+test("createDraft refuses a line without vatCode", async () => {
+  const { p, calls } = mk([]);
+  await assert.rejects(
+    p.createDraft({ ...draft, lines: [{ ...draft.lines[0], vatCode: undefined }] }),
+    (e) => e instanceof ProviderError && e.status === 422 && e.message === "This service has no Pennylane VAT code. Link it again.",
+  );
+  assert.equal(calls.length, 0);
+});
+
+test("listInvoices pages with cursor and keeps only invoices created in Pennylane", async () => {
+  const { p, calls } = mk([
+    json({ items: [inv({ id: 1 }), inv({ id: 2, status: "incomplete" }), inv({ id: 3, status: "credit_note" })], has_more: true, next_cursor: "c2" }),
+    json({ items: [inv({ id: 4, status: "archived" })], has_more: false, next_cursor: null }),
+  ]);
+  const out = await p.listInvoices();
+  assert.deepEqual(out.map((i) => i.id), ["1"]);
+  const u1 = new URL(calls[0].url), u2 = new URL(calls[1].url);
+  assert.equal(u2.searchParams.get("cursor"), "c2");
+  assert.equal(u1.searchParams.get("filter"), u2.searchParams.get("filter"));
+  assert.ok(u1.searchParams.get("filter").includes("credit_note"));
+  assert.equal(u1.searchParams.get("limit"), "100");
+});
+
+test("listInvoices retries after 429", async () => {
+  const slept = [];
+  const { p } = mk([
+    json({ error: "rate" }, 429, { "retry-after": "1" }),
+    json({ items: [inv()], has_more: false, next_cursor: null }),
+  ], async (ms) => { slept.push(ms); });
+  assert.equal((await p.listInvoices()).length, 1);
+  assert.deepEqual(slept, [1000]);
+});
+
+test("maps statuses and amounts", async () => {
+  const cases = { upcoming: "finalized", late: "finalized", partially_paid: "finalized", paid: "paid", cancelled: "canceled", partially_cancelled: "canceled", draft: "draft" };
+  for (const [from, to] of Object.entries(cases)) {
+    const responses = [json(inv({ status: from }))];
+    if (from === "paid") responses.push(json({ items: [], has_more: false, next_cursor: null }));
+    const { p } = mk(responses);
+    const r = await p.getInvoice("1");
+    assert.equal(r.status, to, from);
+    assert.equal(r.invoiceUrl, null);
+    assert.equal(r.number, "F-1");
+    assert.equal(r.totalHt, "100.00");
+    assert.equal(r.totalVat, "20.00");
+    assert.equal(r.totalTtc, "120.00");
+  }
+});
+
+test("paid invoice gets paidAt from its latest payment", async () => {
+  const { p, calls } = mk([
+    json(inv({ status: "paid" })),
+    json({ items: [{ id: 1, created_at: "2026-10-10T10:00:00Z" }, { id: 2, created_at: "2026-10-20T10:00:00Z" }], has_more: false, next_cursor: null }),
+  ]);
+  const r = await p.getInvoice("1");
+  assert.equal(r.paidAt, "2026-10-20");
+  assert.ok(calls[1].url.startsWith(`${BASE}/customer_invoices/1/payments`));
+});
+
+test("send refuses when email_status is already sent, resend sends", async () => {
+  const a = mk([json(inv({ email_status: "sent" }))]);
+  await assert.rejects(a.p.send("1", { to: ["a@x.fr"], subject: "s", body: "b" }),
+    (e) => e instanceof ProviderError && e.status === 409 && e.message === "This invoice was already sent.");
+  const b = mk([json(inv({ email_status: "sent" })), new Response(null, { status: 204 })]);
+  await b.p.send("1", { to: ["a@x.fr"], subject: "s", body: "b" }, { resend: true });
+  assert.equal(b.calls[1].url, `${BASE}/customer_invoices/1/send_by_email`);
+  assert.equal(b.calls[1].method, "POST");
+  assert.deepEqual(JSON.parse(b.calls[1].body), { recipients: ["a@x.fr"] });
+});
+
+test("finalize, deleteDraft use the documented methods", async () => {
+  const { p, calls } = mk([json(inv()), new Response(null, { status: 204 })]);
+  await p.finalize("1");
+  await p.deleteDraft("1");
+  assert.equal(calls[0].method, "PUT");
+  assert.equal(calls[0].url, `${BASE}/customer_invoices/1/finalize`);
+  assert.equal(calls[1].method, "DELETE");
+});
+
+test("cancel and markPaid throw 409; canCancel is false", async () => {
+  const { p } = mk([]);
+  assert.equal(p.canCancel, false);
+  assert.equal(p.id, "pennylane");
+  await assert.rejects(p.cancel("1"), (e) => e.status === 409 && e.message === "Cancel this invoice in Pennylane with a credit note.");
+  await assert.rejects(p.markPaid("1", "2026-10-01"), (e) => e.status === 409);
+  await assert.rejects(p.listCredits("2026-01-01"), (e) => e.status === 501);
+});
+
+test("listClients maps company and individual customers", async () => {
+  const { p } = mk([json({ items: [
+    { id: 1, customer_type: "company", name: "Acme", emails: ["a@x.fr"], vat_number: "FR1" },
+    { id: 2, customer_type: "individual", first_name: "Jane", last_name: "Doe", name: "ignored", emails: [] },
+  ], has_more: false, next_cursor: null })]);
+  const c = await p.listClients();
+  assert.equal(c[0].name, "Acme");
+  assert.deepEqual(c[0].emails, ["a@x.fr"]);
+  assert.equal(c[1].name, "Jane Doe");
+  assert.equal(c[1].id, "2");
+});
+
+test("listProducts carries vatCode and vatRate", async () => {
+  const { p } = mk([json({ items: [
+    { id: 1, label: "Dev", price_before_tax: "650.00", vat_rate: "FR_200", unit: "day" },
+    { id: 2, label: "X", price_before_tax: "1.00", vat_rate: "XX_999" },
+  ], has_more: false, next_cursor: null })]);
+  const [a, b] = await p.listProducts();
+  assert.equal(a.vatCode, "FR_200");
+  assert.equal(a.vatRate, "0.2");
+  assert.equal(b.vatRate, null);
+});
+
+test("vatRateForCode", () => {
+  assert.equal(vatRateForCode("FR_200"), "0.2");
+  assert.equal(vatRateForCode("FR_55"), "0.055");
+  assert.equal(vatRateForCode("exempt"), "0");
+  assert.equal(vatRateForCode("nope"), null);
+  assert.equal(vatRateForCode("toString"), null);
+});

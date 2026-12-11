@@ -186,6 +186,8 @@ export function createQontoProvider(config: QontoConfig, fetchImpl: typeof fetch
   };
 
   return {
+    id: "qonto",
+    canCancel: true,
     name: "qonto",
     async listPaymentAccounts() {
       const data = await request("GET", "/v2/organization");

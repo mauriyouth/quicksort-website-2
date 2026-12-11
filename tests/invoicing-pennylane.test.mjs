@@ -85,6 +85,7 @@ test("maps statuses and amounts", async () => {
   for (const [from, to] of Object.entries(cases)) {
     const responses = [json(inv({ status: from }))];
     if (from === "paid") responses.push(json({ items: [], has_more: false, next_cursor: null }));
+    responses.push(json({ id: 5, emails: [] }));
     const { p } = mk(responses);
     const r = await p.getInvoice("1");
     assert.equal(r.status, to, from);
@@ -99,7 +100,12 @@ test("maps statuses and amounts", async () => {
 test("paid invoice gets paidAt from its latest payment", async () => {
   const { p, calls } = mk([
     json(inv({ status: "paid" })),
-    json({ items: [{ id: 1, created_at: "2026-10-10T10:00:00Z" }, { id: 2, created_at: "2026-10-20T10:00:00Z" }], has_more: false, next_cursor: null }),
+    json({ items: [
+      { id: 1, status: "confirmed", created_at: "2026-10-10T10:00:00Z" },
+      { id: 2, status: "confirmed", created_at: "2026-10-20T10:00:00Z" },
+      { id: 3, status: "failed", created_at: "2026-10-25T10:00:00Z" },
+    ], has_more: false, next_cursor: null }),
+    json({ id: 5, emails: [] }),
   ]);
   const r = await p.getInvoice("1");
   assert.equal(r.paidAt, "2026-10-20");
@@ -164,4 +170,66 @@ test("vatRateForCode", () => {
   assert.equal(vatRateForCode("exempt"), "0");
   assert.equal(vatRateForCode("nope"), null);
   assert.equal(vatRateForCode("toString"), null);
+});
+
+test("paid invoice with no confirmed payment has paidAt null", async () => {
+  const { p } = mk([
+    json(inv({ status: "paid" })),
+    json({ items: [{ id: 1, status: "pending", created_at: "2026-10-10T10:00:00Z" }], has_more: false, next_cursor: null }),
+    json({ id: 5, emails: [] }),
+  ]);
+  assert.equal((await p.getInvoice("1")).paidAt, null);
+});
+
+test("listInvoices with many paid invoices looks payments up one at a time and survives a 429", async () => {
+  const n = 30;
+  const items = Array.from({ length: n }, (_, i) => inv({ id: i + 1, status: "paid" }));
+  let inFlight = 0, maxInFlight = 0, calls = 0;
+  const impl = async (url) => {
+    calls++;
+    inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 1));
+    inFlight--;
+    if (String(url).includes("/payments")) {
+      if (calls === 12) return json({ error: "rate" }, 429, { "retry-after": "1" });
+      return json({ items: [{ id: 1, status: "confirmed", created_at: "2026-10-10T10:00:00Z" }], has_more: false, next_cursor: null });
+    }
+    return json({ items, has_more: false, next_cursor: null });
+  };
+  const slept = [];
+  const p = createPennylaneProvider({ token: "t" }, impl, async (ms) => { slept.push(ms); });
+  const out = await p.listInvoices();
+  assert.equal(out.length, n);
+  assert.ok(out.every((i) => i.paidAt === "2026-10-10"));
+  assert.equal(maxInFlight, 1);
+  assert.deepEqual(slept, [1000]);
+});
+
+test("getInvoice fills clientEmails from the customer", async () => {
+  const { p, calls } = mk([json(inv()), json({ id: 5, emails: ["a@x.fr", "b@x.fr", "a@x.fr"] })]);
+  const r = await p.getInvoice("1");
+  assert.deepEqual(r.clientEmails, ["a@x.fr", "b@x.fr"]);
+  assert.equal(calls[1].url, `${BASE}/customers/5`);
+});
+
+test("getInvoice uses emails embedded in the invoice customer", async () => {
+  const { p, calls } = mk([json(inv({ customer: { id: 5, emails: ["e@x.fr"] } }))]);
+  assert.deepEqual((await p.getInvoice("1")).clientEmails, ["e@x.fr"]);
+  assert.equal(calls.length, 1);
+});
+
+test("updateDraft replaces lines with a PUT", async () => {
+  const { p, calls } = mk([
+    json(inv({ status: "draft", invoice_lines: [{ id: 11 }, { id: 12 }] })),
+    json(inv({ status: "draft" })),
+  ]);
+  await p.updateDraft("1", draft);
+  assert.equal(calls[0].method, "GET");
+  assert.equal(calls[1].method, "PUT");
+  assert.equal(calls[1].url, `${BASE}/customer_invoices/1`);
+  const b = JSON.parse(calls[1].body);
+  assert.equal(b.customer_id, "c1");
+  assert.equal(b.invoice_lines.create[0].vat_rate, "intracom_21");
+  assert.deepEqual(b.invoice_lines.delete, [{ id: 11 }, { id: 12 }]);
+  assert.ok(b.pdf_invoice_free_text.includes("Période"));
 });

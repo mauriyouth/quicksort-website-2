@@ -151,8 +151,8 @@ export function createPennylaneProvider(
 
   async function paidAtOf(id: string): Promise<string | null> {
     const payments = await paged(`/customer_invoices/${encodeURIComponent(id)}/payments`);
-    // Unconfirmed: payments carry no dedicated date in the schema; created_at is the closest.
-    const dates = payments.map((p) => str(p?.date) ?? str(p?.created_at)).filter((d): d is string => !!d).map((d) => d.slice(0, 10));
+    // Unconfirmed: payments carry no dedicated date in the schema; created_at (the record date) is the closest.
+    const dates = payments.filter((p) => p?.status === "confirmed").map((p) => str(p?.created_at)).filter((d): d is string => !!d).map((d) => d.slice(0, 10));
     return dates.length ? dates.sort().at(-1)! : null;
   }
 
@@ -240,10 +240,23 @@ export function createPennylaneProvider(
         include: "invoice_lines",
       });
       // Unconfirmed: the API has no import marker field; imported copies show status "incomplete".
-      return Promise.all(items.filter(isNative).map(withPayment));
+      // Sequential: parallel payment lookups would blow the 25 req / 5 s budget.
+      const out: ProviderInvoice[] = [];
+      for (const it of items.filter(isNative)) out.push(await withPayment(it));
+      return out;
     },
     async getInvoice(id) {
-      return withPayment(await fetchInvoice(id));
+      let invRaw: Json = null;
+      const inv = await withPayment(await fetchInvoice(id).then((r) => (invRaw = r)));
+      const cid = invRaw?.customer?.id;
+      if (cid == null) return inv;
+      const embedded = Array.isArray(invRaw.customer.emails) ? invRaw.customer.emails : null;
+      const customer = embedded ? invRaw.customer : await request("GET", `/customers/${encodeURIComponent(String(cid))}`);
+      const emails: string[] = [];
+      for (const e of Array.isArray(customer?.emails) ? customer.emails : []) {
+        if (typeof e === "string" && e.trim() && !emails.includes(e.trim())) emails.push(e.trim());
+      }
+      return { ...inv, clientEmails: emails };
     },
     async createDraft(d) {
       const inv = await request("POST", "/customer_invoices", { draft: true, ...draftBody(d) });

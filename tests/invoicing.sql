@@ -77,4 +77,13 @@ select set_config('request.jwt.claims','{"sub":"31000000-0000-4000-8000-00000000
 select pg_temp.assert_true((pg_temp.save(2)->>'version')::integer=3,'HR saves a locked month');
 update public.invoices set status='paid' where number='INV-2';
 select pg_temp.assert_true(private.cra_invoiced('33000000-0000-4000-8000-000000000001','2026-11-01'),'Paid invoice keeps the lock');
+-- One link per client per provider.
+insert into public.invoicing_client_links(client_id,provider,provider_client_id) values
+ ('34000000-0000-4000-8000-000000000001','qonto','qc-1'),
+ ('34000000-0000-4000-8000-000000000001','pennylane','pl-1');
+select pg_temp.assert_true((select count(*)=2 from public.invoicing_client_links where client_id='34000000-0000-4000-8000-000000000001'),'client has a link per provider');
+insert into public.invoicing_product_links(project_id,pricing_line,provider,provider_product_id,title,vat_code) values
+ ('35000000-0000-4000-8000-000000000001','default','qonto','qp-1','Dev',null),
+ ('35000000-0000-4000-8000-000000000001','default','pennylane','pp-1','Dev','FR_200');
+select pg_temp.assert_true((select vat_code='FR_200' from public.invoicing_product_links where provider='pennylane'),'product link keeps its VAT code');
 rollback;

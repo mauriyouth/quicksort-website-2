@@ -218,6 +218,13 @@ test("getInvoice uses emails embedded in the invoice customer", async () => {
   assert.equal(calls.length, 1);
 });
 
+test("getInvoice exposes the fresh public_file_url, listInvoices never does", async () => {
+  const { p } = mk([json(inv({ public_file_url: "https://pl.test/f?sig=1", customer: { id: 5, emails: [] } }))]);
+  assert.equal((await p.getInvoice("1")).invoiceUrl, "https://pl.test/f?sig=1");
+  const list = mk([json({ items: [inv({ public_file_url: "https://pl.test/f?sig=1" })], has_more: false, next_cursor: null })]);
+  assert.equal((await list.p.listInvoices())[0].invoiceUrl, null);
+});
+
 test("updateDraft replaces lines with a PUT", async () => {
   const { p, calls } = mk([
     json(inv({ status: "draft", invoice_lines: [{ id: 11 }, { id: 12 }] })),

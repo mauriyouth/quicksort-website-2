@@ -73,6 +73,12 @@ test("single line from CRA", () => {
   assert.deepEqual(r.totals, { ht: "11700.00", vat: "2340.00", ttc: "14040.00" });
 });
 
+test("a linked VAT code is copied onto the line", () => {
+  const r = buildDraftLines(base({ products: { "Data Engineer": { ...product, vat_code: "FR_200" } } }));
+  assert.equal(r.lines[0].vatCode, "FR_200");
+  assert.equal("vatCode" in buildDraftLines(base({ products: { "Data Engineer": { ...product, vat_code: null } } })).lines[0], false);
+});
+
 test("consultant line only when the service has no description", () => {
   const r = buildDraftLines(base({ products: { "Data Engineer": { ...product, description: "" } } }));
   assert.equal(r.lines[0].description, "Consultant : Jane Doe — novembre 2026");

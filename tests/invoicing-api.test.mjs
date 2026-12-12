@@ -126,10 +126,10 @@ function memoryClient(tables, ops, { failures = {}, hooks = {}, reads = [] } = {
   };
 }
 
-function fixture({ admin = true, saved = true, pennylaneToken = null, secret = SECRET, accountsError = null, productLinked = true, invoices = [], provider: overrides = {}, failures, hooks, lastSyncedAt = null } = {}) {
+function fixture({ admin = true, saved = true, pennylaneToken = null, secret = SECRET, issueWith, accountsError = null, productLinked = true, invoices = [], provider: overrides = {}, pennylane: plOverrides = {}, failures, hooks, lastSyncedAt = null } = {}) {
   const tables = {
     user_roles: [{ user_id: "user-1", role: admin ? "admin" : "member" }],
-    invoicing_settings: saved ? [{ id: "default", provider: "qonto", encrypted_credentials: encryptCredentials({ secret, stagingToken: null, pennylaneToken }), options: { login: "org", iban: "FR76", staging: false, due_days: 30 }, start_month: "2026-01-01", last_synced_at: lastSyncedAt }] : [],
+    invoicing_settings: saved ? [{ id: "default", provider: "qonto", encrypted_credentials: encryptCredentials({ secret, stagingToken: null, pennylaneToken }), options: { login: "org", iban: "FR76", staging: false, due_days: 30, ...(issueWith ? { issue_with: issueWith } : {}) }, start_month: "2026-01-01", last_synced_at: lastSyncedAt }] : [],
     employees: [{ id: EMP, person_id: "per-1", start_date: "2024-01-01", end_date: null }],
     hr_people: [{ id: "per-1", full_name: "Jane Doe" }],
     sales_projects: [
@@ -152,7 +152,7 @@ function fixture({ admin = true, saved = true, pennylaneToken = null, secret = S
   const reads = [];
   const client = memoryClient(tables, ops, { failures, hooks, reads });
   const base = {
-    name: "qonto",
+    id: "qonto", canCancel: true, name: "qonto",
     listPaymentAccounts: async () => { if (accountsError) throw accountsError; return [{ iban: "FR76", name: "Main" }]; },
     listClients: async () => [], listProducts: async () => [],
     listInvoices: async () => [],
@@ -168,10 +168,28 @@ function fixture({ admin = true, saved = true, pennylaneToken = null, secret = S
     markPaid: async (id) => remoteInvoice({ id, status: "paid", paidAt: "2026-11-12" }),
     ...overrides,
   };
-  const provider = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, typeof v === "function" ? (...args) => { calls.push({ name: k, args }); return v(...args); } : v]));
-  const count = (name) => calls.filter((c) => c.name === name).length;
+  // The Pennylane fake: its own ids and URLs, so a test can tell which provider was called.
+  const pl = (o = {}) => remoteInvoice({ id: "pl-inv-1", clientId: "pl-1", invoiceUrl: null, ...o });
+  const plBase = {
+    ...base, id: "pennylane", canCancel: false, name: "pennylane",
+    listPaymentAccounts: async () => [], listClients: async () => [], listProducts: async () => [], listInvoices: async () => [],
+    getInvoice: async (id) => pl({ id, status: "finalized", number: "PL-1" }),
+    createDraft: async (draft) => pl({ lines: draft.lines }),
+    updateDraft: async (id, draft) => pl({ id, lines: draft.lines }),
+    finalize: async (id) => pl({ id, status: "finalized", number: "PL-1", finalizedAt: "2026-10-28" }),
+    cancel: async () => { throw new ProviderError("Cancel this invoice in Pennylane with a credit note.", 409); },
+    markPaid: async () => { throw new ProviderError("Pennylane invoices turn paid through sync only.", 409); },
+    ...plOverrides,
+  };
+  const wrap = (fake) => Object.fromEntries(Object.entries(fake).map(([k, v]) => [k, typeof v === "function" ? (...args) => { calls.push({ name: k, provider: fake.id, args }); return v(...args); } : v]));
+  const provider = wrap(base);
+  const pennylane = wrap(plBase);
+  const count = (name, id) => calls.filter((c) => c.name === name && (!id || c.provider === id)).length;
   const created = [];
-  const handler = createInvoicingHandler({ createClient: () => client, createProviders: (s) => { created.push(s); return { qonto: provider, pennylane: provider }; }, now: () => new Date("2026-10-28T09:00:00Z") });
+  const handler = createInvoicingHandler({ createClient: () => client, createProviders: (s) => {
+    created.push(s);
+    return { ...(s.secret ? { qonto: provider } : {}), ...(s.pennylaneToken ? { pennylane } : {}) };
+  }, now: () => new Date("2026-10-28T09:00:00Z") });
   return { ops, tables, calls, created, reads, count, async request(method, { query, body } = {}) {
     const response = { code: 0, body: null, setHeader() {}, status(code) { this.code = code; return this; }, json(b) { this.body = b; } };
     await handler({ method, query, body, headers: { authorization: "Bearer t" } }, response);
@@ -620,6 +638,145 @@ test("invoice resource returns lines and events", async () => {
   assert.equal(r.body.invoice.id, created.body.invoice.id);
   assert.equal(r.body.lines.length, 1);
   assert.equal(r.body.events[0].kind, "create_draft");
+});
+
+// ---------- routing by provider ----------
+const plClientLink = { client_id: CLIENT, provider: "pennylane", provider_client_id: "pl-1", provider_client_name: "Acme PL" };
+const plProductLink = { project_id: PROJECT, pricing_line: "Data Engineer", provider: "pennylane", provider_product_id: "plp-1", title: "Conseil Pennylane", description: "Assistance PL", unit: "jour", vat_rate: 0.2, vat_code: "FR_200" };
+const plInvoice = (o = {}) => craInvoice({ provider: "pennylane", provider_invoice_id: "pl-inv-1", provider_client_id: "pl-1", ...o });
+
+test("new draft goes to Pennylane with the Pennylane customer and VAT code", async () => {
+  const f = fixture({ pennylaneToken: "pl" });
+  f.tables.invoicing_client_links.push({ ...plClientLink });
+  f.tables.invoicing_product_links.push({ ...plProductLink });
+  const r = await f.request("POST", { body: DRAFT_REQUEST });
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  assert.equal(f.count("createDraft", "pennylane"), 1);
+  assert.equal(f.count("createDraft", "qonto"), 0);
+  const [draft] = f.calls.find((c) => c.name === "createDraft").args;
+  assert.equal(draft.clientId, "pl-1");
+  assert.equal(draft.lines[0].vatCode, "FR_200");
+  assert.equal(draft.lines[0].title, "Conseil Pennylane");
+  const [row] = f.tables.invoices;
+  assert.equal(row.provider, "pennylane");
+  assert.equal(row.provider_invoice_id, "pl-inv-1");
+  assert.equal(row.invoice_url, null);
+  assert.equal(f.tables.invoice_lines[0].vat_code, "FR_200");
+});
+test("client linked in Qonto only blocks a Pennylane draft", async () => {
+  const f = fixture({ pennylaneToken: "pl" });
+  f.tables.invoicing_product_links.push({ ...plProductLink });
+  const r = await f.request("POST", { body: DRAFT_REQUEST });
+  assert.equal(r.code, 422);
+  assert.equal(r.body.error, "Link this client to Pennylane first.");
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.tables.invoices.length, 0);
+});
+test("pricing line linked in Qonto only blocks a Pennylane draft", async () => {
+  const f = fixture({ pennylaneToken: "pl" });
+  f.tables.invoicing_client_links.push({ ...plClientLink });
+  const r = await f.request("POST", { body: DRAFT_REQUEST });
+  assert.equal(r.code, 422);
+  assert.equal(r.body.error, "Link this pricing line to a Pennylane service first.");
+  assert.equal(f.calls.length, 0);
+});
+test("existing Qonto draft finalizes in Qonto when issuing with Pennylane", async () => {
+  const f = fixture({ pennylaneToken: "pl", invoices: [craInvoice()] });
+  const r = await f.request("POST", { body: { action: "finalize", invoiceId: "inv-1" } });
+  assert.equal(r.code, 200);
+  assert.equal(f.count("finalize", "qonto"), 1);
+  assert.equal(f.calls.filter((c) => c.provider === "pennylane").length, 0);
+  assert.equal(f.tables.invoices[0].invoice_url, "https://qonto.test/i/q-1");
+});
+test("existing Qonto draft regenerates from its Qonto service when issuing with Pennylane", async () => {
+  const f = fixture({ pennylaneToken: "pl", invoices: [craInvoice()] });
+  f.tables.invoicing_product_links.push({ ...plProductLink });
+  const r = await f.request("POST", { body: { action: "regenerate_draft", invoiceId: "inv-1" } });
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  assert.equal(f.count("updateDraft", "qonto"), 1);
+  const [, draft] = f.calls.find((c) => c.name === "updateDraft").args;
+  assert.equal(draft.lines[0].title, "Prestation de conseil");
+  assert.equal(draft.lines[0].vatCode, undefined);
+});
+test("finalizing a Pennylane draft never stores its file URL", async () => {
+  const f = fixture({ pennylaneToken: "pl", invoices: [plInvoice()], pennylane: {
+    finalize: async (id) => remoteInvoice({ id, status: "finalized", number: "PL-1", invoiceUrl: "https://pl.test/file?sig=1" }),
+  } });
+  const r = await f.request("POST", { body: { action: "finalize", invoiceId: "inv-1" } });
+  assert.equal(r.code, 200);
+  assert.equal(f.count("finalize", "pennylane"), 1);
+  assert.equal(f.tables.invoices[0].invoice_url, null);
+});
+test("an invoice of an unconnected provider asks to connect it", async () => {
+  const f = fixture({ secret: null, pennylaneToken: "pl", invoices: [craInvoice()] });
+  const r = await f.request("POST", { body: { action: "finalize", invoiceId: "inv-1" } });
+  assert.equal(r.code, 409);
+  assert.equal(r.body.error, "Connect Qonto in Invoicing settings first.");
+  assert.equal(f.calls.length, 0);
+});
+test("cancel on a Pennylane invoice returns 409 without calling Pennylane", async () => {
+  const f = fixture({ pennylaneToken: "pl", invoices: [plInvoice({ status: "finalized", number: "PL-1" })] });
+  const r = await f.request("POST", { body: { action: "cancel", invoiceId: "inv-1" } });
+  assert.equal(r.code, 409);
+  assert.equal(r.body.error, "Cancel this invoice in Pennylane with a credit note.");
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.tables.invoices[0].status, "finalized");
+});
+test("send of a Pennylane invoice already emailed returns 409; resend goes through", async () => {
+  const f = fixture({ pennylaneToken: "pl", invoices: [plInvoice({ status: "finalized", number: "PL-1" })], pennylane: {
+    send: async (_id, _m, opts) => { if (!opts?.resend) throw new ProviderError("This invoice was already sent.", 409); },
+  } });
+  const first = await f.request("POST", { body: { action: "send", invoiceId: "inv-1" } });
+  assert.equal(first.code, 409);
+  assert.equal(first.body.error, "This invoice was already sent.");
+  assert.equal(f.tables.invoices[0].sent_at, null);
+  const again = await f.request("POST", { body: { action: "send", invoiceId: "inv-1", resend: true } });
+  assert.equal(again.code, 200);
+  const sends = f.calls.filter((c) => c.name === "send");
+  assert.ok(sends.every((c) => c.provider === "pennylane"));
+  assert.deepEqual(sends[1].args[2], { resend: true });
+  assert.equal(f.tables.invoices[0].sent_at, "2026-10-28T09:00:00.000Z");
+});
+test("link_client keeps the Qonto link when linking Pennylane", async () => {
+  const f = fixture({ pennylaneToken: "pl" });
+  const r = await f.request("POST", { body: { action: "link_client", provider: "pennylane", clientId: CLIENT, providerClientId: "pl-1", providerClientName: "Acme PL" } });
+  assert.equal(r.code, 200);
+  assert.equal(f.ops[0].options.onConflict, "client_id,provider");
+  assert.deepEqual(f.tables.invoicing_client_links.map((l) => [l.provider, l.provider_client_id]).sort(), [["pennylane", "pl-1"], ["qonto", "qc-1"]]);
+  const qonto = await f.request("GET", { query: { resource: "provider-clients", provider: "qonto" } });
+  assert.deepEqual(qonto.body.links.map((l) => l.provider_client_id), ["qc-1"]);
+  assert.equal(f.count("listClients", "qonto"), 1);
+  const unlink = await f.request("POST", { body: { action: "link_client", provider: "pennylane", clientId: CLIENT, providerClientId: null } });
+  assert.equal(unlink.code, 200);
+  assert.deepEqual(f.tables.invoicing_client_links.map((l) => l.provider), ["qonto"]);
+});
+test("link_product stores the Pennylane VAT code beside the Qonto link and refuses unknown codes", async () => {
+  const f = fixture({ pennylaneToken: "pl" });
+  const product = { id: "plp-1", title: "Conseil", description: "", unit: "jour", unitPrice: "600.00", vatRate: "0.2", vatCode: "FR_200" };
+  const r = await f.request("POST", { body: { action: "link_product", projectId: PROJECT, pricingLine: "Data Engineer", product } });
+  assert.equal(r.code, 200);
+  assert.equal(f.ops[0].options.onConflict, "project_id,pricing_line,provider");
+  const links = f.tables.invoicing_product_links;
+  assert.deepEqual(links.map((l) => [l.provider, l.vat_code ?? null]).sort(), [["pennylane", "FR_200"], ["qonto", null]]);
+  const bad = await f.request("POST", { body: { action: "link_product", projectId: PROJECT, pricingLine: "Data Engineer", product: { ...product, vatRate: null, vatCode: "FR_XX" } } });
+  assert.equal(bad.code, 422);
+  assert.equal(bad.body.error, "Pennylane VAT code FR_XX isn't supported yet.");
+  const unlink = await f.request("POST", { body: { action: "link_product", provider: "pennylane", projectId: PROJECT, pricingLine: "Data Engineer", product: null } });
+  assert.equal(unlink.code, 200);
+  assert.deepEqual(f.tables.invoicing_product_links.map((l) => l.provider), ["qonto"]);
+});
+test("invoice-pdf returns a fresh Pennylane URL", async () => {
+  const f = fixture({ pennylaneToken: "pl", invoices: [plInvoice({ status: "finalized" }), craInvoice({ id: "inv-q", invoice_url: "https://qonto.test/i/q-1" })], pennylane: {
+    getInvoice: async (id) => remoteInvoice({ id, status: "finalized", invoiceUrl: "https://pl.test/file?sig=fresh" }),
+  } });
+  const r = await f.request("GET", { query: { resource: "invoice-pdf", id: "inv-1" } });
+  assert.equal(r.code, 200);
+  assert.deepEqual(r.body, { url: "https://pl.test/file?sig=fresh" });
+  assert.equal(f.count("getInvoice", "pennylane"), 1);
+  assert.equal(f.tables.invoices[0].invoice_url ?? null, null);
+  const q = await f.request("GET", { query: { resource: "invoice-pdf", id: "inv-q" } });
+  assert.deepEqual(q.body, { url: "https://qonto.test/i/q-1" });
+  assert.equal(f.count("getInvoice", "qonto"), 0);
 });
 
 // ---------- client payments ----------

@@ -249,14 +249,16 @@ export function createPennylaneProvider(
       let invRaw: Json = null;
       const inv = await withPayment(await fetchInvoice(id).then((r) => (invRaw = r)));
       const cid = invRaw?.customer?.id;
-      if (cid == null) return inv;
+      // Fresh on every read, valid 30 minutes: for opening the PDF now, never stored.
+      const url = typeof invRaw?.public_file_url === "string" && invRaw.public_file_url ? invRaw.public_file_url : null;
+      if (cid == null) return { ...inv, invoiceUrl: url };
       const embedded = Array.isArray(invRaw.customer.emails) ? invRaw.customer.emails : null;
       const customer = embedded ? invRaw.customer : await request("GET", `/customers/${encodeURIComponent(String(cid))}`);
       const emails: string[] = [];
       for (const e of Array.isArray(customer?.emails) ? customer.emails : []) {
         if (typeof e === "string" && e.trim() && !emails.includes(e.trim())) emails.push(e.trim());
       }
-      return { ...inv, clientEmails: emails };
+      return { ...inv, clientEmails: emails, invoiceUrl: url };
     },
     async createDraft(d) {
       const inv = await request("POST", "/customer_invoices", { draft: true, ...draftBody(d) });

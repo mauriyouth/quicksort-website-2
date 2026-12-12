@@ -6,8 +6,8 @@ import type { BuiltLine, CraEntry, ProductRef } from "./draft.ts";
 import { toInvoiceRows } from "./month.ts";
 import { storedPricingLines } from "../../src/sales/pricing-lines.ts";
 import type { ToInvoiceRow } from "./month.ts";
-import { ProviderError } from "./provider.ts";
-import type { DraftLine, InvoiceDraft, InvoicingProvider, ProviderInvoice } from "./provider.ts";
+import { PROVIDER_NAMES, ProviderError } from "./provider.ts";
+import type { DraftLine, InvoiceDraft, InvoicingProvider, ProviderId, ProviderInvoice } from "./provider.ts";
 import { linkCandidates, queryInvoices } from "./list.ts";
 import type { ListParams } from "./list.ts";
 import { reconcile } from "./sync.ts";
@@ -16,7 +16,8 @@ import type { InvoicingSettings } from "./settings.ts";
 
 export type LifecycleCtx = {
   client: SupabaseClient;
-  provider: () => InvoicingProvider;
+  /** No id: the provider new invoices are issued with. An unconnected id throws a 409 HttpError. */
+  provider: (id?: ProviderId) => InvoicingProvider;
   actor: string;
   now: () => Date;
   settings: InvoicingSettings;
@@ -28,14 +29,14 @@ export class HttpError extends Error {
 }
 
 type Row = Record<string, any>;
-const NO_EMAIL = "This client has no invoice email in Qonto.";
-const BLOCKER_MESSAGES: Record<string, string> = {
+const nameOf = (id: unknown) => PROVIDER_NAMES[id as ProviderId] ?? "the provider";
+const blockerMessages = (name: string): Record<string, string> => ({
   no_days: "This consultant has no CRA days on this project for that month.",
-  client_not_linked: "Link this client to Qonto first.",
+  client_not_linked: `Link this client to ${name} first.`,
   no_pricing_line: "Pick a pricing line on the staffing first.",
   no_rate: "No TJM covers these dates.",
-  product_not_linked: "Link this pricing line to a Qonto service first.",
-};
+  product_not_linked: `Link this pricing line to a ${name} service first.`,
+});
 
 // ---------- small helpers ----------
 
@@ -64,29 +65,38 @@ const money = (c: number) => (c / 100).toFixed(2);
 export const withWarnings = (body: Row, warnings: string[]) => (warnings.length ? { ...body, warning: warnings.join(" ") } : body);
 
 function toDraftLine(l: DraftLine): DraftLine {
-  return { title: l.title, description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, vatRate: l.vatRate };
+  return {
+    title: l.title, description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, vatRate: l.vatRate,
+    ...(l.vatCode ? { vatCode: l.vatCode } : {}),
+  };
 }
 function lineRows(invoiceId: string, lines: BuiltLine[]): Row[] {
   return lines.map((l, position) => ({
     invoice_id: invoiceId, position, title: l.title, description: l.description,
     quantity: Number(l.quantity), unit: l.unit, unit_price: Number(l.unitPrice), vat_rate: Number(l.vatRate),
     pricing_line: l.pricingLine, computed_quantity: l.computedQuantity, computed_unit_price: l.computedUnitPrice,
+    vat_code: l.vatCode ?? null,
   }));
 }
 function storedLine(row: Row): DraftLine {
   return {
     title: row.title, description: row.description ?? "", quantity: String(row.quantity), unit: row.unit,
     unitPrice: Number(row.unit_price).toFixed(2), vatRate: String(row.vat_rate),
+    ...(row.vat_code ? { vatCode: String(row.vat_code) } : {}),
   };
+}
+// Pennylane's file URL expires after 30 minutes: only Qonto's is kept.
+function storableUrl(provider: unknown, remote: ProviderInvoice): string | null {
+  return provider === "qonto" ? remote.invoiceUrl : null;
 }
 export function totalsPatch(remote: ProviderInvoice): Row {
   return { total_ht: remote.totalHt, total_vat: remote.totalVat, total_ttc: remote.totalTtc };
 }
-// Qonto computes the stored totals; flag any drift from our own computation.
-function totalsWarning(remote: ProviderInvoice, lines: DraftLine[]): string | null {
+// The provider computes the stored totals; flag any drift from our own computation.
+function totalsWarning(name: string, remote: ProviderInvoice, lines: DraftLine[]): string | null {
   const expected = draftTotals(lines);
   if (cents(remote.totalHt) === cents(expected.ht) && cents(remote.totalTtc) === cents(expected.ttc)) return null;
-  return `Qonto computed ${remote.totalTtc} TTC where ${expected.ttc} TTC was expected. Check the draft before validating it.`;
+  return `${name} computed ${remote.totalTtc} TTC where ${expected.ttc} TTC was expected. Check the draft before validating it.`;
 }
 
 export async function record(ctx: LifecycleCtx, invoiceId: string, kind: string, detail: Row, warnings: string[]) {
@@ -138,8 +148,12 @@ type Sources = {
   clientLinks: Row[]; productLinks: Row[]; invoices: Row[];
 };
 
-async function loadSources(ctx: LifecycleCtx, o: { from: string; to: string; projectId?: string; employeeId?: string }): Promise<Sources> {
+// Links are read for one provider: the one new drafts go to, unless an existing invoice's own is given.
+async function loadSources(
+  ctx: LifecycleCtx, o: { from: string; to: string; projectId?: string; employeeId?: string; provider?: ProviderId },
+): Promise<Sources> {
   const { client } = ctx;
+  const providerId = o.provider ?? ctx.settings.issueWith;
   const start = `${o.from}-01`;
   const until = `${shiftMonth(o.to, 1)}-01`;
   let projectsQ = client.from("sales_projects").select("id,title,client_id,intermediary_client_id,pricing_model,currency,tjm_profiles,start_date,end_date").eq("pricing_model", "regie");
@@ -149,7 +163,7 @@ async function loadSources(ctx: LifecycleCtx, o: { from: string; to: string; pro
   if (o.employeeId) assignmentsQ = assignmentsQ.eq("employee_id", o.employeeId);
   let employeesQ = client.from("employees").select("id,person_id,start_date,end_date");
   if (o.employeeId) employeesQ = employeesQ.eq("id", o.employeeId);
-  let productsQ = client.from("invoicing_product_links").select("*");
+  let productsQ = client.from("invoicing_product_links").select("*").eq("provider", providerId);
   if (o.projectId) productsQ = productsQ.eq("project_id", o.projectId);
   let invoicesQ = client.from("invoices").select("id,project_id,employee_id,period_month,status,source,cra_version,total_ht,number").gte("period_month", start).lt("period_month", until);
   if (o.projectId) invoicesQ = invoicesQ.eq("project_id", o.projectId);
@@ -160,7 +174,7 @@ async function loadSources(ctx: LifecycleCtx, o: { from: string; to: string; pro
     many(productsQ, "Could not read product links."),
     many(invoicesQ, "Could not read invoices."),
     many(client.from("sales_clients").select("id,name"), "Could not read clients."),
-    many(client.from("invoicing_client_links").select("client_id,provider_client_id"), "Could not read client links."),
+    many(client.from("invoicing_client_links").select("client_id,provider_client_id").eq("provider", providerId), "Could not read client links."),
   ]);
   // For a project view only the consultants staffed on it matter.
   const employeeIds = o.projectId ? [...new Set(assignments.map((a) => a.employee_id))] : null;
@@ -196,7 +210,7 @@ function craFor(src: Sources, employeeId: string, month: string): { version: num
 function productsByProject(src: Sources): Record<string, Record<string, ProductRef>> {
   const out: Record<string, Record<string, ProductRef>> = {};
   for (const l of src.productLinks) {
-    (out[l.project_id] ??= {})[l.pricing_line] = { title: l.title, description: l.description ?? "", unit: l.unit ?? "jour", vat_rate: Number(l.vat_rate ?? 0.2) };
+    (out[l.project_id] ??= {})[l.pricing_line] = { title: l.title, description: l.description ?? "", unit: l.unit ?? "jour", vat_rate: Number(l.vat_rate ?? 0.2), vat_code: l.vat_code ?? null };
   }
   return out;
 }
@@ -230,8 +244,8 @@ function buildFor(src: Sources, projectId: string, employeeId: string, month: st
   });
   return { project, employee, cra, built };
 }
-function blocked(blocker: string, pricingLine?: string): Result {
-  return { status: 422, body: { error: BLOCKER_MESSAGES[blocker] ?? "This draft cannot be created yet.", blocker, ...(pricingLine ? { pricingLine } : {}) } };
+function blocked(name: string, blocker: string, pricingLine?: string): Result {
+  return { status: 422, body: { error: blockerMessages(name)[blocker] ?? "This draft cannot be created yet.", blocker, ...(pricingLine ? { pricingLine } : {}) } };
 }
 function craDraft(row: Row, lines: DraftLine[], patch: { dueDate?: string; purchaseOrder?: string } = {}): InvoiceDraft {
   const period = monthPeriod(ym(row.period_month));
@@ -347,7 +361,7 @@ export async function listInvoices(ctx: LifecycleCtx, refresh: boolean, params: 
   if (isConfigured(ctx.settings, ctx.settings.issueWith) && refresh) {
     try { lastSyncedAt = await syncInvoices(ctx); } catch (error) {
       console.error("[invoicing] sync failed", error);
-      syncError = error instanceof ProviderError || error instanceof HttpError ? error.message : "Could not refresh invoices from Qonto.";
+      syncError = error instanceof ProviderError || error instanceof HttpError ? error.message : `Could not refresh invoices from ${nameOf(ctx.settings.issueWith)}.`;
     }
   }
   // Names are joined on every row first: search matches client, project and consultant names.
@@ -368,12 +382,20 @@ export async function invoiceDetail(ctx: LifecycleCtx, id: string) {
   ]);
   // Recipients for the Send confirmation; best effort.
   let recipients: string[] | null = null;
-  if ((invoice.status === "finalized" || invoice.status === "paid") && invoice.provider_invoice_id && isConfigured(ctx.settings, ctx.settings.issueWith)) {
-    try { recipients = (await ctx.provider().getInvoice(invoice.provider_invoice_id)).clientEmails; } catch { recipients = null; }
+  if ((invoice.status === "finalized" || invoice.status === "paid") && invoice.provider_invoice_id && isConfigured(ctx.settings, invoice.provider)) {
+    try { recipients = (await ctx.provider(invoice.provider).getInvoice(invoice.provider_invoice_id)).clientEmails; } catch { recipients = null; }
   }
   const [decorated] = await decorate(ctx, [invoice]);
   const consultants = invoice.source === "imported" && invoice.project_id ? await projectConsultants(ctx, invoice.project_id) : [];
   return { invoice: decorated, lines, events, recipients, consultants };
+}
+
+// The invoice's PDF: Qonto's stored link, else a fresh one from the provider (Pennylane's expires, never stored).
+export async function invoicePdf(ctx: LifecycleCtx, id: string): Promise<{ url: string | null }> {
+  const row = await loadInvoice(ctx, id);
+  if (row.provider === "qonto" && row.invoice_url) return { url: row.invoice_url };
+  if (!row.provider_invoice_id) return { url: null };
+  return { url: (await ctx.provider(row.provider).getInvoice(row.provider_invoice_id)).invoiceUrl ?? null };
 }
 
 // Everyone ever staffed on the project, by name: the consultants an imported invoice can be assigned to.
@@ -457,18 +479,21 @@ export async function createDraft(ctx: LifecycleCtx, input: { projectId: string;
   const existing = await findCraInvoice(ctx, projectId, employeeId, month);
   if (existing) return { status: 200, body: { invoice: existing, lines: await loadLines(ctx, existing.id), existing: true } };
 
-  const src = await loadSources(ctx, { from: month, to: month, projectId, employeeId });
+  const issueWith = settings.issueWith;
+  const name = nameOf(issueWith);
+  const src = await loadSources(ctx, { from: month, to: month, projectId, employeeId, provider: issueWith });
   const { project, cra, built } = buildFor(src, projectId, employeeId, month);
-  if (!built.ok) return blocked(built.blocker, built.pricingLine);
+  if (!built.ok) return blocked(name, built.blocker, built.pricingLine);
   const billedClientId = project.intermediary_client_id ?? project.client_id;
   const link = src.clientLinks.find((l) => l.client_id === billedClientId);
-  if (!link) return blocked("client_not_linked");
+  if (!link) return blocked(name, "client_not_linked");
+  const p = ctx.provider(issueWith);
 
   const issueDate = parisToday(ctx.now());
   const dueDate = addDays(issueDate, settings.dueDays);
   const currency = project.currency || "EUR";
   const inserted = await client.from("invoices").insert({
-    provider: settings.issueWith, status: "draft", source: "cra", project_id: projectId, employee_id: employeeId,
+    provider: issueWith, status: "draft", source: "cra", project_id: projectId, employee_id: employeeId,
     period_month: `${month}-01`, cra_version: cra.version, billed_client_id: billedClientId, provider_client_id: link.provider_client_id,
     issue_date: issueDate, due_date: dueDate, currency, purchase_order: "",
     total_ht: built.totals.ht, total_vat: built.totals.vat, total_ttc: built.totals.ttc, created_by: ctx.actor,
@@ -486,25 +511,25 @@ export async function createDraft(ctx: LifecycleCtx, input: { projectId: string;
 
   let remote: ProviderInvoice;
   try {
-    remote = await ctx.provider().createDraft(craDraft(row, lines));
+    remote = await p.createDraft(craDraft(row, lines));
   } catch (error) {
     await client.from("invoices").delete().eq("id", row.id);
-    return { status: 502, body: { error: error instanceof ProviderError ? error.message : "Qonto did not create the draft. Please try again." } };
+    return { status: 502, body: { error: error instanceof ProviderError ? error.message : `${name} did not create the draft. Please try again.` } };
   }
 
   const saved = await updateInvoice(ctx, row.id, {
-    provider_invoice_id: remote.id, number: remote.number, invoice_url: remote.invoiceUrl, ...totalsPatch(remote),
+    provider_invoice_id: remote.id, number: remote.number, invoice_url: storableUrl(issueWith, remote), ...totalsPatch(remote),
   });
   if (!saved) {
     // Without the provider id our row is useless: undo both sides so a retry starts clean.
-    try { await ctx.provider().deleteDraft(remote.id); } catch { /* the next sync imports it */ }
+    try { await p.deleteDraft(remote.id); } catch { /* the next sync imports it */ }
     await client.from("invoices").delete().eq("id", row.id);
     return { status: 502, body: { error: "The draft could not be saved. Please try again." } };
   }
   const warnings: string[] = [];
   const lineInsert = await client.from("invoice_lines").insert(lineRows(row.id, built.lines));
   if (lineInsert.error) warnings.push("The draft lines could not be saved here; regenerate the draft.");
-  const drift = totalsWarning(remote, lines);
+  const drift = totalsWarning(name, remote, lines);
   if (drift) warnings.push(drift);
   await record(ctx, row.id, "create_draft", { provider_invoice_id: remote.id, cra_version: cra.version, total_ttc: remote.totalTtc }, warnings);
   return { status: 200, body: withWarnings({ invoice: saved, lines: await loadLines(ctx, row.id) }, warnings) };
@@ -530,7 +555,8 @@ export async function updateDraft(
     const base = storedLine(s);
     return e ? { ...base, quantity: e.quantity, unitPrice: e.unitPrice, description: e.description } : base;
   });
-  const remote = await ctx.provider().updateDraft(row.provider_invoice_id, craDraft(row, merged, input));
+  const name = nameOf(row.provider);
+  const remote = await ctx.provider(row.provider).updateDraft(row.provider_invoice_id, craDraft(row, merged, input));
 
   const warnings: string[] = [];
   const saved = await updateInvoice(ctx, row.id, { due_date: input.dueDate, purchase_order: input.purchaseOrder, ...totalsPatch(remote) });
@@ -540,8 +566,8 @@ export async function updateDraft(
       .update({ description: merged[i].description, quantity: Number(merged[i].quantity), unit_price: Number(merged[i].unitPrice) }).eq("id", s.id);
     if (error) linesSaved = false;
   }
-  if (!linesSaved) warnings.push("Qonto was updated but the local copy could not be saved. Reload before editing again.");
-  const drift = totalsWarning(remote, merged);
+  if (!linesSaved) warnings.push(`${name} was updated but the local copy could not be saved. Reload before editing again.`);
+  const drift = totalsWarning(name, remote, merged);
   if (drift) warnings.push(drift);
   await record(ctx, row.id, "update_draft", { due_date: input.dueDate, purchase_order: input.purchaseOrder, total_ttc: remote.totalTtc }, warnings);
   return { status: 200, body: withWarnings({ invoice: saved ?? row, lines: await loadLines(ctx, row.id) }, warnings) };
@@ -551,18 +577,20 @@ export async function regenerateDraft(ctx: LifecycleCtx, input: { invoiceId: str
   const row = await loadInvoice(ctx, input.invoiceId);
   editableDraft(row);
   const month = ym(row.period_month);
-  const src = await loadSources(ctx, { from: month, to: month, projectId: row.project_id, employeeId: row.employee_id });
+  const name = nameOf(row.provider);
+  // The draft's own provider's services, whichever provider new drafts go to.
+  const src = await loadSources(ctx, { from: month, to: month, projectId: row.project_id, employeeId: row.employee_id, provider: row.provider });
   const { cra, built } = buildFor(src, row.project_id, row.employee_id, month);
-  if (!built.ok) return blocked(built.blocker, built.pricingLine);
+  if (!built.ok) return blocked(name, built.blocker, built.pricingLine);
   const lines = built.lines.map(toDraftLine);
-  const remote = await ctx.provider().updateDraft(row.provider_invoice_id, craDraft(row, lines));
+  const remote = await ctx.provider(row.provider).updateDraft(row.provider_invoice_id, craDraft(row, lines));
 
   const warnings: string[] = [];
   const saved = await updateInvoice(ctx, row.id, { cra_version: cra.version, ...totalsPatch(remote) });
   const removed = await ctx.client.from("invoice_lines").delete().eq("invoice_id", row.id);
   const added = removed.error ? removed : await ctx.client.from("invoice_lines").insert(lineRows(row.id, built.lines));
-  if (!saved || added.error) warnings.push("Qonto was updated but the local copy could not be saved. Reload before editing again.");
-  const drift = totalsWarning(remote, lines);
+  if (!saved || added.error) warnings.push(`${name} was updated but the local copy could not be saved. Reload before editing again.`);
+  const drift = totalsWarning(name, remote, lines);
   if (drift) warnings.push(drift);
   await record(ctx, row.id, "regenerate_draft", { cra_version: cra.version, total_ttc: remote.totalTtc }, warnings);
   return { status: 200, body: withWarnings({ invoice: saved ?? row, lines: await loadLines(ctx, row.id) }, warnings) };
@@ -572,34 +600,35 @@ export async function deleteDraft(ctx: LifecycleCtx, input: { invoiceId: string 
   const row = await loadInvoice(ctx, input.invoiceId);
   if (row.status !== "draft") return { status: 409, body: { error: "Only drafts can be deleted. Cancel a validated invoice instead." } };
   if (row.provider_invoice_id) {
-    try { await ctx.provider().deleteDraft(row.provider_invoice_id); } catch (error) {
+    try { await ctx.provider(row.provider).deleteDraft(row.provider_invoice_id); } catch (error) {
       if (!(error instanceof ProviderError && error.status === 404)) throw error;
     }
   }
   // Lines and events go with the row (on delete cascade), so no event is kept for a deletion.
   const { error } = await ctx.client.from("invoices").delete().eq("id", row.id);
-  if (error) throw new HttpError("The draft was deleted in Qonto but not here. Refresh the invoices list.", 502);
+  if (error) throw new HttpError(`The draft was deleted in ${nameOf(row.provider)} but not here. Refresh the invoices list.`, 502);
   return { status: 200, body: { deleted: true } };
 }
 
 export async function finalizeInvoice(ctx: LifecycleCtx, input: { invoiceId: string }): Promise<Result> {
   const row = await loadInvoice(ctx, input.invoiceId);
   if (row.status !== "draft" || !row.provider_invoice_id) return { status: 409, body: { error: "Only drafts can be validated." } };
-  const p = ctx.provider();
+  const p = ctx.provider(row.provider);
+  const name = nameOf(row.provider);
   const id = row.provider_invoice_id;
   const remote = await confirmed(
     () => p.finalize(id), () => p.getInvoice(id),
     (r) => (r.status === "finalized" || r.status === "paid") && !!r.number,
-    "Qonto did not confirm the validation. Refresh the invoices list before trying again.",
+    `${name} did not confirm the validation. Refresh the invoices list before trying again.`,
   );
   const patch = {
     status: remote.status, number: remote.number, finalized_at: remote.finalizedAt ?? ctx.now().toISOString(),
-    invoice_url: remote.invoiceUrl, issue_date: remote.issueDate ?? row.issue_date, due_date: remote.dueDate ?? row.due_date,
+    invoice_url: storableUrl(row.provider, remote), issue_date: remote.issueDate ?? row.issue_date, due_date: remote.dueDate ?? row.due_date,
     ...totalsPatch(remote),
   };
   const warnings: string[] = [];
   const saved = await updateInvoice(ctx, row.id, patch);
-  if (!saved) warnings.push("The invoice was validated in Qonto but could not be saved here. Refresh the invoices list.");
+  if (!saved) warnings.push(`The invoice was validated in ${name} but could not be saved here. Refresh the invoices list.`);
   await record(ctx, row.id, "finalize", { number: remote.number, total_ttc: remote.totalTtc }, warnings);
   return { status: 200, body: withWarnings({ invoice: saved ?? { ...row, ...patch } }, warnings) };
 }
@@ -608,10 +637,10 @@ export async function sendInvoice(ctx: LifecycleCtx, input: { invoiceId: string;
   const row = await loadInvoice(ctx, input.invoiceId);
   if ((row.status !== "finalized" && row.status !== "paid") || !row.provider_invoice_id) return { status: 409, body: { error: "Validate the invoice before sending it." } };
   if (row.sent_at && !input.resend) return { status: 409, body: { error: "This invoice was already sent.", sentAt: row.sent_at } };
-  const p = ctx.provider();
+  const p = ctx.provider(row.provider);
   const remote = await p.getInvoice(row.provider_invoice_id);
   const to = remote.clientEmails ?? [];
-  if (!to.length) return { status: 422, body: { error: NO_EMAIL } };
+  if (!to.length) return { status: 422, body: { error: `This client has no invoice email in ${nameOf(row.provider)}.` } };
   const number = remote.number ?? row.number;
   if (!number) return { status: 409, body: { error: "This invoice has no number yet. Refresh the invoices list." } };
   const month = ym(row.period_month) || ym(remote.periodStart) || ym(remote.issueDate ?? row.issue_date);
@@ -620,7 +649,14 @@ export async function sendInvoice(ctx: LifecycleCtx, input: { invoiceId: string;
     subject: `Facture ${number} — Quicksort`,
     body: `Bonjour,\n\nVeuillez trouver ci-joint la facture ${number} pour la période ${monthLabelFr(month)}.\n\nCordialement,\nQuicksort`,
   };
-  await p.send(row.provider_invoice_id, message);
+  // Pennylane ignores subject and body (its own email template); Qonto uses them.
+  try {
+    await p.send(row.provider_invoice_id, message, { resend: input.resend });
+  } catch (error) {
+    // The provider's own already-sent guard (Pennylane): a conflict, not an outage.
+    if (error instanceof ProviderError && error.status === 409) return { status: 409, body: { error: error.message } };
+    throw error;
+  }
 
   // The email is out: from here on, never fail the request (a retry would send it twice).
   const warnings: string[] = [];
@@ -634,22 +670,24 @@ export async function sendInvoice(ctx: LifecycleCtx, input: { invoiceId: string;
 export async function cancelInvoice(ctx: LifecycleCtx, input: { invoiceId: string }): Promise<Result> {
   const row = await loadInvoice(ctx, input.invoiceId);
   if (row.status !== "finalized" || !row.provider_invoice_id) return { status: 409, body: { error: "Only validated, unpaid invoices can be canceled." } };
-  const p = ctx.provider();
+  const p = ctx.provider(row.provider);
+  const name = nameOf(row.provider);
+  if (!p.canCancel) return { status: 409, body: { error: `Cancel this invoice in ${name} with a credit note.` } };
   const id = row.provider_invoice_id;
   const remote = await confirmed(
     () => p.cancel(id), () => p.getInvoice(id), (r) => r.status === "canceled",
-    "Qonto did not confirm the cancellation. Refresh the invoices list before trying again.",
+    `${name} did not confirm the cancellation. Refresh the invoices list before trying again.`,
   );
   const warnings: string[] = [];
   const saved = await updateInvoice(ctx, row.id, { status: "canceled", ...totalsPatch(remote) });
-  if (!saved) warnings.push("The invoice was canceled in Qonto but could not be saved here. Refresh the invoices list.");
+  if (!saved) warnings.push(`The invoice was canceled in ${name} but could not be saved here. Refresh the invoices list.`);
   await record(ctx, row.id, "cancel", { number: row.number }, warnings);
   return { status: 200, body: withWarnings({ invoice: saved ?? { ...row, status: "canceled" } }, warnings) };
 }
 
 export async function assignInvoice(ctx: LifecycleCtx, input: { invoiceId: string; projectId: string | null; ignored?: boolean }): Promise<Result> {
   const row = await loadInvoice(ctx, input.invoiceId);
-  if (row.source !== "imported") return { status: 409, body: { error: "Only invoices imported from Qonto can be reassigned." } };
+  if (row.source !== "imported") return { status: 409, body: { error: `Only invoices imported from ${nameOf(row.provider)} can be reassigned.` } };
   if (input.projectId) {
     const project = await maybeOne(ctx.client.from("sales_projects").select("id").eq("id", input.projectId).maybeSingle(), "Could not read the project.");
     if (!project) return { status: 404, body: { error: "Project not found." } };
@@ -692,12 +730,12 @@ export async function assignConsultant(ctx: LifecycleCtx, input: { invoiceId: st
   return { status: 200, body: withWarnings({ invoice: decorated }, warnings) };
 }
 
-// Link a Qonto import to a CRA consultant-month: it then covers that month instead of a CRA draft.
+// Link an imported invoice to a CRA consultant-month: it then covers that month instead of a CRA draft.
 export async function linkInvoice(
   ctx: LifecycleCtx, input: { invoiceId: string; projectId: string; employeeId: string; month: string },
 ): Promise<Result> {
   const row = await loadInvoice(ctx, input.invoiceId);
-  if (row.source !== "imported") return { status: 409, body: { error: "Only invoices imported from Qonto can be linked to a CRA." } };
+  if (row.source !== "imported") return { status: 409, body: { error: `Only invoices imported from ${nameOf(row.provider)} can be linked to a CRA.` } };
   if (row.status === "canceled") return { status: 409, body: { error: "A canceled invoice cannot cover a CRA." } };
   if (!(await projectConsultants(ctx, input.projectId)).some((c) => c.id === input.employeeId)) {
     return { status: 400, body: { error: "This consultant is not staffed on that project." } };

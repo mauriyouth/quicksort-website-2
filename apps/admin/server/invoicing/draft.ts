@@ -5,7 +5,7 @@ export type CraEntry = { day: string; part: "full" | "am" | "pm"; status: string
 export type AssignmentRef = { project_id: string; employee_id: string; pricing_line: string; start_date: string; end_date: string | null; status: string };
 export type ProjectRef = { id: string; tjm_profiles: unknown; currency: string };
 export type ExtensionRef = { start_date: string | null; status: string; tjm_profiles: unknown };
-export type ProductRef = { title: string; description: string; unit: string; vat_rate: number };
+export type ProductRef = { title: string; description: string; unit: string; vat_rate: number; vat_code: string | null };
 export type BuiltLine = DraftLine & { pricingLine: string; computedQuantity: number; computedUnitPrice: number };
 export type DraftResult =
   | { ok: true; lines: BuiltLine[]; totals: { ht: string; vat: string; ttc: string } }
@@ -131,6 +131,8 @@ export function buildDraftLines(input: {
       unit: product.unit,
       unitPrice: g.rate.toFixed(2),
       vatRate: String(product.vat_rate),
+      // Pennylane links carry the product's VAT code: never derived from the rate.
+      ...(product.vat_code ? { vatCode: product.vat_code } : {}),
       pricingLine: g.pricingLine,
       computedQuantity: g.qty,
       computedUnitPrice: g.rate,

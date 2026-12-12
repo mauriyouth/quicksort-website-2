@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { ProviderError } from "../server/invoicing/provider.ts";
+import { PROVIDER_NAMES, ProviderError } from "../server/invoicing/provider.ts";
 import type { InvoicingProvider, ProviderId } from "../server/invoicing/provider.ts";
 import { encryptCredentials, loadInvoicingSettings, isConfigured, providersFromSettings } from "../server/invoicing/settings.ts";
 import * as lifecycle from "../server/invoicing/lifecycle.ts";
@@ -15,7 +15,7 @@ type Response = { setHeader(name: string, value: string): void; status(code: num
 type Deps = { createClient: typeof createClient; createProviders: typeof providersFromSettings; now?: () => Date };
 type Ctx = {
   client: SupabaseClient; userId: string; deps: Deps; settings: Awaited<ReturnType<typeof loadInvoicingSettings>>;
-  provider: () => InvoicingProvider; query: Record<string, string | undefined>; life: LifecycleCtx;
+  provider: (id?: ProviderId) => InvoicingProvider; query: Record<string, string | undefined>; life: LifecycleCtx;
 };
 type Result = { status: number; body: unknown };
 
@@ -33,7 +33,8 @@ const listQuery = z.object({
   group: z.enum(["month", "client"]).default("month"),
 });
 
-const NOT_CONFIGURED = "Connect Qonto in Invoicing settings first.";
+const notConfigured = (id: ProviderId) => `Connect ${PROVIDER_NAMES[id]} in Invoicing settings first.`;
+const providerId = z.enum(["qonto", "pennylane"]);
 
 const saveSettings = z.object({
   action: z.literal("save_settings"),
@@ -49,16 +50,20 @@ const saveSettings = z.object({
 });
 const linkClient = z.object({
   action: z.literal("link_client"),
+  provider: providerId.optional(),
   clientId: z.uuid(),
   providerClientId: z.string().trim().min(1).max(200).nullable(),
   providerClientName: z.string().trim().max(300).default(""),
 });
 const product = z.object({
   id: z.string().min(1).max(200), title: z.string().max(500), description: z.string().max(5000),
-  unit: z.string().max(50).nullable(), unitPrice: z.string().nullable().optional(), vatRate: z.string().regex(/^(0(\.\d+)?|1(\.0+)?)$/),
+  unit: z.string().max(50).nullable(), unitPrice: z.string().nullable().optional(),
+  // null: a Pennylane VAT code we have no rate for.
+  vatRate: z.string().regex(/^(0(\.\d+)?|1(\.0+)?)$/).nullable(), vatCode: z.string().trim().min(1).max(50).optional(),
 });
 const linkProduct = z.object({
   action: z.literal("link_product"),
+  provider: providerId.optional(),
   projectId: z.uuid(),
   pricingLine: z.string().trim().min(1).max(300),
   product: product.nullable(),
@@ -93,6 +98,14 @@ const actionSchema = z.discriminatedUnion("action", [
   saveSettings, linkClient, linkProduct, createDraft, updateDraft, regenerateDraft, deleteDraft, finalize, send, cancel, assign, setPeriod, assignConsultant, linkInvoice, markPaidFromCredit,
 ]);
 
+// ?provider= on the link resources; defaults to the provider new invoices are issued with.
+function queryProvider(query: Record<string, string | undefined>, fallback: ProviderId): ProviderId {
+  if (!query.provider) return fallback;
+  const parsed = providerId.safeParse(query.provider);
+  if (!parsed.success) throw new HttpError("Unknown invoicing provider.", 400);
+  return parsed.data;
+}
+
 function fail(error: { message?: string } | null | undefined, fallback: string): never {
   if (error) throw new Error(error.message || fallback);
   throw new Error(fallback);
@@ -104,12 +117,13 @@ const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const { secret: _s, stagingToken: _t, pennylaneToken: _p, ...visible } = settings;
     return visible;
   },
-  async "provider-clients"({ client, provider }) {
-    const [clients, links] = await Promise.all([provider().listClients(), client.from("invoicing_client_links").select("*")]);
+  async "provider-clients"({ client, provider, settings, query }) {
+    const id = queryProvider(query, settings.issueWith);
+    const [clients, links] = await Promise.all([provider(id).listClients(), client.from("invoicing_client_links").select("*").eq("provider", id)]);
     if (links.error) fail(links.error, "Could not read client links.");
     return { clients, links: links.data ?? [] };
   },
-  async "provider-products"({ provider }) { return { products: await provider().listProducts() }; },
+  async "provider-products"({ provider, settings, query }) { return { products: await provider(queryProvider(query, settings.issueWith)).listProducts() }; },
   async "payment-accounts"({ provider }) { return { accounts: await provider().listPaymentAccounts() }; },
   async month({ life, query }) {
     if (!MONTH.test(query.month ?? "")) throw new HttpError("Choose a month (YYYY-MM).", 400);
@@ -128,6 +142,10 @@ const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   async invoice({ life, query }) {
     if (!query.id) throw new HttpError("Choose an invoice.", 400);
     return lifecycle.invoiceDetail(life, query.id);
+  },
+  async "invoice-pdf"({ life, query }) {
+    if (!query.id) throw new HttpError("Choose an invoice.", 400);
+    return lifecycle.invoicePdf(life, query.id);
   },
   async payments({ life }) { return payments.paymentsOverview(life); },
   async project({ life, query }) {
@@ -171,30 +189,41 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
     if (result.error) fail(result.error, "Could not save invoicing settings.");
     return { status: 200, body: { saved: true } };
   },
-  async link_client({ client, userId, deps, settings }, input: z.infer<typeof linkClient>) {
+  async link_client({ client, userId, deps, settings, provider }, input: z.infer<typeof linkClient>) {
+    const id = input.provider ?? settings.issueWith;
+    provider(id); // refuses an unconnected provider
     if (input.providerClientId === null) {
-      const result = await client.from("invoicing_client_links").delete().eq("client_id", input.clientId);
+      const result = await client.from("invoicing_client_links").delete().eq("client_id", input.clientId).eq("provider", id);
       if (result.error) fail(result.error, "Could not remove the client link.");
       return { status: 200, body: { linked: false } };
     }
     const result = await client.from("invoicing_client_links").upsert({
-      client_id: input.clientId, provider: settings.issueWith, provider_client_id: input.providerClientId,
+      client_id: input.clientId, provider: id, provider_client_id: input.providerClientId,
       provider_client_name: input.providerClientName, linked_by: userId, linked_at: (deps.now?.() ?? new Date()).toISOString(),
-    }, { onConflict: "client_id" });
+    }, { onConflict: "client_id,provider" });
     if (result.error) fail(result.error, "Could not save the client link.");
     return { status: 200, body: { linked: true } };
   },
-  async link_product({ client, settings }, input: z.infer<typeof linkProduct>) {
+  async link_product({ client, settings, provider }, input: z.infer<typeof linkProduct>) {
+    const id = input.provider ?? settings.issueWith;
+    provider(id); // refuses an unconnected provider
     if (input.product === null) {
-      const result = await client.from("invoicing_product_links").delete().eq("project_id", input.projectId).eq("pricing_line", input.pricingLine);
+      const result = await client.from("invoicing_product_links").delete()
+        .eq("project_id", input.projectId).eq("pricing_line", input.pricingLine).eq("provider", id);
       if (result.error) fail(result.error, "Could not remove the product link.");
       return { status: 200, body: { linked: false } };
     }
     const p = input.product;
+    if (p.vatRate === null) {
+      if (id === "pennylane") return { status: 422, body: { error: `Pennylane VAT code ${p.vatCode ?? "(none)"} isn't supported yet.` } };
+      return { status: 400, body: { error: "Invalid invoicing request." } };
+    }
     const result = await client.from("invoicing_product_links").upsert({
-      project_id: input.projectId, pricing_line: input.pricingLine, provider: settings.issueWith, provider_product_id: p.id,
+      project_id: input.projectId, pricing_line: input.pricingLine, provider: id, provider_product_id: p.id,
       title: p.title, description: p.description, unit: p.unit, vat_rate: Number(p.vatRate),
-    }, { onConflict: "project_id,pricing_line" });
+      // The VAT code drafts send to Pennylane (Pennylane links only): never derived from the rate.
+      ...(id === "pennylane" ? { vat_code: p.vatCode ?? null } : {}),
+    }, { onConflict: "project_id,pricing_line,provider" });
     if (result.error) fail(result.error, "Could not save the product link.");
     return { status: 200, body: { linked: true } };
   },
@@ -233,10 +262,11 @@ export function createInvoicingHandler(deps: Deps = { createClient, createProvid
       const settings = await loadInvoicingSettings(client);
       const userId = String(identity.data);
       let cached: Partial<Record<ProviderId, InvoicingProvider>> | null = null;
-      const provider = () => {
-        if (!isConfigured(settings, settings.issueWith)) throw new HttpError(NOT_CONFIGURED, 409);
-        const found = (cached ??= deps.createProviders(settings))[settings.issueWith];
-        if (!found) throw new HttpError(NOT_CONFIGURED, 409);
+      // No id: the provider new invoices are issued with. An existing invoice passes its own.
+      const provider = (id: ProviderId = settings.issueWith) => {
+        if (!isConfigured(settings, id)) throw new HttpError(notConfigured(id), 409);
+        const found = (cached ??= deps.createProviders(settings))[id];
+        if (!found) throw new HttpError(notConfigured(id), 409);
         return found;
       };
       const query: Record<string, string | undefined> = {};
@@ -254,7 +284,8 @@ export function createInvoicingHandler(deps: Deps = { createClient, createProvid
       const parsed = actionSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid invoicing request." });
       const act = parsed.data.action;
-      if (!worksUnconfigured.has(act) && !isConfigured(settings, settings.issueWith)) return res.status(409).json({ error: NOT_CONFIGURED });
+      const anyConfigured = isConfigured(settings, "qonto") || isConfigured(settings, "pennylane");
+      if (!worksUnconfigured.has(act) && !anyConfigured) return res.status(409).json({ error: notConfigured(settings.issueWith) });
       const result = await actions[act](ctx, parsed.data);
       return res.status(result.status).json(result.body);
     } catch (error) {

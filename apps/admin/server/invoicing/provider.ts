@@ -1,4 +1,5 @@
 export type ProviderId = "qonto" | "pennylane";
+export const PROVIDER_NAMES: Record<ProviderId, string> = { qonto: "Qonto", pennylane: "Pennylane" };
 export type InvoiceStatus = "draft" | "finalized" | "paid" | "canceled";
 export type ProviderClient = { id: string; name: string; emails: string[]; vatNumber: string | null; taxId: string | null; currency: string };
 export type ProviderProduct = { id: string; title: string; description: string; unit: string | null; unitPrice: string | null; vatRate: string | null; vatCode?: string };

@@ -20,8 +20,8 @@ export async function syncWithSettings(client: SupabaseClient, deps: RunDeps = {
   const classifierSettings = await loadClassifierSettings(client);
   const fetchImpl = deps.fetch ?? fetch;
   const qonto = createQontoTransactions({
-    login: qontoSettings.login, secretKey: qontoSettings.secret, iban: qontoSettings.iban,
-    ...(qontoSettings.staging && qontoSettings.stagingToken ? { stagingToken: qontoSettings.stagingToken } : {}),
+    login: qontoSettings.qonto.login, secretKey: qontoSettings.secret, iban: qontoSettings.qonto.iban,
+    ...(qontoSettings.qonto.staging && qontoSettings.stagingToken ? { stagingToken: qontoSettings.stagingToken } : {}),
   }, fetchImpl);
   return (deps.runBankSync ?? runBankSync)({
     store: createSupabaseBankStore(client),

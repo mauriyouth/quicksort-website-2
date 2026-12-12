@@ -11,6 +11,7 @@ import type { DraftLine, InvoiceDraft, InvoicingProvider, ProviderInvoice } from
 import { linkCandidates, queryInvoices } from "./list.ts";
 import type { ListParams } from "./list.ts";
 import { reconcile } from "./sync.ts";
+import { isConfigured } from "./settings.ts";
 import type { InvoicingSettings } from "./settings.ts";
 
 export type LifecycleCtx = {
@@ -290,7 +291,7 @@ export async function syncInvoices(ctx: LifecycleCtx): Promise<string> {
   const now = ctx.now().toISOString();
   if (inserts.length) {
     const { error } = await client.from("invoices")
-      .upsert(inserts.map((r) => ({ ...r, provider: ctx.settings.provider })), { onConflict: "provider,provider_invoice_id", ignoreDuplicates: true });
+      .upsert(inserts.map((r) => ({ ...r, provider: ctx.settings.issueWith })), { onConflict: "provider,provider_invoice_id", ignoreDuplicates: true });
     if (error) throw new Error("Could not import invoices.", { cause: error });
   }
   for (const u of updates) {
@@ -343,7 +344,7 @@ export async function listInvoices(ctx: LifecycleCtx, refresh: boolean, params: 
   let lastSyncedAt = ctx.settings.lastSyncedAt;
   let syncError: string | null = null;
   // Qonto sync is manual (Refresh button): it pages through every remote invoice, too slow for each page load.
-  if (ctx.settings.hasSecret && refresh) {
+  if (isConfigured(ctx.settings, ctx.settings.issueWith) && refresh) {
     try { lastSyncedAt = await syncInvoices(ctx); } catch (error) {
       console.error("[invoicing] sync failed", error);
       syncError = error instanceof ProviderError || error instanceof HttpError ? error.message : "Could not refresh invoices from Qonto.";
@@ -367,7 +368,7 @@ export async function invoiceDetail(ctx: LifecycleCtx, id: string) {
   ]);
   // Recipients for the Send confirmation; best effort.
   let recipients: string[] | null = null;
-  if ((invoice.status === "finalized" || invoice.status === "paid") && invoice.provider_invoice_id && ctx.settings.hasSecret) {
+  if ((invoice.status === "finalized" || invoice.status === "paid") && invoice.provider_invoice_id && isConfigured(ctx.settings, ctx.settings.issueWith)) {
     try { recipients = (await ctx.provider().getInvoice(invoice.provider_invoice_id)).clientEmails; } catch { recipients = null; }
   }
   const [decorated] = await decorate(ctx, [invoice]);
@@ -467,7 +468,7 @@ export async function createDraft(ctx: LifecycleCtx, input: { projectId: string;
   const dueDate = addDays(issueDate, settings.dueDays);
   const currency = project.currency || "EUR";
   const inserted = await client.from("invoices").insert({
-    provider: settings.provider, status: "draft", source: "cra", project_id: projectId, employee_id: employeeId,
+    provider: settings.issueWith, status: "draft", source: "cra", project_id: projectId, employee_id: employeeId,
     period_month: `${month}-01`, cra_version: cra.version, billed_client_id: billedClientId, provider_client_id: link.provider_client_id,
     issue_date: issueDate, due_date: dueDate, currency, purchase_order: "",
     total_ht: built.totals.ht, total_vat: built.totals.vat, total_ttc: built.totals.ttc, created_by: ctx.actor,

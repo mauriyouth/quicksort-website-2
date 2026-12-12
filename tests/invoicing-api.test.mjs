@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createInvoicingHandler } from "../apps/admin/api/invoicing.ts";
-import { encryptCredentials } from "../apps/admin/server/invoicing/settings.ts";
-import { providerFromSettings } from "../apps/admin/server/invoicing/settings.ts";
+import { encryptCredentials, INVOICING_AAD } from "../apps/admin/server/invoicing/settings.ts";
+import { decryptSecret } from "../apps/admin/server/ai-settings.ts";
+import { providersFromSettings } from "../apps/admin/server/invoicing/settings.ts";
 import { ProviderError } from "../apps/admin/server/invoicing/provider.ts";
 
 process.env.SUPABASE_URL = "https://example.supabase.co";
@@ -125,10 +126,10 @@ function memoryClient(tables, ops, { failures = {}, hooks = {}, reads = [] } = {
   };
 }
 
-function fixture({ admin = true, saved = true, accountsError = null, productLinked = true, invoices = [], provider: overrides = {}, failures, hooks, lastSyncedAt = null } = {}) {
+function fixture({ admin = true, saved = true, pennylaneToken = null, secret = SECRET, accountsError = null, productLinked = true, invoices = [], provider: overrides = {}, failures, hooks, lastSyncedAt = null } = {}) {
   const tables = {
     user_roles: [{ user_id: "user-1", role: admin ? "admin" : "member" }],
-    invoicing_settings: saved ? [{ id: "default", provider: "qonto", encrypted_credentials: encryptCredentials({ secret: SECRET, stagingToken: null }), options: { login: "org", iban: "FR76", staging: false, due_days: 30 }, start_month: "2026-01-01", last_synced_at: lastSyncedAt }] : [],
+    invoicing_settings: saved ? [{ id: "default", provider: "qonto", encrypted_credentials: encryptCredentials({ secret, stagingToken: null, pennylaneToken }), options: { login: "org", iban: "FR76", staging: false, due_days: 30 }, start_month: "2026-01-01", last_synced_at: lastSyncedAt }] : [],
     employees: [{ id: EMP, person_id: "per-1", start_date: "2024-01-01", end_date: null }],
     hr_people: [{ id: "per-1", full_name: "Jane Doe" }],
     sales_projects: [
@@ -169,8 +170,9 @@ function fixture({ admin = true, saved = true, accountsError = null, productLink
   };
   const provider = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, typeof v === "function" ? (...args) => { calls.push({ name: k, args }); return v(...args); } : v]));
   const count = (name) => calls.filter((c) => c.name === name).length;
-  const handler = createInvoicingHandler({ createClient: () => client, createProvider: () => provider, now: () => new Date("2026-10-28T09:00:00Z") });
-  return { ops, tables, calls, reads, count, async request(method, { query, body } = {}) {
+  const created = [];
+  const handler = createInvoicingHandler({ createClient: () => client, createProviders: (s) => { created.push(s); return { qonto: provider, pennylane: provider }; }, now: () => new Date("2026-10-28T09:00:00Z") });
+  return { ops, tables, calls, created, reads, count, async request(method, { query, body } = {}) {
     const response = { code: 0, body: null, setHeader() {}, status(code) { this.code = code; return this; }, json(b) { this.body = b; } };
     await handler({ method, query, body, headers: { authorization: "Bearer t" } }, response);
     return response;
@@ -187,7 +189,9 @@ test("non-admin gets 403", async () => {
 test("settings never returns the secret", async () => {
   const r = await fixture().request("GET", { query: { resource: "settings" } });
   assert.equal(r.code, 200);
-  assert.equal(r.body.hasSecret, true);
+  assert.equal(r.body.qonto.configured, true);
+  assert.equal(r.body.pennylane.configured, false);
+  assert.equal(r.body.issueWith, "qonto");
   assert.equal(r.body.startMonth, "2026-01");
   const json = JSON.stringify(r.body);
   assert.ok(!json.includes(SECRET) && !json.includes("encrypted"));
@@ -219,8 +223,43 @@ test("link_product copies product fields", async () => {
   assert.equal(r.code, 200);
   assert.deepEqual(f.ops[0].value, { project_id: PROJECT, pricing_line: "Data Engineer", provider: "qonto", provider_product_id: "prod-1", title: "Prestation de conseil", description: "Assistance technique", unit: "jour", vat_rate: 0.2 });
 });
-test("providerFromSettings requires a secret", () => {
-  assert.throws(() => providerFromSettings({ login: "", iban: "", staging: false, secret: null, stagingToken: null }));
+const SETTINGS_BASE = { issueWith: "qonto", qonto: { login: "", iban: "", staging: false, configured: false }, pennylane: { configured: false }, dueDays: 30, startMonth: null, lastSyncedAt: null };
+test("providersFromSettings builds only connected providers", () => {
+  assert.deepEqual(providersFromSettings({ ...SETTINGS_BASE, secret: null, stagingToken: null, pennylaneToken: null }), {});
+  const both = providersFromSettings({ ...SETTINGS_BASE, secret: "s", stagingToken: null, pennylaneToken: "p" });
+  assert.deepEqual(Object.keys(both).sort(), ["pennylane", "qonto"]);
+});
+test("settings never exposes the Pennylane token", async () => {
+  const r = await fixture({ pennylaneToken: "pl-secret-token" }).request("GET", { query: { resource: "settings" } });
+  assert.equal(r.code, 200);
+  assert.equal(r.body.pennylane.configured, true);
+  assert.ok(!JSON.stringify(r.body).includes("pl-secret-token"));
+});
+test("save_settings tests and stores a Pennylane token", async () => {
+  const f = fixture();
+  const r = await f.request("POST", { body: { action: "save_settings", login: "org", pennylaneToken: "pl-new", issueWith: "pennylane", iban: "FR76", staging: false, dueDays: 30, startMonth: "2026-01" } });
+  assert.equal(r.code, 200);
+  assert.equal(f.count("listClients"), 1);
+  assert.equal(f.ops[0].value.options.issue_with, "pennylane");
+  const stored = JSON.parse(decryptSecret(f.ops[0].value.encrypted_credentials, INVOICING_AAD));
+  assert.deepEqual(stored, { secret: SECRET, stagingToken: null, pennylaneToken: "pl-new" });
+});
+test("save_settings refuses issueWith pennylane without a token", async () => {
+  const f = fixture();
+  const r = await f.request("POST", { body: { action: "save_settings", login: "org", issueWith: "pennylane", iban: "FR76", staging: false, dueDays: 30, startMonth: "2026-01" } });
+  assert.equal(r.code, 400);
+  assert.equal(r.body.error, "Connect Pennylane first.");
+  assert.equal(f.ops.length, 0);
+});
+test("save_settings refuses issueWith qonto without a secret", async () => {
+  const f = fixture({ secret: null, pennylaneToken: "p" });
+  const r = await f.request("POST", { body: { action: "save_settings", login: "org", issueWith: "qonto", iban: "FR76", staging: false, dueDays: 30, startMonth: "2026-01" } });
+  assert.equal(r.code, 400);
+  assert.equal(r.body.error, "Connect Qonto first.");
+});
+test("issueWith defaults to pennylane once connected", async () => {
+  const r = await fixture({ pennylaneToken: "p" }).request("GET", { query: { resource: "settings" } });
+  assert.equal(r.body.issueWith, "pennylane");
 });
 test("staging without a staging token is rejected and fails closed", async () => {
   const f = fixture();
@@ -228,7 +267,7 @@ test("staging without a staging token is rejected and fails closed", async () =>
   assert.equal(r.code, 400);
   assert.equal(r.body.error, "Add the Qonto staging token to use the sandbox.");
   assert.equal(f.ops.length, 0);
-  assert.throws(() => providerFromSettings({ login: "", iban: "", staging: true, secret: "s", stagingToken: null }), /staging token/);
+  assert.throws(() => providersFromSettings({ ...SETTINGS_BASE, qonto: { ...SETTINGS_BASE.qonto, staging: true }, secret: "s", stagingToken: null, pennylaneToken: null }), /staging token/);
 });
 test("link_product rejects an invalid vatRate", async () => {
   const f = fixture();

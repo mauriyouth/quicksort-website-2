@@ -2,8 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ProviderError } from "../server/invoicing/provider.ts";
-import type { InvoicingProvider } from "../server/invoicing/provider.ts";
-import { encryptCredentials, loadInvoicingSettings, providerFromSettings } from "../server/invoicing/settings.ts";
+import type { InvoicingProvider, ProviderId } from "../server/invoicing/provider.ts";
+import { encryptCredentials, loadInvoicingSettings, isConfigured, providersFromSettings } from "../server/invoicing/settings.ts";
 import * as lifecycle from "../server/invoicing/lifecycle.ts";
 import { HttpError } from "../server/invoicing/lifecycle.ts";
 import * as payments from "../server/invoicing/payments.ts";
@@ -12,7 +12,7 @@ import type { LifecycleCtx } from "../server/invoicing/lifecycle.ts";
 
 type Request = { method?: string; query?: Record<string, string | string[] | undefined>; headers: Record<string, string | string[] | undefined>; body: unknown };
 type Response = { setHeader(name: string, value: string): void; status(code: number): Response; json(body: unknown): void };
-type Deps = { createClient: typeof createClient; createProvider: typeof providerFromSettings; now?: () => Date };
+type Deps = { createClient: typeof createClient; createProviders: typeof providersFromSettings; now?: () => Date };
 type Ctx = {
   client: SupabaseClient; userId: string; deps: Deps; settings: Awaited<ReturnType<typeof loadInvoicingSettings>>;
   provider: () => InvoicingProvider; query: Record<string, string | undefined>; life: LifecycleCtx;
@@ -39,6 +39,8 @@ const saveSettings = z.object({
   action: z.literal("save_settings"),
   login: z.string().trim().max(200),
   secret: z.string().trim().min(1).max(500).optional(),
+  pennylaneToken: z.string().trim().min(1).max(500).optional(),
+  issueWith: z.enum(["qonto", "pennylane"]).optional(),
   stagingToken: z.string().trim().min(1).max(500).optional(),
   iban: z.string().trim().max(60),
   staging: z.boolean(),
@@ -99,7 +101,7 @@ function fail(error: { message?: string } | null | undefined, fallback: string):
 // GET ?resource=<name>
 const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   async settings({ settings }) {
-    const { secret: _s, stagingToken: _t, ...visible } = settings;
+    const { secret: _s, stagingToken: _t, pennylaneToken: _p, ...visible } = settings;
     return visible;
   },
   async "provider-clients"({ client, provider }) {
@@ -139,22 +141,32 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
   async save_settings({ client, userId, deps, settings }, input: z.infer<typeof saveSettings>) {
     const secret = input.secret ?? settings.secret;
     const stagingToken = input.stagingToken ?? settings.stagingToken;
+    const pennylaneToken = input.pennylaneToken ?? settings.pennylaneToken;
     if (input.staging && !stagingToken) return { status: 400, body: { error: "Add the Qonto staging token to use the sandbox." } };
-    if (input.secret) {
-      try {
-        await deps.createProvider({ login: input.login, iban: input.iban, staging: input.staging, secret: input.secret, stagingToken }).listPaymentAccounts();
-      } catch (error) {
-        if (error instanceof ProviderError) return { status: 400, body: { error: error.message } };
-        throw error;
+    const issueWith: ProviderId = input.issueWith ?? settings.issueWith;
+    if (issueWith === "pennylane" && !pennylaneToken) return { status: 400, body: { error: "Connect Pennylane first." } };
+    if (issueWith === "qonto" && !secret) return { status: 400, body: { error: "Connect Qonto first." } };
+    const base = { ...settings, qonto: { ...settings.qonto, login: input.login, iban: input.iban, staging: input.staging } };
+    try {
+      if (input.secret) {
+        const qonto = deps.createProviders({ ...base, secret: input.secret, stagingToken, pennylaneToken: null }).qonto;
+        await qonto?.listPaymentAccounts();
       }
+      if (input.pennylaneToken) {
+        const pennylane = deps.createProviders({ ...base, secret: null, stagingToken: null, pennylaneToken: input.pennylaneToken }).pennylane;
+        await pennylane?.listClients();
+      }
+    } catch (error) {
+      if (error instanceof ProviderError) return { status: 400, body: { error: error.message } };
+      throw error;
     }
     const now = (deps.now?.() ?? new Date()).toISOString();
     const row: Record<string, unknown> = {
       id: "default", provider: "qonto",
-      options: { login: input.login, iban: input.iban, staging: input.staging, due_days: input.dueDays },
+      options: { login: input.login, iban: input.iban, staging: input.staging, due_days: input.dueDays, issue_with: issueWith },
       start_month: `${input.startMonth}-01`, updated_by: userId, updated_at: now,
     };
-    if (secret && (input.secret || input.stagingToken)) row.encrypted_credentials = encryptCredentials({ secret, stagingToken });
+    if (input.secret || input.stagingToken || input.pennylaneToken) row.encrypted_credentials = encryptCredentials({ secret: secret ?? null, stagingToken, pennylaneToken });
     const result = await client.from("invoicing_settings").upsert(row, { onConflict: "id" });
     if (result.error) fail(result.error, "Could not save invoicing settings.");
     return { status: 200, body: { saved: true } };
@@ -166,7 +178,7 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
       return { status: 200, body: { linked: false } };
     }
     const result = await client.from("invoicing_client_links").upsert({
-      client_id: input.clientId, provider: settings.provider, provider_client_id: input.providerClientId,
+      client_id: input.clientId, provider: settings.issueWith, provider_client_id: input.providerClientId,
       provider_client_name: input.providerClientName, linked_by: userId, linked_at: (deps.now?.() ?? new Date()).toISOString(),
     }, { onConflict: "client_id" });
     if (result.error) fail(result.error, "Could not save the client link.");
@@ -180,7 +192,7 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
     }
     const p = input.product;
     const result = await client.from("invoicing_product_links").upsert({
-      project_id: input.projectId, pricing_line: input.pricingLine, provider: settings.provider, provider_product_id: p.id,
+      project_id: input.projectId, pricing_line: input.pricingLine, provider: settings.issueWith, provider_product_id: p.id,
       title: p.title, description: p.description, unit: p.unit, vat_rate: Number(p.vatRate),
     }, { onConflict: "project_id,pricing_line" });
     if (result.error) fail(result.error, "Could not save the product link.");
@@ -202,7 +214,7 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
 // Actions that work before a provider is connected.
 const worksUnconfigured = new Set(["save_settings"]);
 
-export function createInvoicingHandler(deps: Deps = { createClient, createProvider: providerFromSettings }) {
+export function createInvoicingHandler(deps: Deps = { createClient, createProviders: providersFromSettings }) {
   return async function handler(req: Request, res: Response) {
     res.setHeader("Cache-Control", "no-store");
     if (!["GET", "POST"].includes(req.method || "")) { res.setHeader("Allow", "GET, POST"); return res.status(405).json({ error: "Use GET or POST." }); }
@@ -220,10 +232,12 @@ export function createInvoicingHandler(deps: Deps = { createClient, createProvid
 
       const settings = await loadInvoicingSettings(client);
       const userId = String(identity.data);
-      let cached: InvoicingProvider | null = null;
+      let cached: Partial<Record<ProviderId, InvoicingProvider>> | null = null;
       const provider = () => {
-        if (!settings.secret) throw new HttpError(NOT_CONFIGURED, 409);
-        return (cached ??= deps.createProvider(settings));
+        if (!isConfigured(settings, settings.issueWith)) throw new HttpError(NOT_CONFIGURED, 409);
+        const found = (cached ??= deps.createProviders(settings))[settings.issueWith];
+        if (!found) throw new HttpError(NOT_CONFIGURED, 409);
+        return found;
       };
       const query: Record<string, string | undefined> = {};
       for (const [k, v] of Object.entries(req.query ?? {})) query[k] = Array.isArray(v) ? v[0] : v;
@@ -240,7 +254,7 @@ export function createInvoicingHandler(deps: Deps = { createClient, createProvid
       const parsed = actionSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid invoicing request." });
       const act = parsed.data.action;
-      if (!worksUnconfigured.has(act) && !settings.secret) return res.status(409).json({ error: NOT_CONFIGURED });
+      if (!worksUnconfigured.has(act) && !isConfigured(settings, settings.issueWith)) return res.status(409).json({ error: NOT_CONFIGURED });
       const result = await actions[act](ctx, parsed.data);
       return res.status(result.status).json(result.body);
     } catch (error) {

@@ -353,7 +353,9 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
   const { balances, error: balanceError } = useLeaveBalances([employee.id]);
   const cpLeft = balanceFor(balances, employee.id, 'cp');
   const rttLeft = balanceFor(balances, employee.id, 'rtt');
-  const dragRef = useRef<{ add: boolean } | null>(null);
+  // A drag selects every open day from where it started to the day under the
+  // pointer (calendar order), on top of what was selected before it began.
+  const dragRef = useRef<{ add: boolean; anchor: string; base: string[] } | null>(null);
   const anchorRef = useRef<string | null>(null);
   const draftKey = `quicksort:cra:${draftOwner}:${employee.id}:${month}`;
   const days = monthDays(month);
@@ -408,11 +410,12 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, draftStored]);
-  // Releasing the pointer anywhere (even outside the grid) ends a drag-select.
+  // Releasing the pointer anywhere (even outside the grid), or the browser taking it over for a scroll, ends a drag-select.
   useEffect(() => {
     const end = () => { dragRef.current = null; };
     window.addEventListener('pointerup', end);
-    return () => window.removeEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => { window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); };
   }, []);
 
   function changeEntries(next: Entry[]) {
@@ -464,7 +467,7 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
     setSelected(previous => previous.includes(iso) ? previous.filter(day => day !== iso) : [...previous, iso]);
     anchorRef.current = iso;
   }
-  function pressDay(iso: string, event: React.MouseEvent) {
+  function pressDay(iso: string, event: React.PointerEvent) {
     if (event.button !== 0) return;
     if (event.shiftKey && anchorRef.current) {
       const [from, to] = [anchorRef.current, iso].sort();
@@ -475,12 +478,22 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
     const add = !selected.includes(iso);
     setSelected(previous => add ? [...previous, iso] : previous.filter(day => day !== iso));
     anchorRef.current = iso;
-    dragRef.current = { add };
+    dragRef.current = { add, anchor: iso, base: selected };
   }
-  function dragDay(iso: string) {
+  function dragTo(iso: string) {
     const drag = dragRef.current;
-    if (!drag) return;
-    setSelected(previous => drag.add ? (previous.includes(iso) ? previous : [...previous, iso]) : previous.filter(day => day !== iso));
+    if (!drag || !selectable.has(iso)) return;
+    const [from, to] = [drag.anchor, iso].sort();
+    const range = new Set(cells.filter(cell => !cell.locked && cell.iso >= from && cell.iso <= to).map(cell => cell.iso));
+    setSelected(drag.add ? Array.from(new Set([...drag.base, ...range])) : drag.base.filter(day => !range.has(day)));
+    anchorRef.current = iso;
+  }
+  // Follow the pointer by hit-testing rather than per-cell enter events, so the
+  // range tracks wherever the pointer is, even after a fast move.
+  function dragMove(event: React.PointerEvent) {
+    if (!dragRef.current) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-day]');
+    if (target?.dataset.day) dragTo(target.dataset.day);
   }
   function keyToggle(iso: string) {
     // Keyboard activation (detail 0) — pointer presses already toggled on mouse down.
@@ -670,7 +683,7 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
             <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div>
             {weekends && <><div>Sat</div><div>Sun</div></>}
           </div>
-          <div className="grid gap-1.5 @lg:gap-2" style={gridColumns} onMouseLeave={() => { dragRef.current = null; }} onMouseUp={() => { dragRef.current = null; }}>
+          <div className="grid gap-1.5 select-none @lg:gap-2" style={gridColumns} onPointerMove={dragMove}>
             {cells.map(cell => {
               if (cell.out) {
                 return <button key={cell.iso} type="button" className={cn(CELL, 'border-transparent')} disabled aria-label={`Activity for ${cell.iso}: outside this month`}><span className={cn(CELL_NUM, 'text-faint')}>{cell.num}</span></button>;
@@ -699,8 +712,8 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
                 aria-pressed={isSelected}
                 aria-label={aria}
                 title={!withinEmployment(employee, cell.iso) ? 'Outside employment period' : undefined}
-                onMouseDown={event => pressDay(cell.iso, event)}
-                onMouseEnter={() => dragDay(cell.iso)}
+                data-day={cell.iso}
+                onPointerDown={event => pressDay(cell.iso, event)}
                 onClick={event => { if (event.detail === 0) keyToggle(cell.iso); }}>
                 <span className={CELL_NUM}>{cell.num}</span>
                 {lines.length > 0 && <span className="flex min-w-0 flex-col gap-1">

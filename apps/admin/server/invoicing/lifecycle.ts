@@ -285,16 +285,43 @@ export async function monthRows(ctx: LifecycleCtx, month: string) {
   return { rows: rowsForMonth(ctx, src, month) };
 }
 
-export async function syncInvoices(ctx: LifecycleCtx): Promise<string> {
+const SYNC_ORDER: ProviderId[] = ["qonto", "pennylane"];
+
+// Refreshes every connected provider; one failing never blocks the next. Errors come back as "<Name>: <message>".
+export async function syncInvoices(ctx: LifecycleCtx): Promise<{ syncedAt: string | null; errors: string[] }> {
+  const { client } = ctx;
+  const errors: string[] = [];
+  let synced = false;
+  const now = ctx.now().toISOString();
+  for (const id of SYNC_ORDER) {
+    if (!isConfigured(ctx.settings, id)) continue;
+    try {
+      await syncProvider(ctx, id, now);
+      synced = true;
+    } catch (error) {
+      console.error(`[invoicing] ${id} sync failed`, error);
+      const message = error instanceof ProviderError || error instanceof HttpError ? error.message : "Could not refresh invoices.";
+      errors.push(`${PROVIDER_NAMES[id]}: ${message}`);
+    }
+  }
+  if (!synced) return { syncedAt: null, errors };
+  const { error } = await client.from("invoicing_settings").update({ last_synced_at: now }).eq("id", "default");
+  if (error) throw new Error("Could not save the sync time.");
+  return { syncedAt: now, errors };
+}
+
+async function syncProvider(ctx: LifecycleCtx, id: ProviderId, now: string) {
   const { client } = ctx;
   // Read our rows before the remote list so a draft created meanwhile is never treated as vanished.
+  // Rows and client links are this provider's only: another provider's drafts are never "missing" from this list.
   const [existing, clientLinks, projects, extensions] = await Promise.all([
-    many(client.from("invoices").select("id,provider_invoice_id,status,project_id,source,ignored"), "Could not read invoices."),
-    many(client.from("invoicing_client_links").select("client_id,provider_client_id"), "Could not read client links."),
+    many(client.from("invoices").select("id,provider_invoice_id,status,project_id,source,ignored").eq("provider", id), "Could not read invoices."),
+    many(client.from("invoicing_client_links").select("client_id,provider_client_id").eq("provider", id), "Could not read client links."),
     many(client.from("sales_projects").select("id,title,pricing_model,client_id,intermediary_client_id,start_date,end_date"), "Could not read projects."),
     many(client.from("sales_project_extensions").select("project_id,status,end_date"), "Could not read extensions."),
   ]);
-  const remote = await ctx.provider().listInvoices(); // complete list: the adapter pages through everything
+  // Complete list: the adapter pages through everything. Pennylane's file URL expires, so it never reaches a row.
+  const remote = (await ctx.provider(id).listInvoices()).map((r) => ({ ...r, invoiceUrl: storableUrl(id, r) }));
   const { inserts, updates, removedDraftIds } = reconcile(existing as any, remote, {
     clientLinks: clientLinks as any,
     projects: projects.map((p) => ({
@@ -302,10 +329,9 @@ export async function syncInvoices(ctx: LifecycleCtx): Promise<string> {
       extension_end_dates: extensions.filter((x) => x.project_id === p.id && x.status === "signed").map((x) => x.end_date ?? null),
     })),
   });
-  const now = ctx.now().toISOString();
   if (inserts.length) {
     const { error } = await client.from("invoices")
-      .upsert(inserts.map((r) => ({ ...r, provider: ctx.settings.issueWith })), { onConflict: "provider,provider_invoice_id", ignoreDuplicates: true });
+      .upsert(inserts.map((r) => ({ ...r, provider: id })), { onConflict: "provider,provider_invoice_id", ignoreDuplicates: true });
     if (error) throw new Error("Could not import invoices.", { cause: error });
   }
   for (const u of updates) {
@@ -316,18 +342,15 @@ export async function syncInvoices(ctx: LifecycleCtx): Promise<string> {
     const { error } = await client.from("invoices").delete().in("id", removedDraftIds).eq("status", "draft");
     if (error) throw new Error("Could not remove deleted drafts.");
   }
-  await storeImportedLines(ctx, remote);
-  const { error } = await client.from("invoicing_settings").update({ last_synced_at: now }).eq("id", "default");
-  if (error) throw new Error("Could not save the sync time.");
-  return now;
+  await storeImportedLines(ctx, id, remote);
 }
 
-// Imported invoices keep Qonto's lines (title, description…), replaced on every sync. CRA lines are ours and untouched.
-async function storeImportedLines(ctx: LifecycleCtx, remote: ProviderInvoice[]) {
+// Imported invoices keep the provider's lines (title, description…), replaced on every sync. CRA lines are ours and untouched.
+async function storeImportedLines(ctx: LifecycleCtx, provider: ProviderId, remote: ProviderInvoice[]) {
   const ids = remote.map((r) => r.id);
   if (!ids.length) return;
   const rows = await many(
-    ctx.client.from("invoices").select("id,provider_invoice_id").eq("source", "imported").in("provider_invoice_id", ids),
+    ctx.client.from("invoices").select("id,provider_invoice_id").eq("source", "imported").eq("provider", provider).in("provider_invoice_id", ids),
     "Could not read invoices.",
   );
   if (!rows.length) return;
@@ -357,11 +380,15 @@ async function allInvoices(ctx: LifecycleCtx): Promise<Row[]> {
 export async function listInvoices(ctx: LifecycleCtx, refresh: boolean, params: ListParams) {
   let lastSyncedAt = ctx.settings.lastSyncedAt;
   let syncError: string | null = null;
-  // Qonto sync is manual (Refresh button): it pages through every remote invoice, too slow for each page load.
-  if (isConfigured(ctx.settings, ctx.settings.issueWith) && refresh) {
-    try { lastSyncedAt = await syncInvoices(ctx); } catch (error) {
+  // Sync is manual (Refresh button): it pages through every remote invoice, too slow for each page load.
+  if (refresh && SYNC_ORDER.some((id) => isConfigured(ctx.settings, id))) {
+    try {
+      const result = await syncInvoices(ctx);
+      lastSyncedAt = result.syncedAt ?? lastSyncedAt;
+      syncError = result.errors.join(" · ") || null;
+    } catch (error) {
       console.error("[invoicing] sync failed", error);
-      syncError = error instanceof ProviderError || error instanceof HttpError ? error.message : `Could not refresh invoices from ${nameOf(ctx.settings.issueWith)}.`;
+      syncError = "Could not save the refresh time.";
     }
   }
   // Names are joined on every row first: search matches client, project and consultant names.

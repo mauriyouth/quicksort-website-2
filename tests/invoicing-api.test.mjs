@@ -588,6 +588,46 @@ test("sync stores imported invoice lines, links by line title and leaves CRA lin
   await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
   assert.deepEqual(linesOf(imported.id), [[0, "Data Platform – revised", "", 2, 650]]);
 });
+test("a Qonto draft absent from Pennylane's list is not removed", async () => {
+  const f = fixture({
+    pennylaneToken: "pl",
+    invoices: [craInvoice(), plInvoice({ id: "inv-pl-gone", provider_invoice_id: "pl-gone" })],
+    provider: { listInvoices: async () => [remoteInvoice({ id: "q-1" })] },
+    pennylane: { listInvoices: async () => [] },
+  });
+  const r = await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
+  assert.equal(r.code, 200);
+  assert.deepEqual(f.tables.invoices.map((i) => i.id), ["inv-1"]);
+  assert.equal(f.count("listInvoices", "qonto"), 1);
+  assert.equal(f.count("listInvoices", "pennylane"), 1);
+});
+test("one provider failing does not block the other", async () => {
+  const f = fixture({
+    pennylaneToken: "pl",
+    invoices: [craInvoice()],
+    provider: { listInvoices: async () => [remoteInvoice({ id: "q-1", number: "F-7", status: "finalized" })] },
+    pennylane: { listInvoices: async () => { throw new ProviderError("Unauthorized", 401); } },
+  });
+  const r = await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
+  assert.equal(r.code, 200);
+  assert.equal(r.body.syncError, "Pennylane: Unauthorized");
+  assert.equal(f.tables.invoices.find((i) => i.id === "inv-1").number, "F-7");
+  assert.equal(f.tables.invoicing_settings[0].last_synced_at, "2026-10-28T09:00:00.000Z");
+});
+test("imported Pennylane invoices are stored with provider pennylane and auto-linked by client link", async () => {
+  const f = fixture({
+    pennylaneToken: "pl", issueWith: "pennylane",
+    pennylane: { listInvoices: async () => [remoteInvoice({ id: "q-1", clientId: "pl-1", status: "finalized", number: "PL-9", invoiceUrl: "https://pl.test/file?sig=1", lines: [{ title: "Mission", description: "", quantity: "1", unit: "jour", unitPrice: "650.00", vatRate: "0.2" }] })] },
+    provider: { listInvoices: async () => [remoteInvoice({ id: "q-1" })] },
+  });
+  f.tables.invoicing_client_links.push({ ...plClientLink });
+  const r = await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
+  assert.equal(r.code, 200);
+  const rows = f.tables.invoices.map((i) => [i.provider, i.provider_invoice_id, i.billed_client_id, i.invoice_url]);
+  assert.deepEqual(rows.sort(), [["pennylane", "q-1", CLIENT, null], ["qonto", "q-1", CLIENT, "https://qonto.test/i/q-1"]].sort());
+  const pl = f.tables.invoices.find((i) => i.provider === "pennylane");
+  assert.deepEqual(f.tables.invoice_lines.map((l) => l.invoice_id), [pl.id]);
+});
 test("invoices list skips sync when it ran less than 5 minutes ago", async () => {
   const f = fixture({ lastSyncedAt: "2026-10-28T08:57:00Z" });
   const r = await f.request("GET", { query: { resource: "invoices" } });

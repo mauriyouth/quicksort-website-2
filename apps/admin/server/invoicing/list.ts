@@ -21,7 +21,14 @@ export type ListParams = {
   page: number;
   perPage: number;
   group: "month" | "client"; // how the page is ordered and headed
+  sort: InvoiceSort | ""; // a column sort replaces the grouping with one flat list
+  dir: "asc" | "desc";
 };
+
+export const INVOICE_SORTS = ["number", "project", "issued", "amount", "status"] as const;
+export type InvoiceSort = (typeof INVOICE_SORTS)[number];
+// Status sorts by urgency: what needs chasing first.
+const STATUS_ORDER: StatusLabel[] = ["Overdue", "Validated", "Draft", "Paid", "Canceled"];
 
 type Sum = { count: number; ttc: number };
 
@@ -66,8 +73,27 @@ export function queryInvoices(all: Row[], p: ListParams, today: string) {
     clientKey(a).localeCompare(clientKey(b)) ||
     newestFirst(a, b);
   const groupKey = p.group === "client" ? clientKey : billingMonth;
-  const filtered = labelled.filter((x) => matchesStatus(x.s, p.status)).map((x) => x.i)
-    .sort(p.group === "client" ? byClient : newestFirst);
+  const filtered = labelled.filter((x) => matchesStatus(x.s, p.status))
+    .sort(p.sort ? byColumn(p.sort, p.dir) : (a, b) => (p.group === "client" ? byClient : newestFirst)(a.i, b.i))
+    .map((x) => x.i);
+
+  function byColumn(col: InvoiceSort, dir: "asc" | "desc") {
+    const sign = dir === "asc" ? 1 : -1;
+    const text = (v: unknown) => String(v ?? "").trim();
+    // Missing values (drafts without a number, no project, no date) stay last either way.
+    const blankLast = (a: string, b: string) => Number(!a) - Number(!b);
+    return (a: { i: Row; s: StatusLabel }, b: { i: Row; s: StatusLabel }) => {
+      let c = 0;
+      if (col === "amount") c = sign * (num(a.i.total_ttc) - num(b.i.total_ttc));
+      else if (col === "status") c = sign * (STATUS_ORDER.indexOf(a.s) - STATUS_ORDER.indexOf(b.s));
+      else {
+        const pick = (r: Row) => text(col === "number" ? r.number : col === "project" ? r.project_title : String(r.issue_date ?? "").slice(0, 10));
+        const [x, y] = [pick(a.i), pick(b.i)];
+        c = blankLast(x, y) || sign * x.localeCompare(y, "fr", { numeric: true, sensitivity: "base" });
+      }
+      return c || newestFirst(a.i, b.i) || text(a.i.id).localeCompare(text(b.i.id));
+    };
+  }
 
   const pages = Math.max(1, Math.ceil(filtered.length / p.perPage));
   const page = Math.min(Math.max(1, p.page), pages);
@@ -76,7 +102,7 @@ export function queryInvoices(all: Row[], p: ListParams, today: string) {
 
   // Group headers on this page (month or client) show the whole group's count and live total, even when it spans pages.
   const groups: Record<string, Sum> = {};
-  for (const key of new Set(invoices.map(groupKey))) {
+  for (const key of p.sort ? [] : new Set(invoices.map(groupKey))) {
     const inGroup = filtered.filter((i) => groupKey(i) === key);
     groups[key] = { count: inGroup.length, ttc: sum(inGroup.filter((i) => i.status !== "canceled")).ttc };
   }
@@ -98,6 +124,7 @@ export function queryInvoices(all: Row[], p: ListParams, today: string) {
       unassigned: sum(base.filter(isUnassigned)),
     },
     group: p.group,
+    sort: p.sort ? { by: p.sort, dir: p.dir } : null,
     groups,
     options: {
       clients: [...clients.entries()].sort((a, b) => a[1].localeCompare(b[1])),

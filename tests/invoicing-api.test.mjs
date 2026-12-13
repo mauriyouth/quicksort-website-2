@@ -546,6 +546,20 @@ test("invoices returns one filtered page with aggregates over the whole filtered
   assert.deepEqual(allByClient.body.invoices.map((i) => i.number), ["F-5", "F-4", "F-3", "F-2", "F-1", "F-6", "F-7"]);
   assert.deepEqual(allByClient.body.groups, { [CLIENT]: { count: 6, ttc: 600 }, "": { count: 1, ttc: 100 } });
   assert.equal((await f.request("GET", { query: { resource: "invoices", group: "year" } })).code, 400);
+  // A column sort replaces the grouping: one flat list, no group headers.
+  const byAmount = await f.request("GET", { query: { resource: "invoices", sort: "amount", dir: "desc" } });
+  assert.deepEqual(byAmount.body.sort, { by: "amount", dir: "desc" });
+  assert.deepEqual(byAmount.body.groups, {});
+  assert.equal(byAmount.body.invoices.length, 7);
+  const byIssued = await f.request("GET", { query: { resource: "invoices", sort: "issued", dir: "asc", perPage: "2" } });
+  assert.deepEqual(byIssued.body.invoices.map((i) => i.number), ["F-6", "F-1"]);
+  const byNumber = await f.request("GET", { query: { resource: "invoices", sort: "number", dir: "desc", perPage: "2" } });
+  assert.deepEqual(byNumber.body.invoices.map((i) => i.number), ["F-7", "F-6"]);
+  const byStatus = await f.request("GET", { query: { resource: "invoices", sort: "status", perPage: "1" } });
+  assert.deepEqual(byStatus.body.invoices.map((i) => i.number), ["F-7"]); // overdue first
+  const byProject = await f.request("GET", { query: { resource: "invoices", sort: "project", dir: "desc", perPage: "1" } });
+  assert.deepEqual(byProject.body.invoices.map((i) => i.number), ["F-6"]); // no project stays last
+  assert.equal((await f.request("GET", { query: { resource: "invoices", sort: "client" } })).code, 400);
   assert.equal((await f.request("GET", { query: { resource: "invoices", status: "Lost" } })).code, 400);
 });
 test("link-candidates lists unclaimed imports, same project first", async () => {

@@ -7,7 +7,7 @@ import { encryptCredentials, loadInvoicingSettings, isConfigured, providersFromS
 import * as lifecycle from "../server/invoicing/lifecycle.ts";
 import { HttpError } from "../server/invoicing/lifecycle.ts";
 import * as payments from "../server/invoicing/payments.ts";
-import { STATUS_FILTERS } from "../server/invoicing/list.ts";
+import { INVOICE_SORTS, STATUS_FILTERS } from "../server/invoicing/list.ts";
 import type { LifecycleCtx } from "../server/invoicing/lifecycle.ts";
 
 type Request = { method?: string; query?: Record<string, string | string[] | undefined>; headers: Record<string, string | string[] | undefined>; body: unknown };
@@ -31,6 +31,8 @@ const listQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   perPage: z.coerce.number().int().min(1).max(100).default(25),
   group: z.enum(["month", "client"]).default("month"),
+  sort: z.enum(["", ...INVOICE_SORTS]).default(""),
+  dir: z.enum(["asc", "desc"]).default("asc"),
 });
 
 const notConfigured = (id: ProviderId) => `Connect ${PROVIDER_NAMES[id]} in Invoicing settings first.`;

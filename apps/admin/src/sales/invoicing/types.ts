@@ -82,6 +82,9 @@ export type InvoiceDetail = {
   consultants?: { id: string; name: string }[];
 };
 type Sum = { count: number; ttc: number };
+export type InvoiceSort = "number" | "project" | "issued" | "amount" | "status";
+export type SortDir = "asc" | "desc";
+
 /** One page of the Invoices / Unassigned list, filtered and aggregated on the server. */
 export type InvoicesList = {
   invoices: Invoice[];
@@ -92,6 +95,8 @@ export type InvoicesList = {
   statusCounts: Record<StatusLabel | "all", number>;
   kpis: { paid: Sum; unpaid: Sum; overdue: Sum; unassigned: Sum };
   group: "month" | "client";
+  /** A column sort, when set, replaces the grouping: the page is one flat list and groups is empty. */
+  sort: { by: InvoiceSort; dir: SortDir } | null;
   /** Group headers on this page, keyed by billing month (YYYY-MM) or billed client id ("" = no client). */
   groups: Record<string, Sum>;
   options: { clients: [string, string][]; months: string[] };

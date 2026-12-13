@@ -1,7 +1,7 @@
-import { Fragment, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import {
-  AlertTriangle, ArrowUpRight, ChevronLeft, ChevronRight, FilePlus2, Plus, RefreshCw, RotateCcw, Search, Settings as SettingsIcon, X,
+  AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ChevronLeft, ChevronRight, FilePlus2, Plus, RefreshCw, RotateCcw, Search, Settings as SettingsIcon, X,
 } from "lucide-react";
 import { db, errorMessage } from "@quicksort/hr-db";
 import { cn } from "cn";
@@ -55,7 +55,7 @@ import {
   blockerLabel, dateTime, days, invoiceRowLabel, invoiceStatusLabel, money, monthLabel, parisToday, providerName, rate as rateLabel, rowOpener, previousMonth, shiftMonth, shortDate,
 } from "./format";
 import type { StatusLabel } from "./format";
-import type { DraftResponse, Invoice, InvoicesList, InvoicingSettings as Settings, InvoiceResponse, ToInvoiceRow } from "./types";
+import type { DraftResponse, Invoice, InvoiceSort, InvoicesList, SortDir, InvoicingSettings as Settings, InvoiceResponse, ToInvoiceRow } from "./types";
 
 type Tab = "to-invoice" | "invoices" | "unassigned" | "payments" | "settings";
 const BASE = "/sales/invoicing";
@@ -67,6 +67,9 @@ const isStatusFilter = (v: string | null): v is StatusFilter => v === "Unpaid" |
 const DAY_PARAM = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_PARAM = /^\d{4}-(0[1-9]|1[0-2])$/;
 const PER_PAGE = [25, 50, 100];
+const SORTS: InvoiceSort[] = ["number", "project", "issued", "amount", "status"];
+// First click: dates and amounts start with the biggest / newest, text columns A→Z.
+const firstDir = (c: InvoiceSort): SortDir => (c === "issued" || c === "amount" ? "desc" : "asc");
 type Panel = { invoiceId: string; craChanged: boolean; warning: string };
 
 const rowKey = (r: ToInvoiceRow) => `${r.projectId}:${r.employeeId}`;
@@ -173,11 +176,19 @@ export function Invoicing() {
   const statusFilter: StatusFilter | "" = isStatusFilter(statusParam) ? statusParam : "";
   const clientFilter = urlParam("client", (v) => v.length <= 100);
   const monthFilter = urlParam("month", (v) => MONTH_PARAM.test(v));
-  const dateFrom = urlParam("from", (v) => DAY_PARAM.test(v));
-  const dateTo = urlParam("to", (v) => DAY_PARAM.test(v));
+  const urlFrom = urlParam("from", (v) => DAY_PARAM.test(v));
+  const urlTo = urlParam("to", (v) => DAY_PARAM.test(v));
+  // Invoices open on the current year; "All time" is written as range=all so it survives a reload.
+  const allTime = params.get("range") === "all";
+  const yearByDefault = tab === "invoices" && !urlFrom && !urlTo && !allTime && !monthFilter;
+  const thisYear = parisToday().slice(0, 4);
+  const dateFrom = yearByDefault ? `${thisYear}-01-01` : urlFrom;
+  const dateTo = yearByDefault ? `${thisYear}-12-31` : urlTo;
   const page = Math.max(1, Math.floor(Number(params.get("page")) || 1));
   const perPageParam = Number(params.get("perPage"));
   const perPage = PER_PAGE.includes(perPageParam) ? perPageParam : PER_PAGE[0];
+  const sortBy = urlParam("sort", (v) => SORTS.includes(v as InvoiceSort)) as InvoiceSort | "";
+  const sortDir: SortDir = sortBy ? (params.get("dir") === "asc" || params.get("dir") === "desc" ? params.get("dir") as SortDir : firstDir(sortBy)) : "asc";
   // Write filters to the URL. Any change but the page itself sends the list back to page 1.
   const setFilters = useCallback((patch: Record<string, string | number>) => {
     const next = new URLSearchParams(location.search);
@@ -192,13 +203,22 @@ export function Invoicing() {
   const setStatusFilter = (v: StatusFilter | "") => setFilters({ status: v });
   const setClientFilter = (v: string) => setFilters({ client: v });
   const setMonthFilter = (v: string) => setFilters({ month: v });
-  const setDateFrom = (v: string) => setFilters({ from: v });
-  const setDateTo = (v: string) => setFilters({ to: v });
+  // Write both ends so editing one does not fall back to the default year; clearing both means all time.
+  const setRange = (from: string, to: string) => setFilters({ from, to, range: from || to ? "" : "all" });
+  const setDateFrom = (v: string) => setRange(v, dateTo);
+  const setDateTo = (v: string) => setRange(dateFrom, v);
   const setPage = (n: number) => setFilters({ page: n });
   const setPerPage = (n: number) => setFilters({ perPage: n });
+  // Each click on a column: first direction, then the other, then back to the grouped view.
+  const toggleSort = (c: InvoiceSort) => {
+    if (sortBy !== c) return setFilters({ sort: c, dir: firstDir(c) });
+    if (sortDir === firstDir(c)) return setFilters({ sort: c, dir: sortDir === "asc" ? "desc" : "asc" });
+    setFilters({ sort: "", dir: "" });
+  };
   const [groupBy, setGroupByState] = useState<GroupBy>(storedGroupBy);
   // Grouping is a per-viewer preference, not a URL filter; changing it still restarts at page 1.
-  const setGroupBy = (g: GroupBy) => { setGroupByState(g); setPage(1); try { localStorage.setItem(GROUP_BY_KEY, g); } catch { /* per-viewer convenience only */ } };
+  // Picking a grouping also leaves any column sort.
+  const setGroupBy = (g: GroupBy) => { setGroupByState(g); setFilters({ sort: "", dir: "" }); try { localStorage.setItem(GROUP_BY_KEY, g); } catch { /* per-viewer convenience only */ } };
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignTo, setAssignTo] = useState<Record<string, string>>({});
   const [linking, setLinking] = useState<string | null>(null);
@@ -247,11 +267,12 @@ export function Invoicing() {
     try {
       const r = await api.get<InvoicesList>({
         resource: "invoices", tab: listTab, q: listQuery, status: statusFilter, client: clientFilter, month: monthFilter,
-        from: dateFrom, to: dateTo, page: String(page), perPage: String(perPage), group: groupBy, ...(refresh ? { refresh: "1" } : {}),
+        from: dateFrom, to: dateTo, page: String(page), perPage: String(perPage), group: groupBy,
+        ...(sortBy ? { sort: sortBy, dir: sortDir } : {}), ...(refresh ? { refresh: "1" } : {}),
       });
       if (seq === listSeq.current) setList(r);
     } catch (e) { if (seq === listSeq.current) setListError(errorText(e, "Could not load invoices.")); }
-  }, [api, listTab, listQuery, statusFilter, clientFilter, monthFilter, dateFrom, dateTo, page, perPage, groupBy]);
+  }, [api, listTab, listQuery, statusFilter, clientFilter, monthFilter, dateFrom, dateTo, page, perPage, groupBy, sortBy, sortDir]);
 
   useEffect(() => { void loadSettings(); }, [loadSettings]);
   useEffect(() => { void loadRows(month); }, [loadRows, month]);
@@ -342,14 +363,16 @@ export function Invoicing() {
   const groups: { key: string; items: Invoice[] }[] = [];
   // Group by what the server ordered the page by (it may still be answering an older toggle).
   const pageGroupBy = list?.group ?? groupBy;
+  // A column sort gives one flat list, with no group headers.
+  const pageSorted = list ? list.sort !== null : Boolean(sortBy);
   for (const i of pageList) {
-    const key = pageGroupBy === "client" ? (i.billed_client_id ?? "") : billingMonth(i);
+    const key = pageSorted ? "sorted" : pageGroupBy === "client" ? (i.billed_client_id ?? "") : billingMonth(i);
     if (groups[groups.length - 1]?.key === key) groups[groups.length - 1].items.push(i);
     else groups.push({ key, items: [i] });
   }
-  const hasRange = Boolean(dateFrom || dateTo);
+  const hasRange = !yearByDefault && (allTime || Boolean(dateFrom || dateTo));
   const hasFilters = hasRange || Boolean(statusFilter || clientFilter || monthFilter || q);
-  const resetFilters = () => { setQuery(""); setListQuery(""); setFilters({ q: "", status: "", client: "", month: "", from: "", to: "" }); };
+  const resetFilters = () => { setQuery(""); setListQuery(""); setFilters({ q: "", status: "", client: "", month: "", from: "", to: "", range: "" }); };
 
   // To invoice
   // Billed rows stay out of the way unless asked for, so a fully invoiced month reads as empty.
@@ -421,7 +444,7 @@ export function Invoicing() {
 
   const colsTs = 8;
   // The Client column repeats the group header when grouped by client.
-  const showClientCol = pageGroupBy !== "client";
+  const showClientCol = pageSorted || pageGroupBy !== "client";
   const colsInv = showClientCol ? 6 : 5;
 
   return (
@@ -488,7 +511,7 @@ export function Invoicing() {
                 </div>
                 <ToggleGroup variant="outline" aria-label="Quick ranges" className="max-w-full overflow-x-auto"
                   value={presets.filter((p) => dateFrom === p.from && dateTo === p.to).map((p) => p.label)}
-                  onValueChange={(v) => { const p = presets.find((x) => x.label === v[0]); if (p) setFilters({ from: p.from, to: p.to }); }}>
+                  onValueChange={(v) => { const p = presets.find((x) => x.label === v[0]); if (p) setRange(p.from, p.to); }}>
                   {presets.map((p) => <ToggleGroupItem key={p.label} value={p.label}>{p.label}</ToggleGroupItem>)}
                 </ToggleGroup>
               </div>
@@ -508,7 +531,7 @@ export function Invoicing() {
               </div>
               <div className="flex min-w-0 items-center gap-2" role="group" aria-label="Group by">
                 <span className="label-mono">Group by</span>
-                <ToggleGroup variant="outline" size="sm" aria-label="Group by" value={[groupBy]}
+                <ToggleGroup variant="outline" size="sm" aria-label="Group by" value={sortBy ? [] : [groupBy]}
                   onValueChange={(v) => { if (v[0] === "client" || v[0] === "month") setGroupBy(v[0]); }}>
                   <ToggleGroupItem value="client">Client</ToggleGroupItem>
                   <ToggleGroupItem value="month">Month</ToggleGroupItem>
@@ -743,12 +766,12 @@ export function Invoicing() {
               <Table aria-label="Invoices">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Invoice</TableHead>
+                    <SortHead col="number" sort={sortBy} dir={sortDir} onSort={toggleSort}>Invoice</SortHead>
                     {showClientCol && <TableHead className="hidden xl:table-cell">Client</TableHead>}
-                    <TableHead>Project / PO</TableHead>
-                    <TableHead>Issued</TableHead>
-                    <TableHead numeric>Amount TTC</TableHead>
-                    <TableHead>Status</TableHead>
+                    <SortHead col="project" sort={sortBy} dir={sortDir} onSort={toggleSort}>Project / PO</SortHead>
+                    <SortHead col="issued" sort={sortBy} dir={sortDir} onSort={toggleSort}>Issued</SortHead>
+                    <SortHead col="amount" sort={sortBy} dir={sortDir} onSort={toggleSort} numeric>Amount TTC</SortHead>
+                    <SortHead col="status" sort={sortBy} dir={sortDir} onSort={toggleSort}>Status</SortHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -759,7 +782,7 @@ export function Invoicing() {
                       : (g.key ? monthLabel(g.key) : "No date");
                     return (
                       <Fragment key={g.key || "none"}>
-                        <TableRow className="bg-muted/50 hover:bg-muted/50">
+                        {!pageSorted && <TableRow className="bg-muted/50 hover:bg-muted/50">
                           <TableCell colSpan={colsInv} className="h-10">
                             <div className="flex items-baseline justify-between gap-3">
                               <span>
@@ -771,7 +794,7 @@ export function Invoicing() {
                               <span className="num text-[13px] font-medium">{money(sum.ttc)}</span>
                             </div>
                           </TableCell>
-                        </TableRow>
+                        </TableRow>}
                         {g.items.map((i) => {
                           const label = invoiceRowLabel(i);
                           const status = statusOf(i);
@@ -890,6 +913,23 @@ export function Invoicing() {
         />
       )}
     </div>
+  );
+}
+
+/** A column header that sorts the invoice list: asc, desc, then back to grouped. */
+function SortHead({ col, sort, dir, onSort, numeric, children }: {
+  col: InvoiceSort; sort: InvoiceSort | ""; dir: SortDir; onSort: (c: InvoiceSort) => void; numeric?: boolean; children: ReactNode;
+}) {
+  const active = sort === col;
+  const Icon = !active ? ArrowUpDown : dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <TableHead numeric={numeric} aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" onClick={() => onSort(col)}
+        className={cn("-mx-1 inline-flex items-center gap-1 rounded-sm px-1 [font:inherit] [letter-spacing:inherit] [text-transform:inherit] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", active && "text-foreground", numeric && "flex-row-reverse")}>
+        {children}
+        <Icon aria-hidden="true" className={cn("size-3.5", !active && "opacity-40")} />
+      </button>
+    </TableHead>
   );
 }
 

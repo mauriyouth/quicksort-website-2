@@ -606,7 +606,7 @@ export function InvoiceDraftPanel({
                   {confirm === "validate" && (
                     <>
                       <AlertDialogTitle>Validate this invoice?</AlertDialogTitle>
-                      <AlertDialogDescription>{pname} will assign a number and the invoice can no longer be edited, only canceled.</AlertDialogDescription>
+                      <AlertDialogDescription>{pname} will assign a number and the invoice can no longer be edited{isPennylane ? "; it can only be canceled in Pennylane with a credit note." : ", only canceled."}</AlertDialogDescription>
                       {invoice.source === "imported" && <p className="m-0 text-sm text-destructive">This draft was imported from {pname}, not created from a CRA.</p>}
                       <p className="num m-0 pt-2 text-2xl font-medium">{money(invoice.total_ttc, currency)} <span className="text-sm text-muted-foreground">TTC</span></p>
                     </>

@@ -678,7 +678,7 @@ export function Invoicing() {
                                 </Button>
                                 <Button variant="link" size="xs" className="h-auto px-0 text-muted-foreground" disabled={locked} aria-expanded={linking === k}
                                   onClick={() => setLinking(linking === k ? null : k)}>
-                                  Link {issueName} invoice
+                                  Link an invoice
                                 </Button>
                               </div>
                             )}

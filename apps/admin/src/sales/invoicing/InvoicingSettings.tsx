@@ -144,6 +144,12 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
     finally { setBusy(null); }
   }
 
+  // Typing a first Pennylane token makes Pennylane the issuer (the user can still pick Qonto before saving).
+  function onPennylaneToken(value: string) {
+    if (!settings?.pennylane.configured && !pennylaneToken.trim() && value.trim()) setIssueWith("pennylane");
+    setPennylaneToken(value);
+  }
+
   async function linkClient(clientId: string, providerClientId: string) {
     if (busy) return;
     setBusy(`client:${clientId}`); setError(""); setMessage("");
@@ -211,7 +217,7 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
           <SettingsRow label="Issue new invoices with" hint={settings && !connected && !pennylaneConnected ? "Connect Qonto or Pennylane below first." : undefined}>
             <NativeSelect aria-label="Issue new invoices with" className="w-full md:w-64" value={issueWith} onChange={(e) => setIssueWith(e.target.value as ProviderId)} disabled={locked}>
               <NativeSelectOption value="qonto" disabled={!connected}>Qonto{connected ? "" : " (not connected)"}</NativeSelectOption>
-              <NativeSelectOption value="pennylane" disabled={!pennylaneConnected}>Pennylane{pennylaneConnected ? "" : " (not connected)"}</NativeSelectOption>
+              <NativeSelectOption value="pennylane" disabled={!pennylaneConnected && !pennylaneToken.trim()}>Pennylane{pennylaneConnected ? "" : " (not connected)"}</NativeSelectOption>
             </NativeSelect>
           </SettingsRow>
           <SettingsRow label="Payment terms (days)">
@@ -282,7 +288,7 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
           }
         >
           <SettingsRow label="API token">
-            <Input aria-label="Pennylane API token" type="password" value={pennylaneToken} onChange={(e) => setPennylaneToken(e.target.value)} autoComplete="new-password"
+            <Input aria-label="Pennylane API token" type="password" value={pennylaneToken} onChange={(e) => onPennylaneToken(e.target.value)} autoComplete="new-password"
               placeholder={pennylaneConnected ? "•••• connected. Type a new token to replace it" : "Paste the API token"} disabled={locked} />
           </SettingsRow>
         </SettingsCard>

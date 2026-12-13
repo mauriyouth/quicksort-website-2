@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { db, errorMessage } from "@quicksort/hr-db";
 import { cn } from "cn";
-import { Button, Field, FieldLabel, Input, NativeSelect, NativeSelectOption, Switch } from "@quicksort-sas/ui";
-import { PageAlerts } from "../../ui";
+import { Alert, AlertDescription, Field, FieldLabel, Input, NativeSelect, NativeSelectOption, Switch } from "@quicksort-sas/ui";
+import { PageAlerts, SaveBar } from "../../ui";
 import { ConnectionBadge, Hint, SettingsCard, SettingsRow } from "../../settings-ui";
 import { storedPricingLines } from "../pricing-lines";
 import { errorText, type InvoicingApi } from "./api";
@@ -49,18 +49,34 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  // The Qonto form confirms in its own save bar, like the person profile.
+  const [saveError, setSaveError] = useState("");
+  const [saveMessage, setSaveMessage] = useState("");
+  const [formKey, setFormKey] = useState(0);
+  useEffect(() => {
+    if (!saveMessage) return;
+    const timer = window.setTimeout(() => setSaveMessage(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [saveMessage]);
 
-  const loadSettings = useCallback(async () => {
-    const s = await api.get<Settings>({ resource: "settings" });
-    setSettings(s);
+  const applySettings = useCallback((s: Settings) => {
     setLogin(s.qonto.login);
+    setSecret("");
+    setStagingToken("");
+    setPennylaneToken("");
     setStaging(s.qonto.staging);
     setIban(s.qonto.iban);
     setIssueWith(s.issueWith);
     setDueDays(String(s.dueDays));
     setStartMonth(s.startMonth ?? previousMonth());
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    const s = await api.get<Settings>({ resource: "settings" });
+    setSettings(s);
+    applySettings(s);
     return s;
-  }, [api]);
+  }, [api, applySettings]);
 
   const loadRemote = useCallback(async (s: Settings) => {
     setAccountsError("");
@@ -105,6 +121,8 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
       try {
         const s = await loadSettings();
         await Promise.all([loadRemote(s), loadLocal()]);
+        // Baseline the save bar on the loaded values, not the empty first render.
+        setFormKey((k) => k + 1);
       } catch (e) { setError(errorText(e, "Could not load invoicing settings.")); }
     })();
   }, [loadSettings, loadRemote, loadLocal]);
@@ -123,7 +141,7 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (busy || !formValid) return;
-    setBusy("settings"); setError(""); setMessage("");
+    setBusy("settings"); setSaveError(""); setSaveMessage("");
     try {
       // The first provider to be connected becomes the one new invoices use.
       const can = (id: ProviderId) => id === "qonto" ? qontoInUse : !!settings?.pennylane.configured || !!pennylaneToken.trim();
@@ -135,12 +153,12 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
         ...(pennylaneToken.trim() ? { pennylaneToken: pennylaneToken.trim() } : {}),
       });
       const connecting = [secret.trim() && "Qonto", pennylaneToken.trim() && "Pennylane"].filter(Boolean).join(" and ");
-      setSecret(""); setStagingToken(""); setPennylaneToken("");
       const s = await loadSettings();
       await loadRemote(s);
-      setMessage(connecting ? `${connecting} connected and settings saved.` : "Invoicing settings saved.");
+      setFormKey((k) => k + 1);
+      setSaveMessage(connecting ? `${connecting} connected and settings saved.` : "Invoicing settings saved.");
       onSaved();
-    } catch (err) { setError(errorText(err, "Could not save invoicing settings.")); }
+    } catch (err) { setSaveError(errorText(err, "Could not save invoicing settings.")); }
     finally { setBusy(null); }
   }
 
@@ -207,24 +225,18 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
         <SettingsCard
           title="Invoicing"
           description="Which provider issues new invoices, and the defaults every draft starts from."
-          footer={
-            <>
-              <Hint>Invoices already issued stay with the provider that issued them.</Hint>
-              <Button type="submit" variant="pivot" disabled={locked || !formValid}>{busy === "settings" ? "Saving…" : "Save settings"}</Button>
-            </>
-          }
         >
-          <SettingsRow label="Issue new invoices with" hint={settings && !connected && !pennylaneConnected ? "Connect Qonto or Pennylane below first." : undefined}>
-            <NativeSelect aria-label="Issue new invoices with" className="w-full md:w-64" value={issueWith} onChange={(e) => setIssueWith(e.target.value as ProviderId)} disabled={locked}>
+          <SettingsRow label="Issue new invoices with" hint={settings && !connected && !pennylaneConnected ? "Connect Qonto or Pennylane below first." : "Invoices already issued stay with the provider that issued them."}>
+            <NativeSelect name="issue_with" aria-label="Issue new invoices with" className="w-full md:w-64" value={issueWith} onChange={(e) => setIssueWith(e.target.value as ProviderId)} disabled={locked}>
               <NativeSelectOption value="qonto" disabled={!connected}>Qonto{connected ? "" : " (not connected)"}</NativeSelectOption>
               <NativeSelectOption value="pennylane" disabled={!pennylaneConnected && !pennylaneToken.trim()}>Pennylane{pennylaneConnected ? "" : " (not connected)"}</NativeSelectOption>
             </NativeSelect>
           </SettingsRow>
           <SettingsRow label="Payment terms (days)">
-            <Input aria-label="Payment terms (days)" className="num w-28" type="number" min={1} max={120} value={dueDays} onChange={(e) => setDueDays(e.target.value)} disabled={locked} />
+            <Input name="due_days" aria-label="Payment terms (days)" className="num w-28" type="number" min={1} max={120} value={dueDays} onChange={(e) => setDueDays(e.target.value)} disabled={locked} />
           </SettingsRow>
           <SettingsRow label="Invoice CRA from" hint="Months before this one never show up in To invoice.">
-            <Input aria-label="Invoice CRA from" className="w-48" type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} disabled={locked} />
+            <Input name="start_month" aria-label="Invoice CRA from" className="w-48" type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} disabled={locked} />
           </SettingsRow>
         </SettingsCard>
 
@@ -232,42 +244,34 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
           title="Qonto"
           description="API credentials from Qonto → Settings → Integrations. The secret key is stored encrypted and never shown again."
           action={<ConnectionBadge tone={connected ? "ok" : "neutral"}>{settings ? (connected ? "Connected" : "Not connected") : "Checking…"}</ConnectionBadge>}
-          footer={
-            <>
-              <Hint>Saving with a new secret key checks it with Qonto first.</Hint>
-              <Button type="submit" variant="pivot" disabled={locked || !formValid}>
-                {busy === "settings" ? (secret.trim() ? "Checking with Qonto…" : "Saving…") : "Save settings"}
-              </Button>
-            </>
-          }
         >
           <SettingsRow label="Login">
-            <Input aria-label="Login" value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="off" placeholder="organisation-slug-1234" disabled={locked} />
+            <Input name="login" aria-label="Login" value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="off" placeholder="organisation-slug-1234" disabled={locked} />
           </SettingsRow>
-          <SettingsRow label="Secret key">
-            <Input aria-label="Secret key" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password"
+          <SettingsRow label="Secret key" hint="Saving with a new secret key checks it with Qonto first.">
+            <Input name="secret" aria-label="Secret key" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password"
               placeholder={connected ? "Saved. Type a new key to replace it" : "Paste the secret key"} disabled={locked} />
           </SettingsRow>
           <SettingsRow label="Main account (IBAN)" hint={<span className={accountsError ? "text-destructive" : undefined}>{accountsError || (connected ? "Payments are expected on this account." : "Accounts are listed once Qonto is connected.")}</span>}>
             {accounts && accounts.length > 0 ? (
-              <NativeSelect aria-label="Main account (IBAN)" className="w-full" value={iban} onChange={(e) => setIban(e.target.value)} disabled={locked}>
+              <NativeSelect name="iban" aria-label="Main account (IBAN)" className="w-full" value={iban} onChange={(e) => setIban(e.target.value)} disabled={locked}>
                 <NativeSelectOption value="">Choose an account</NativeSelectOption>
                 {!accounts.some((a) => a.iban === iban) && iban && <NativeSelectOption value={iban}>{iban}</NativeSelectOption>}
                 {accounts.map((a) => <NativeSelectOption key={a.iban} value={a.iban}>{a.name} · {a.iban}</NativeSelectOption>)}
               </NativeSelect>
             ) : (
-              <Input aria-label="Main account (IBAN)" className="num" value={iban} onChange={(e) => setIban(e.target.value)} placeholder="FR76…" disabled={locked} />
+              <Input name="iban" aria-label="Main account (IBAN)" className="num" value={iban} onChange={(e) => setIban(e.target.value)} placeholder="FR76…" disabled={locked} />
             )}
           </SettingsRow>
           <SettingsRow label="Environment">
             <label className="flex w-fit items-center gap-2.5 text-sm">
-              <Switch checked={staging} onCheckedChange={(v) => setStaging(v === true)} disabled={locked} />
+              <Switch name="staging" checked={staging} onCheckedChange={(v) => setStaging(v === true)} disabled={locked} />
               Use the Qonto sandbox
             </label>
             {staging && (
               <Field className="gap-1.5">
                 <FieldLabel htmlFor="inv-staging-token">Sandbox staging token</FieldLabel>
-                <Input id="inv-staging-token" type="password" value={stagingToken} onChange={(e) => setStagingToken(e.target.value)} autoComplete="new-password"
+                <Input id="inv-staging-token" name="staging_token" type="password" value={stagingToken} onChange={(e) => setStagingToken(e.target.value)} autoComplete="new-password"
                   placeholder={connected ? "Saved. Type a new token to replace it" : "Paste the staging token"} disabled={locked} />
               </Field>
             )}
@@ -278,20 +282,29 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
           title="Pennylane"
           description="Company API token from Pennylane → Settings → Connectivity → Developers, with the customers, products and customer invoices scopes. It is stored encrypted and never shown again."
           action={<ConnectionBadge tone={pennylaneConnected ? "ok" : "neutral"}>{settings ? (pennylaneConnected ? "Connected" : "Not connected") : "Checking…"}</ConnectionBadge>}
-          footer={
-            <>
-              <Hint>Saving with a new token checks it with Pennylane first.</Hint>
-              <Button type="submit" variant="pivot" disabled={locked || !formValid}>
-                {busy === "settings" ? (pennylaneToken.trim() ? "Checking with Pennylane…" : "Saving…") : "Save settings"}
-              </Button>
-            </>
-          }
         >
-          <SettingsRow label="API token">
-            <Input aria-label="Pennylane API token" type="password" value={pennylaneToken} onChange={(e) => onPennylaneToken(e.target.value)} autoComplete="new-password"
+          <SettingsRow label="API token" hint="Saving with a new token checks it with Pennylane first.">
+            <Input name="pennylane_token" aria-label="Pennylane API token" type="password" value={pennylaneToken} onChange={(e) => onPennylaneToken(e.target.value)} autoComplete="new-password"
               placeholder={pennylaneConnected ? "•••• connected. Type a new token to replace it" : "Paste the API token"} disabled={locked} />
           </SettingsRow>
         </SettingsCard>
+        {saveError && <Alert variant="destructive" role="alert"><AlertDescription>{saveError}</AlertDescription></Alert>}
+        <SaveBar
+          status={busy === "settings" && (secret.trim() || pennylaneToken.trim())
+            ? `Checking the ${[secret.trim() && "Qonto secret key", pennylaneToken.trim() && "Pennylane token"].filter(Boolean).join(" and ")}…`
+            : saveMessage}
+          idleStatus={formValid ? "Unsaved changes" : "Fill in the payment terms (1–120 days), a start month and, for Qonto, the login to save."}
+          saveLabel="Save settings"
+          resetKey={formKey}
+          saving={busy === "settings"}
+          disabled={locked || !formValid}
+          onCancel={() => {
+            if (settings) applySettings(settings);
+            setFormKey((k) => k + 1);
+            setSaveError("");
+            setSaveMessage("");
+          }}
+        />
       </form>
 
       <div id="inv-client-links">

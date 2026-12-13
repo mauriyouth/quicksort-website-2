@@ -113,7 +113,9 @@ export type InvoicingSettings = {
 };
 
 export type ProviderClient = { id: string; name: string; emails: string[]; vatNumber: string | null; taxId: string | null; currency: string };
-export type ProviderProduct = { id: string; title: string; description: string; unit: string | null; unitPrice: string | null; vatRate: string };
+export type ProviderProduct = { id: string; title: string; description: string; unit: string | null; unitPrice: string | null;
+  /** null: a Pennylane VAT code we have no rate for. */
+  vatRate: string | null; vatCode?: string };
 export type PaymentAccount = { iban: string; name: string };
 export type ClientLink = { client_id: string; provider: string; provider_client_id: string; provider_client_name: string };
 export type ProductLink = {

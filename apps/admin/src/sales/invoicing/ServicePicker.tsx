@@ -1,7 +1,8 @@
 import { SearchCombobox } from "../../SearchCombobox";
 import type { ProviderProduct } from "./types";
 
-const vatLabel = (p: ProviderProduct) => `VAT ${Math.round(Number(p.vatRate) * 1000) / 10} %`;
+const vatLabel = (p: ProviderProduct) =>
+  p.vatRate === null ? `VAT ${p.vatCode ?? "?"}` : `VAT ${Math.round(Number(p.vatRate) * 1000) / 10} %`;
 const productId = (p: ProviderProduct) => p.id;
 const productTitle = (p: ProviderProduct) => p.title;
 

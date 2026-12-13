@@ -4,7 +4,10 @@ export type InvoiceStatus = "draft" | "finalized" | "paid" | "canceled";
 export type ProviderClient = { id: string; name: string; emails: string[]; vatNumber: string | null; taxId: string | null; currency: string };
 export type ProviderProduct = { id: string; title: string; description: string; unit: string | null; unitPrice: string | null; vatRate: string | null; vatCode?: string };
 export type PaymentAccount = { iban: string; name: string };
-export type DraftLine = { title: string; description: string; quantity: string; unit: string; unitPrice: string; vatRate: string; vatCode?: string };
+export type DraftLine = { title: string; description: string; quantity: string; unit: string; unitPrice: string; vatRate: string; vatCode?: string;
+  /** The linked provider service (Pennylane sends it as product_id; the line fields override it). */
+  productId?: string;
+};
 export type InvoiceDraft = { clientId: string; issueDate: string; dueDate: string; currency: string; periodStart: string; periodEnd: string; purchaseOrder: string; lines: DraftLine[] };
 export type ProviderInvoice = {
   id: string; number: string | null; status: InvoiceStatus; clientId: string | null; clientEmails: string[];
@@ -34,7 +37,8 @@ export interface InvoicingProvider {
   listPaymentAccounts(): Promise<PaymentAccount[]>;
   listClients(): Promise<ProviderClient[]>;
   listProducts(): Promise<ProviderProduct[]>;
-  listInvoices(): Promise<ProviderInvoice[]>;
+  /** knownPaid: provider ids already stored as paid with a date; an adapter may skip their payment lookup (paidAt null). */
+  listInvoices(opts?: { knownPaid?: Set<string> }): Promise<ProviderInvoice[]>;
   getInvoice(id: string): Promise<ProviderInvoice>;
   createDraft(draft: InvoiceDraft): Promise<ProviderInvoice>;
   updateDraft(id: string, draft: InvoiceDraft): Promise<ProviderInvoice>;

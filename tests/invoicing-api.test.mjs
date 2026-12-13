@@ -304,7 +304,7 @@ test("create_draft twice makes one provider call", async () => {
   assert.equal(f.count("createDraft"), 1);
   const [draft] = f.calls.find((c) => c.name === "createDraft").args;
   assert.deepEqual({ ...draft, lines: undefined }, { clientId: "qc-1", issueDate: "2026-10-28", dueDate: "2026-11-27", currency: "EUR", periodStart: "2026-09-01", periodEnd: "2026-09-30", purchaseOrder: "", lines: undefined });
-  assert.deepEqual(draft.lines, [{ title: "Prestation de conseil", description: "Assistance technique", quantity: "18", unit: "jour", unitPrice: "650.00", vatRate: "0.2" }]);
+  assert.deepEqual(draft.lines, [{ title: "Prestation de conseil", description: "Assistance technique", quantity: "18", unit: "jour", unitPrice: "650.00", vatRate: "0.2", productId: "prod-1" }]);
   const [row] = f.tables.invoices;
   assert.equal(row.provider_invoice_id, "q-1");
   assert.equal(row.status, "draft");
@@ -593,7 +593,7 @@ test("a Qonto draft absent from Pennylane's list is not removed", async () => {
     pennylaneToken: "pl",
     invoices: [craInvoice(), plInvoice({ id: "inv-pl-gone", provider_invoice_id: "pl-gone" })],
     provider: { listInvoices: async () => [remoteInvoice({ id: "q-1" })] },
-    pennylane: { listInvoices: async () => [] },
+    pennylane: { listInvoices: async () => [], getInvoice: async () => { throw new ProviderError("Not found", 404); } },
   });
   const r = await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
   assert.equal(r.code, 200);
@@ -1023,4 +1023,102 @@ test("mark_paid_from_credit warns specifically when the payment link cannot be s
   assert.equal(r.code, 200);
   assert.equal(f.tables.invoices[0].status, "paid");
   assert.equal(r.body.warning, "The invoice is marked paid, but the payment link could not be saved; this payment may reappear in Payments — don't link it again.");
+});
+
+// ---------- final review fixes ----------
+test("saving a first Pennylane token without issueWith makes Pennylane the issuer; an explicit qonto stays", async () => {
+  const f = fixture({ issueWith: "qonto" });
+  const body = { action: "save_settings", login: "org", pennylaneToken: "pl-new", iban: "FR76", staging: false, dueDays: 30, startMonth: "2026-01" };
+  const r = await f.request("POST", { body });
+  assert.equal(r.code, 200);
+  assert.equal(f.ops[0].value.options.issue_with, "pennylane");
+  const g = fixture({ issueWith: "qonto" });
+  const kept = await g.request("POST", { body: { ...body, issueWith: "qonto" } });
+  assert.equal(kept.code, 200);
+  assert.equal(g.ops[0].value.options.issue_with, "qonto");
+  // Replacing an already connected token keeps the stored choice.
+  const h = fixture({ issueWith: "qonto", pennylaneToken: "pl-old" });
+  await h.request("POST", { body });
+  assert.equal(h.ops[0].value.options.issue_with, "qonto");
+});
+
+test("a second sync makes no payment lookups for invoices already paid and keeps their paid_at", async () => {
+  const seen = [];
+  const f = fixture({
+    pennylaneToken: "pl",
+    invoices: [
+      plInvoice({ id: "inv-paid", provider_invoice_id: "pl-paid", source: "imported", status: "paid", paid_at: "2026-10-01T00:00:00Z" }),
+      plInvoice({ id: "inv-open", provider_invoice_id: "pl-open", source: "imported", status: "finalized", paid_at: null }),
+    ],
+    pennylane: { listInvoices: async (opts) => {
+      seen.push([...(opts?.knownPaid ?? [])]);
+      return [remoteInvoice({ id: "pl-paid", status: "paid", paidAt: null }), remoteInvoice({ id: "pl-open", status: "paid", paidAt: null })];
+    } },
+  });
+  const r = await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
+  assert.equal(r.code, 200);
+  assert.deepEqual(seen, [["pl-paid"]]);
+  const byId = (id) => f.tables.invoices.find((i) => i.id === id);
+  assert.equal(byId("inv-paid").paid_at, "2026-10-01T00:00:00Z");
+  assert.equal(byId("inv-open").paid_at, "2026-10-28T09:00:00.000Z");
+  await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
+  assert.deepEqual(seen[1].sort(), ["pl-open", "pl-paid"]);
+});
+
+test("a Pennylane draft missing from the list is removed only once Pennylane answers 404", async () => {
+  const f = fixture({
+    pennylaneToken: "pl", secret: null,
+    invoices: [plInvoice({ id: "inv-there", provider_invoice_id: "pl-there" }), plInvoice({ id: "inv-gone", provider_invoice_id: "pl-gone" }), plInvoice({ id: "inv-err", provider_invoice_id: "pl-err" })],
+    pennylane: {
+      listInvoices: async () => [],
+      getInvoice: async (id) => {
+        if (id === "pl-gone") throw new ProviderError("Not found", 404);
+        if (id === "pl-err") throw new ProviderError("Server error", 500);
+        return remoteInvoice({ id, status: "draft" });
+      },
+    },
+  });
+  const r = await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
+  assert.equal(r.code, 200);
+  assert.deepEqual(f.tables.invoices.map((i) => i.id).sort(), ["inv-err", "inv-there"]);
+  assert.equal(f.count("getInvoice", "pennylane"), 3);
+});
+
+test("Pennylane draft lines carry the linked product id, on create and on update", async () => {
+  const f = fixture({ pennylaneToken: "pl" });
+  f.tables.invoicing_client_links.push({ ...plClientLink });
+  f.tables.invoicing_product_links.push({ ...plProductLink });
+  const r = await f.request("POST", { body: DRAFT_REQUEST });
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  const [draft] = f.calls.find((c) => c.name === "createDraft").args;
+  assert.equal(draft.lines[0].productId, "plp-1");
+  const line = f.tables.invoice_lines[0];
+  const u = await f.request("POST", { body: { action: "update_draft", invoiceId: f.tables.invoices[0].id, dueDate: "2026-11-30", purchaseOrder: "", lines: [{ id: line.id, quantity: "10", unitPrice: "650", description: "x" }] } });
+  assert.equal(u.code, 200, JSON.stringify(u.body));
+  const [, updated] = f.calls.find((c) => c.name === "updateDraft").args;
+  assert.equal(updated.lines[0].productId, "plp-1");
+});
+
+test("payments reads only Qonto client links for name matching", async () => {
+  const f = payFixture();
+  await f.request("GET", { query: { resource: "payments" } });
+  const read = f.reads.find((x) => x.table === "invoicing_client_links");
+  assert.ok(read.filters.some(([op, c, v]) => op === "eq" && c === "provider" && v === "qonto"), JSON.stringify(read.filters));
+});
+
+test("link_product refuses a Pennylane service with no VAT code", async () => {
+  const f = fixture({ pennylaneToken: "pl" });
+  const r = await f.request("POST", { body: { action: "link_product", provider: "pennylane", projectId: PROJECT, pricingLine: "Data Engineer", product: { id: "plp-1", title: "Conseil", description: "", unit: "jour", vatRate: "0.2" } } });
+  assert.equal(r.code, 422);
+  assert.equal(r.body.error, "This Pennylane service has no VAT code.");
+  assert.equal(f.ops.length, 0);
+});
+
+test("imported Pennylane lines keep their VAT code", async () => {
+  const f = fixture({
+    pennylaneToken: "pl", secret: null,
+    pennylane: { listInvoices: async () => [remoteInvoice({ id: "pl-9", status: "finalized", lines: [{ title: "Mission", description: "", quantity: "1", unit: "jour", unitPrice: "650.00", vatRate: "0", vatCode: "XX_999" }] })] },
+  });
+  await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
+  assert.deepEqual(f.tables.invoice_lines.map((l) => [l.vat_code, l.vat_rate]), [["XX_999", 0]]);
 });

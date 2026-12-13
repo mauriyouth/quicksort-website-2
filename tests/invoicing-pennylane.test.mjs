@@ -240,3 +240,42 @@ test("updateDraft replaces lines with a PUT", async () => {
   assert.deepEqual(b.invoice_lines.delete, [{ id: 11 }, { id: 12 }]);
   assert.ok(b.pdf_invoice_free_text.includes("Période"));
 });
+
+test("listInvoices skips the payment lookup for invoices already known as paid", async () => {
+  const { p, calls } = mk([
+    json({ items: [inv({ id: 1, status: "paid" }), inv({ id: 2, status: "paid" })], has_more: false, next_cursor: null }),
+    json({ items: [{ id: 9, status: "confirmed", created_at: "2026-10-12T10:00:00Z" }], has_more: false, next_cursor: null }),
+  ]);
+  const out = await p.listInvoices({ knownPaid: new Set(["1"]) });
+  assert.deepEqual(out.map((i) => [i.id, i.paidAt]), [["1", null], ["2", "2026-10-12"]]);
+  const lookups = calls.filter((c) => c.url.includes("/payments")).map((c) => c.url);
+  assert.deepEqual(lookups.map((u) => new URL(u).pathname), ["/api/external/v2/customer_invoices/2/payments"]);
+});
+
+test("createDraft sends the linked product id with the line overrides", async () => {
+  const { p, calls } = mk([json(inv({ status: "draft" }), 201)]);
+  await p.createDraft({ ...draft, lines: [{ ...draft.lines[0], productId: "42" }] });
+  const line = JSON.parse(calls[0].body).invoice_lines[0];
+  assert.equal(line.product_id, 42);
+  assert.equal(line.label, "Dev");
+  assert.equal(line.unit, "day");
+  assert.equal(line.raw_currency_unit_price, "650.00");
+  assert.equal(line.vat_rate, "intracom_21");
+  const none = mk([json(inv({ status: "draft" }), 201)]);
+  await none.p.createDraft(draft);
+  assert.equal("product_id" in JSON.parse(none.calls[0].body).invoice_lines[0], false);
+});
+
+test("getInvoice falls back to no emails when the customer cannot be read", async () => {
+  const { p } = mk([json(inv({ public_file_url: "https://pl.test/f?sig=2" })), json({ error: "boom" }, 500)]);
+  const r = await p.getInvoice("1");
+  assert.deepEqual(r.clientEmails, []);
+  assert.equal(r.invoiceUrl, "https://pl.test/f?sig=2");
+});
+
+test("imported lines keep an unknown VAT code", async () => {
+  const { p } = mk([json({ items: [inv({ invoice_lines: [{ label: "X", quantity: 1, raw_currency_unit_price: "1.00", vat_rate: "XX_999" }] })], has_more: false, next_cursor: null })]);
+  const [i] = await p.listInvoices();
+  assert.equal(i.lines[0].vatCode, "XX_999");
+  assert.equal(i.lines[0].vatRate, "0");
+});

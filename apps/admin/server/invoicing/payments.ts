@@ -75,7 +75,7 @@ export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsRespo
     many(ctx.client.from("invoices").select("*").eq("provider", "qonto").eq("status", "paid").eq("ignored", false)
       .gte("paid_at", shiftDay(windowStart, PAID_BY_HAND_DAYS)), "Could not read invoices."),
     many(ctx.client.from("sales_clients").select("id,name"), "Could not read clients."),
-    many(ctx.client.from("invoicing_client_links").select("client_id,provider_client_name"), "Could not read client links."),
+    many(ctx.client.from("invoicing_client_links").select("client_id,provider_client_name").eq("provider", "qonto"), "Could not read client links."),
     many(ctx.client.from("sales_projects").select("id,client_id,intermediary_client_id"), "Could not read projects."),
     // Day of slack: windowStart is a Paris day, created_at is UTC.
     linkedPayments(ctx, dayBefore(`${windowStart}T00:00:00Z`)),

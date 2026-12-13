@@ -61,13 +61,15 @@ export function autoLinkProject(remote: ProviderInvoice, ctx: LinkContext): stri
 }
 
 // Rows carry DB column names. `provider` is intentionally not set here: the caller adds it.
+// A paid invoice without a remote payment date keeps its stored paid_at, else takes `now` (the sync time).
 export function reconcile(
   existing: {
     id: string; provider_invoice_id: string | null; status: InvoiceStatus; project_id: string | null;
-    source?: string; ignored?: boolean;
+    source?: string; ignored?: boolean; paid_at?: string | null;
   }[],
   remote: ProviderInvoice[],
   ctx: LinkContext,
+  now: string | null = null,
 ): { inserts: Record<string, unknown>[]; updates: { id: string; patch: Record<string, unknown> }[]; removedDraftIds: string[] } {
   const byProviderId = new Map(existing.filter((e) => e.provider_invoice_id).map((e) => [e.provider_invoice_id as string, e]));
   const remoteIds = new Set(remote.map((r) => r.id));
@@ -75,12 +77,13 @@ export function reconcile(
   const updates: { id: string; patch: Record<string, unknown> }[] = [];
   for (const r of remote) {
     const known = byProviderId.get(r.id);
+    const keepPaidAt = r.status === "paid" && !r.paidAt && known?.status === "paid" && !!known.paid_at;
     const shared = {
       status: r.status,
       number: r.number,
       issue_date: r.issueDate,
       due_date: r.dueDate,
-      paid_at: r.paidAt,
+      ...(keepPaidAt ? {} : { paid_at: r.status === "paid" && !r.paidAt ? now : r.paidAt }),
       finalized_at: r.finalizedAt,
       currency: r.currency,
       total_ht: r.totalHt,

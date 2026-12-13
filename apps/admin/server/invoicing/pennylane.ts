@@ -156,17 +156,19 @@ export function createPennylaneProvider(
     return dates.length ? dates.sort().at(-1)! : null;
   }
 
-  async function withPayment(inv: Json): Promise<ProviderInvoice> {
-    return mapInvoice(inv, inv.status === "paid" ? await paidAtOf(String(inv.id)) : null);
+  // No confirmed payment leaves paidAt null: sync then keeps the stored date or uses the sync time.
+  async function withPayment(inv: Json, skipLookup = false): Promise<ProviderInvoice> {
+    return mapInvoice(inv, inv.status === "paid" && !skipLookup ? await paidAtOf(String(inv.id)) : null);
   }
 
-  function customerId(id: string): number | string {
+  function numericId(id: string): number | string {
     return /^\d+$/.test(id) ? Number(id) : id;
   }
 
   function lineBody(l: DraftLine) {
     if (!l.vatCode) throw new ProviderError("This service has no Pennylane VAT code. Link it again.", 422);
     return {
+      ...(l.productId ? { product_id: numericId(l.productId) } : {}),
       label: l.title,
       description: l.description,
       quantity: Number(l.quantity),
@@ -179,7 +181,7 @@ export function createPennylaneProvider(
   function draftBody(d: InvoiceDraft): Record<string, unknown> {
     const lines = d.lines.map(lineBody);
     const body: Record<string, unknown> = {
-      customer_id: customerId(d.clientId),
+      customer_id: numericId(d.clientId),
       date: d.issueDate,
       deadline: d.dueDate,
       currency: d.currency,
@@ -234,7 +236,7 @@ export function createPennylaneProvider(
         };
       });
     },
-    async listInvoices() {
+    async listInvoices(opts) {
       const items = await paged("/customer_invoices", {
         filter: JSON.stringify([{ field: "credit_note", operator: "eq", value: false }]),
         include: "invoice_lines",
@@ -242,7 +244,8 @@ export function createPennylaneProvider(
       // Unconfirmed: the API has no import marker field; imported copies show status "incomplete".
       // Sequential: parallel payment lookups would blow the 25 req / 5 s budget.
       const out: ProviderInvoice[] = [];
-      for (const it of items.filter(isNative)) out.push(await withPayment(it));
+      // Invoices already stored as paid with a date are not looked up again on every refresh.
+      for (const it of items.filter(isNative)) out.push(await withPayment(it, opts?.knownPaid?.has(String(it.id)) ?? false));
       return out;
     },
     async getInvoice(id) {
@@ -253,7 +256,11 @@ export function createPennylaneProvider(
       const url = typeof invRaw?.public_file_url === "string" && invRaw.public_file_url ? invRaw.public_file_url : null;
       if (cid == null) return { ...inv, invoiceUrl: url };
       const embedded = Array.isArray(invRaw.customer.emails) ? invRaw.customer.emails : null;
-      const customer = embedded ? invRaw.customer : await request("GET", `/customers/${encodeURIComponent(String(cid))}`);
+      // Emails are best effort: an unreadable customer must not block reading the invoice (or its PDF).
+      let customer: Json = invRaw.customer;
+      if (!embedded) {
+        try { customer = await request("GET", `/customers/${encodeURIComponent(String(cid))}`); } catch { customer = null; }
+      }
       const emails: string[] = [];
       for (const e of Array.isArray(customer?.emails) ? customer.emails : []) {
         if (typeof e === "string" && e.trim() && !emails.includes(e.trim())) emails.push(e.trim());

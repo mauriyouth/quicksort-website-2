@@ -68,6 +68,7 @@ function toDraftLine(l: DraftLine): DraftLine {
   return {
     title: l.title, description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, vatRate: l.vatRate,
     ...(l.vatCode ? { vatCode: l.vatCode } : {}),
+    ...(l.productId ? { productId: l.productId } : {}),
   };
 }
 function lineRows(invoiceId: string, lines: BuiltLine[]): Row[] {
@@ -210,7 +211,7 @@ function craFor(src: Sources, employeeId: string, month: string): { version: num
 function productsByProject(src: Sources): Record<string, Record<string, ProductRef>> {
   const out: Record<string, Record<string, ProductRef>> = {};
   for (const l of src.productLinks) {
-    (out[l.project_id] ??= {})[l.pricing_line] = { title: l.title, description: l.description ?? "", unit: l.unit ?? "jour", vat_rate: Number(l.vat_rate ?? 0.2), vat_code: l.vat_code ?? null };
+    (out[l.project_id] ??= {})[l.pricing_line] = { title: l.title, description: l.description ?? "", unit: l.unit ?? "jour", vat_rate: Number(l.vat_rate ?? 0.2), vat_code: l.vat_code ?? null, provider_product_id: l.provider_product_id ?? null };
   }
   return out;
 }
@@ -315,20 +316,24 @@ async function syncProvider(ctx: LifecycleCtx, id: ProviderId, now: string) {
   // Read our rows before the remote list so a draft created meanwhile is never treated as vanished.
   // Rows and client links are this provider's only: another provider's drafts are never "missing" from this list.
   const [existing, clientLinks, projects, extensions] = await Promise.all([
-    many(client.from("invoices").select("id,provider_invoice_id,status,project_id,source,ignored").eq("provider", id), "Could not read invoices."),
+    many(client.from("invoices").select("id,provider_invoice_id,status,project_id,source,ignored,paid_at").eq("provider", id), "Could not read invoices."),
     many(client.from("invoicing_client_links").select("client_id,provider_client_id").eq("provider", id), "Could not read client links."),
     many(client.from("sales_projects").select("id,title,pricing_model,client_id,intermediary_client_id,start_date,end_date"), "Could not read projects."),
     many(client.from("sales_project_extensions").select("project_id,status,end_date"), "Could not read extensions."),
   ]);
   // Complete list: the adapter pages through everything. Pennylane's file URL expires, so it never reaches a row.
-  const remote = (await ctx.provider(id).listInvoices()).map((r) => ({ ...r, invoiceUrl: storableUrl(id, r) }));
-  const { inserts, updates, removedDraftIds } = reconcile(existing as any, remote, {
+  const service = ctx.provider(id);
+  // Already paid with a date: no need to look its payment up again.
+  const knownPaid = new Set(existing.filter((e) => e.status === "paid" && e.paid_at && e.provider_invoice_id).map((e) => String(e.provider_invoice_id)));
+  const remote = (await service.listInvoices({ knownPaid })).map((r) => ({ ...r, invoiceUrl: storableUrl(id, r) }));
+  const { inserts, updates, removedDraftIds: missingDraftIds } = reconcile(existing as any, remote, {
     clientLinks: clientLinks as any,
     projects: projects.map((p) => ({
       ...(p as any),
       extension_end_dates: extensions.filter((x) => x.project_id === p.id && x.status === "signed").map((x) => x.end_date ?? null),
     })),
-  });
+  }, now);
+  const removedDraftIds = id === "pennylane" ? await confirmedGone(service, existing, missingDraftIds) : missingDraftIds;
   if (inserts.length) {
     const { error } = await client.from("invoices")
       .upsert(inserts.map((r) => ({ ...r, provider: id })), { onConflict: "provider,provider_invoice_id", ignoreDuplicates: true });
@@ -343,6 +348,19 @@ async function syncProvider(ctx: LifecycleCtx, id: ProviderId, now: string) {
     if (error) throw new Error("Could not remove deleted drafts.");
   }
   await storeImportedLines(ctx, id, remote);
+}
+
+// Pennylane's list may leave drafts out: a missing draft is removed only once Pennylane answers 404 for it.
+async function confirmedGone(p: InvoicingProvider, existing: Row[], ids: string[]): Promise<string[]> {
+  const gone: string[] = [];
+  for (const rowId of ids) {
+    const providerId = existing.find((e) => e.id === rowId)?.provider_invoice_id;
+    if (!providerId) continue;
+    try { await p.getInvoice(String(providerId)); } catch (error) {
+      if (error instanceof ProviderError && error.status === 404) gone.push(rowId);
+    }
+  }
+  return gone;
 }
 
 // Imported invoices keep the provider's lines (title, description…), replaced on every sync. CRA lines are ours and untouched.
@@ -360,6 +378,8 @@ async function storeImportedLines(ctx: LifecycleCtx, provider: ProviderId, remot
   const lines = rows.flatMap((row) => (byProviderId.get(row.provider_invoice_id)?.lines ?? []).map((l, position) => ({
     invoice_id: row.id, position, title: l.title, description: l.description, quantity: Number(l.quantity) || 0,
     unit: l.unit, unit_price: Number(l.unitPrice) || 0, vat_rate: Number(l.vatRate) || 0,
+    // A code we have no rate for is stored as 0 % (vat_rate is required) but the code itself is kept.
+    vat_code: l.vatCode ?? null,
   })));
   if (!lines.length) return;
   const added = await ctx.client.from("invoice_lines").insert(lines);
@@ -577,9 +597,16 @@ export async function updateDraft(
   const edits = new Map(input.lines.map((l) => [l.id, l]));
   if ([...edits.keys()].some((id) => !stored.some((s) => s.id === id))) return { status: 400, body: { error: "Unknown invoice line." } };
   if (!stored.length) return { status: 409, body: { error: "This draft has no lines; regenerate it first." } };
+  // Lines keep no service id: it comes from the draft's provider links, by pricing line.
+  const links = await many(
+    ctx.client.from("invoicing_product_links").select("pricing_line,provider_product_id").eq("provider", row.provider).eq("project_id", row.project_id),
+    "Could not read product links.",
+  );
+  const productOf = new Map(links.map((l) => [l.pricing_line, l.provider_product_id]));
   const merged = stored.map((s) => {
     const e = edits.get(s.id);
-    const base = storedLine(s);
+    const productId = s.pricing_line ? productOf.get(s.pricing_line) : null;
+    const base = { ...storedLine(s), ...(productId ? { productId: String(productId) } : {}) };
     return e ? { ...base, quantity: e.quantity, unitPrice: e.unitPrice, description: e.description } : base;
   });
   const name = nameOf(row.provider);

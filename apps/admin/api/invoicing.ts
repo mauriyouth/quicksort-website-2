@@ -162,7 +162,9 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
     const stagingToken = input.stagingToken ?? settings.stagingToken;
     const pennylaneToken = input.pennylaneToken ?? settings.pennylaneToken;
     if (input.staging && !stagingToken) return { status: 400, body: { error: "Add the Qonto staging token to use the sandbox." } };
-    const issueWith: ProviderId = input.issueWith ?? settings.issueWith;
+    // The save that connects Pennylane for the first time makes it the issuer, unless the input chose one.
+    const firstPennylane = !!input.pennylaneToken && !settings.pennylane.configured;
+    const issueWith: ProviderId = input.issueWith ?? (firstPennylane ? "pennylane" : settings.issueWith);
     if (issueWith === "pennylane" && !pennylaneToken) return { status: 400, body: { error: "Connect Pennylane first." } };
     if (issueWith === "qonto" && !secret) return { status: 400, body: { error: "Connect Qonto first." } };
     const base = { ...settings, qonto: { ...settings.qonto, login: input.login, iban: input.iban, staging: input.staging } };
@@ -215,6 +217,8 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
       return { status: 200, body: { linked: false } };
     }
     const p = input.product;
+    // Pennylane drafts send the service's VAT code: a service without one cannot be invoiced.
+    if (id === "pennylane" && !p.vatCode) return { status: 422, body: { error: "This Pennylane service has no VAT code." } };
     if (p.vatRate === null) {
       if (id === "pennylane") return { status: 422, body: { error: `Pennylane VAT code ${p.vatCode ?? "(none)"} isn't supported yet.` } };
       return { status: 400, body: { error: "Invalid invoicing request." } };

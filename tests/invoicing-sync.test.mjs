@@ -86,3 +86,16 @@ test("sync links already imported unassigned invoices, never ignored or assigned
   assert.ok(!("project_id" in reconcile([row("c", { project_id: "p2" })], [r], ctx).updates[0].patch));
   assert.ok(!("project_id" in reconcile([row("d", { source: "cra" })], [r], ctx).updates[0].patch));
 });
+
+test("a paid invoice with no remote payment date keeps the stored one, or takes the sync time", () => {
+  const ctx = { clientLinks: links, projects: [] };
+  const now = "2026-10-28T09:00:00.000Z";
+  const { updates, inserts } = reconcile([
+    { id: "a", provider_invoice_id: "r1", status: "paid", paid_at: "2026-10-01T00:00:00Z", project_id: null },
+    { id: "b", provider_invoice_id: "r2", status: "finalized", paid_at: null, project_id: null },
+  ], [remote({ id: "r1", status: "paid" }), remote({ id: "r2", status: "paid" }), remote({ id: "r3", status: "paid" }), remote({ id: "r4", status: "paid", paidAt: "2026-10-05" })], ctx, now);
+  assert.ok(!("paid_at" in updates.find((u) => u.id === "a").patch));
+  assert.equal(updates.find((u) => u.id === "b").patch.paid_at, now);
+  assert.equal(inserts.find((i) => i.provider_invoice_id === "r3").paid_at, now);
+  assert.equal(inserts.find((i) => i.provider_invoice_id === "r4").paid_at, "2026-10-05");
+});

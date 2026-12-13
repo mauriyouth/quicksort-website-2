@@ -58,6 +58,7 @@ const DETAIL_RE = /^\/sales\/clients\/([\w-]+)$/;
 
 const HEALTH_SCORE: Record<string, number> = { good: 100, warning: 55, risk: 15 };
 const SORTS = [
+  { value: "hot", label: "Hottest leads" },
   { value: "name", label: "Name A-Z" },
   { value: "pipeline", label: "Pipeline value" },
   { value: "activity", label: "Last activity" },
@@ -133,7 +134,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   const [industry, setIndustry] = useState("");
   const [size, setSize] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
-  const [sort, setSort] = useState<string>("name");
+  const [sort, setSort] = useState<string>("hot");
   const [view, setView] = useState<View>("list");
   const [editing, setEditing] = useState<SalesClient | null | undefined>(undefined);
 
@@ -212,6 +213,11 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
       return {
         client: c,
         openPipeline: openOpps.reduce((t, o) => t + Number(o.amount), 0),
+        // Heat: open pipeline weighted by each deal's stage probability.
+        heat: openOpps.reduce(
+          (t, o) => t + Number(o.amount) * ((STAGES.find((s) => s.key === o.stage)?.probability ?? 0) / 100),
+          0,
+        ),
         openDeals: openOpps.length,
         people,
         bestStage: best,
@@ -219,6 +225,12 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
       };
     })
     .sort((a, b) => {
+      if (sort === "hot")
+        return (
+          b.heat - a.heat ||
+          b.openDeals - a.openDeals ||
+          String(b.client.last_activity_at || "").localeCompare(String(a.client.last_activity_at || ""))
+        );
       if (sort === "pipeline") return b.openPipeline - a.openPipeline;
       if (sort === "activity")
         return String(b.client.last_activity_at || "").localeCompare(

@@ -124,7 +124,8 @@ const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     return { clients, links: links.data ?? [] };
   },
   async "provider-products"({ provider, settings, query }) { return { products: await provider(queryProvider(query, settings.issueWith)).listProducts() }; },
-  async "payment-accounts"({ provider }) { return { accounts: await provider().listPaymentAccounts() }; },
+  // Bank accounts for the IBAN picker are always Qonto's, whichever provider issues invoices.
+  async "payment-accounts"({ provider, settings }) { return { accounts: isConfigured(settings, "qonto") ? await provider("qonto").listPaymentAccounts() : [] }; },
   async month({ life, query }) {
     if (!MONTH.test(query.month ?? "")) throw new HttpError("Choose a month (YYYY-MM).", 400);
     return lifecycle.monthRows(life, query.month as string);

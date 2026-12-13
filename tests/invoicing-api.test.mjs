@@ -230,7 +230,7 @@ test("save_settings without secret keeps stored credentials", async () => {
 });
 test("unconfigured provider returns 409 and unknown action 400", async () => {
   const f = fixture({ saved: false });
-  const r = await f.request("GET", { query: { resource: "payment-accounts" } });
+  const r = await f.request("GET", { query: { resource: "provider-products" } });
   assert.equal(r.code, 409);
   assert.equal(r.body.error, "Connect Qonto in Invoicing settings first.");
   assert.equal((await fixture().request("POST", { body: { action: "nope" } })).code, 400);
@@ -842,6 +842,37 @@ test("payments lists credits with ranked candidates", async () => {
   assert.equal(r.body.openInvoices.length, 1);
   assert.deepEqual(f.calls.find((x) => x.name === "listCredits").args, ["2026-08-29"]);
 });
+test("payments never suggests Pennylane invoices", async () => {
+  const f = payFixture({ invoices: [openInvoice(), openInvoice({ id: "inv-pl", provider: "pennylane", provider_invoice_id: "pl-inv-1", number: "PL-1" })], pennylaneToken: undefined });
+  const r = await f.request("GET", { query: { resource: "payments" } });
+  assert.equal(r.code, 200);
+  assert.deepEqual(r.body.openInvoices.map((i) => i.id), ["inv-1"]);
+  assert.deepEqual(r.body.matched[0].candidates.map((c) => c.invoiceId), ["inv-1"]);
+});
+test("payments reads Qonto credits even when Pennylane issues new invoices", async () => {
+  const f = fixture({ pennylaneToken: "pl", issueWith: "pennylane", invoices: [openInvoice()], provider: { listCredits: async () => ({ credits: [credit()], truncated: false }) } });
+  const r = await f.request("GET", { query: { resource: "payments" } });
+  assert.equal(r.code, 200);
+  assert.equal(f.count("listCredits", "qonto"), 1);
+  assert.equal(f.count("listCredits", "pennylane"), 0);
+});
+test("payments without Qonto returns no suggestions and a note", async () => {
+  const f = fixture({ secret: null, pennylaneToken: "pl", invoices: [openInvoice()] });
+  const r = await f.request("GET", { query: { resource: "payments" } });
+  assert.equal(r.code, 200);
+  assert.equal(r.body.note, "Connect Qonto to match bank payments.");
+  assert.deepEqual([r.body.matched, r.body.unmatched, r.body.openInvoices], [[], [], []]);
+  assert.equal(f.calls.length, 0);
+});
+test("payment-accounts always lists Qonto accounts, and is empty without Qonto", async () => {
+  const both = fixture({ pennylaneToken: "pl", issueWith: "pennylane" });
+  assert.deepEqual((await both.request("GET", { query: { resource: "payment-accounts" } })).body, { accounts: [{ iban: "FR76", name: "Main" }] });
+  assert.equal(both.count("listPaymentAccounts", "pennylane"), 0);
+  const none = fixture({ secret: null, pennylaneToken: "pl" });
+  const r = await none.request("GET", { query: { resource: "payment-accounts" } });
+  assert.equal(r.code, 200);
+  assert.deepEqual(r.body, { accounts: [] });
+});
 test("payments skips credits already used in a marked_paid event", async () => {
   const f = payFixture();
   f.tables.invoice_events.push({ invoice_id: "inv-x", kind: "marked_paid", created_at: "2026-11-13T09:00:00.000Z", detail: { creditId: "t1" } });
@@ -859,6 +890,21 @@ test("mark_paid_from_credit marks paid in Qonto and records the credit", async (
   const events = f.tables.invoice_events.filter((e) => e.kind === "marked_paid");
   assert.equal(events.length, 1);
   assert.deepEqual(events[0].detail, { creditId: "t1", paidAt: "2026-11-12", counterparty: "Acme", amount: "7200.00" });
+});
+test("mark paid refuses a Pennylane invoice", async () => {
+  const f = payFixture({ invoice: { provider: "pennylane", provider_invoice_id: "pl-inv-1" } });
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 409);
+  assert.equal(r.body.error, "Pennylane marks this invoice paid from its own bank matching. Refresh the invoices list.");
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.tables.invoices[0].status, "finalized");
+});
+test("mark paid uses Qonto even when Pennylane issues new invoices", async () => {
+  const f = fixture({ pennylaneToken: "pl", issueWith: "pennylane", invoices: [openInvoice()], provider: { getCredit: async () => credit() } });
+  const r = await f.request("POST", { body: PAY });
+  assert.equal(r.code, 200);
+  assert.equal(f.count("markPaid", "qonto"), 1);
+  assert.equal(f.count("markPaid", "pennylane"), 0);
 });
 test("mark_paid_from_credit sends the Paris day", async () => {
   const f = payFixture({ provider: { getCredit: async () => credit({ settledAt: "2026-10-31T23:30:00Z" }) } });

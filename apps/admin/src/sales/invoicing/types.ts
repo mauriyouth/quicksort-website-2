@@ -142,4 +142,5 @@ export type PaymentsResponse = {
   openInvoices: PaymentInvoice[];
   truncated: boolean;
   windowStart: string;
+  note?: string;
 };

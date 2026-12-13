@@ -3,6 +3,7 @@ import { ProviderError } from "./provider.ts";
 import type { Credit } from "./provider.ts";
 import { cents, confirmed, loadInvoice, many, updateInvoice, withWarnings } from "./lifecycle.ts";
 import type { LifecycleCtx, Result } from "./lifecycle.ts";
+import { isConfigured } from "./settings.ts";
 import { matchCredits, parisDay } from "./payment-match.ts";
 import type { Candidate, MatchInvoice } from "./payment-match.ts";
 
@@ -16,6 +17,7 @@ export type PaymentsResponse = {
   openInvoices: PaymentInvoice[];
   truncated: boolean;
   windowStart: string;
+  note?: string;
 };
 
 type Row = Record<string, any>;
@@ -53,7 +55,7 @@ async function openInvoiceRows(ctx: LifecycleCtx): Promise<Row[]> {
   const out: Row[] = [];
   for (let from = 0; ; from += READ_BATCH) {
     const rows = await many(
-      ctx.client.from("invoices").select("*").eq("status", "finalized").eq("ignored", false).order("id").range(from, from + READ_BATCH - 1),
+      ctx.client.from("invoices").select("*").eq("provider", "qonto").eq("status", "finalized").eq("ignored", false).order("id").range(from, from + READ_BATCH - 1),
       "Could not read invoices.",
     );
     out.push(...rows);
@@ -63,10 +65,14 @@ async function openInvoiceRows(ctx: LifecycleCtx): Promise<Row[]> {
 
 export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsResponse> {
   const windowStart = parisDay(new Date(ctx.now().getTime() - WINDOW_DAYS * DAY_MS).toISOString());
+  // Pennylane matches its own payments (the Qonto account is connected inside it): only Qonto invoices are matched here.
+  if (!isConfigured(ctx.settings, "qonto")) {
+    return { matched: [], unmatched: [], openInvoices: [], truncated: false, windowStart, note: "Connect Qonto to match bank payments." };
+  }
   const [open, paid, clients, links, projects, linked] = await Promise.all([
     openInvoiceRows(ctx),
     // Only for "paid by hand" detection: paid within PAID_BY_HAND_DAYS of a credit in the window.
-    many(ctx.client.from("invoices").select("*").eq("status", "paid").eq("ignored", false)
+    many(ctx.client.from("invoices").select("*").eq("provider", "qonto").eq("status", "paid").eq("ignored", false)
       .gte("paid_at", shiftDay(windowStart, PAID_BY_HAND_DAYS)), "Could not read invoices."),
     many(ctx.client.from("sales_clients").select("id,name"), "Could not read clients."),
     many(ctx.client.from("invoicing_client_links").select("client_id,provider_client_name"), "Could not read client links."),
@@ -102,7 +108,7 @@ export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsRespo
     };
   });
 
-  const { credits, truncated } = await ctx.provider().listCredits(windowStart);
+  const { credits, truncated } = await ctx.provider("qonto").listCredits(windowStart);
   const { matched, unmatched } = matchCredits(credits, matchInvoices, linked.credits, linked.invoices);
   const byId = new Map(invoices.map((r) => [r.id as string, r]));
   return {
@@ -120,8 +126,9 @@ export async function paymentsOverview(ctx: LifecycleCtx): Promise<PaymentsRespo
 
 export async function markPaidFromCredit(ctx: LifecycleCtx, input: { invoiceId: string; creditId: string }): Promise<Result> {
   const row = await loadInvoice(ctx, input.invoiceId);
+  if (row.provider !== "qonto") return { status: 409, body: { error: "Pennylane marks this invoice paid from its own bank matching. Refresh the invoices list." } };
   if (row.status !== "finalized" || !row.provider_invoice_id) return { status: 409, body: { error: "Only validated, unpaid invoices can be marked as paid." } };
-  const p = ctx.provider();
+  const p = ctx.provider("qonto");
   let credit: Credit | null;
   try { credit = await p.getCredit(input.creditId); } catch (error) {
     if (error instanceof ProviderError && error.status === 404) credit = null; else throw error;

@@ -36,7 +36,7 @@
 ### Task 1: Migration — one link per provider, VAT codes
 
 **Files:**
-- Create: `supabase/migrations/20270102090000_invoicing_pennylane.sql`
+- Create: `supabase/migrations/20270104090000_invoicing_pennylane.sql`
 - Modify: `tests/invoicing.sql` (append assertions before the final `rollback;`)
 
 - [ ] **Step 1: Write the failing SQL assertions** in `tests/invoicing.sql`:

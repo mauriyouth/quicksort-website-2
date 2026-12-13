@@ -25,7 +25,7 @@ import { InvoiceDraftPanel } from "./InvoiceDraftPanel";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { LinkInvoiceStrip } from "./LinkInvoiceStrip";
 import { billingMonthOptions, blockerLabel, days, invoiceRowLabel, money, monthLabel, rowOpener, shiftMonth, shortDate } from "./format";
-import type { DraftResponse, Invoice, ToInvoiceRow } from "./types";
+import type { DraftResponse, Invoice, InvoicingSettings, ToInvoiceRow } from "./types";
 
 type ProjectRow = ToInvoiceRow & { month: string; profile: string | null };
 type ProjectInvoice = Invoice & { profile: string | null };
@@ -69,6 +69,11 @@ export function ProjectInvoices({ projectId, onTotals }: {
   const [linking, setLinking] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [tab, setTab] = useState<string | null>(null);
+  // Which provider new drafts use, for the blocker hints.
+  const [issueWith, setIssueWith] = useState<string | undefined>();
+  useEffect(() => {
+    api.get<InvoicingSettings>({ resource: "settings" }).then((s) => setIssueWith(s.issueWith)).catch(() => undefined);
+  }, [api]);
   // Kept in a ref so an inline callback doesn't re-trigger the load.
   const onTotalsRef = useRef(onTotals);
   onTotalsRef.current = onTotals;
@@ -111,7 +116,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-col gap-1">
         <h2 className="m-0 font-heading text-xl leading-tight font-medium tracking-[-0.02em]">Invoices</h2>
-        <p className="m-0 text-sm text-muted-foreground">Monthly régie invoices for this project, created from CRA through Qonto.</p>
+        <p className="m-0 text-sm text-muted-foreground">Monthly régie invoices for this project, created from CRA.</p>
       </div>
 
       {(error || warning || message) && (
@@ -231,7 +236,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
                             <Link key={b}
                               className={cn("mt-1.5 block text-xs underline-offset-4 hover:underline", r.blockers.includes(b as never) ? "text-destructive" : "text-muted-foreground")}
                               to={b === "client_not_linked" || b === "product_not_linked" ? `/sales/invoicing/settings` : b === "cra_incomplete" ? "/hr/cra" : `/sales/projects/${projectId}`}>
-                              {blockerLabel(b)}
+                              {blockerLabel(b, issueWith)}
                             </Link>
                           ))}
                         </TableCell>
@@ -242,7 +247,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
                             </Button>
                             <Button variant="link" size="xs" className="h-auto px-0 text-muted-foreground" disabled={busy !== null} aria-expanded={linking === k}
                               onClick={() => setLinking(linking === k ? null : k)}>
-                              Link Qonto invoice
+                              Link invoice
                             </Button>
                           </div>
                         </TableCell>
@@ -280,7 +285,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
 }
 
 /**
- * Inline strip under a Qonto import with no consultant: pick one of the
+ * Inline strip under an imported invoice with no consultant: pick one of the
  * project's consultants and the month worked. The invoice then covers that
  * consultant-month (it leaves "Not invoiced yet").
  */

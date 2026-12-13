@@ -1,4 +1,4 @@
-import type { Blocker, Invoice, InvoiceStatus, RowWarning } from "./types";
+import type { Blocker, Invoice, InvoiceStatus, ProviderId, RowWarning } from "./types";
 
 export type StatusLabel = "Draft" | "Validated" | "Overdue" | "Paid" | "Canceled";
 
@@ -14,25 +14,28 @@ export function invoiceStatusLabel(status: InvoiceStatus, dueDate: string | null
   return dueDate && dueDate.slice(0, 10) < parisToday() ? "Overdue" : "Validated";
 }
 
-/** Status label for a list row: a CRA draft without a Qonto id is an interrupted create. */
-export function invoiceRowLabel(inv: Pick<Invoice, "status" | "due_date" | "provider_invoice_id">): string {
-  if (inv.status === "draft" && !inv.provider_invoice_id) return "Draft (not in Qonto)";
+export const PROVIDER_NAMES: Record<ProviderId, string> = { qonto: "Qonto", pennylane: "Pennylane" };
+export const providerName = (id: string | null | undefined): string => PROVIDER_NAMES[id as ProviderId] ?? PROVIDER_NAMES.qonto;
+
+/** Status label for a list row: a CRA draft without a provider id is an interrupted create. */
+export function invoiceRowLabel(inv: Pick<Invoice, "status" | "due_date" | "provider_invoice_id" | "provider">): string {
+  if (inv.status === "draft" && !inv.provider_invoice_id) return `Draft (not in ${providerName(inv.provider)})`;
   return invoiceStatusLabel(inv.status, inv.due_date);
 }
 
-export function sourceLabel(source: Invoice["source"]): string {
-  return source === "cra" ? "CRA" : "Qonto import";
+export function sourceLabel(source: Invoice["source"], provider?: string): string {
+  return source === "cra" ? "CRA" : `${providerName(provider)} import`;
 }
 
-const BLOCKERS: Record<Blocker | RowWarning, string> = {
-  client_not_linked: "Link this client to Qonto",
-  no_pricing_line: "Pick a pricing line on the staffing",
-  no_rate: "No TJM for these dates",
-  product_not_linked: "Link this pricing line to a Qonto service",
-  cra_incomplete: "CRA has unfilled working days",
+const BLOCKERS: Record<Blocker | RowWarning, (provider: string) => string> = {
+  client_not_linked: (p) => `Link this client to ${p}`,
+  no_pricing_line: () => "Pick a pricing line on the staffing",
+  no_rate: () => "No TJM for these dates",
+  product_not_linked: (p) => `Link this pricing line to a ${p} service`,
+  cra_incomplete: () => "CRA has unfilled working days",
 };
-export function blockerLabel(blocker: Blocker | RowWarning | string): string {
-  return BLOCKERS[blocker as Blocker] ?? "This draft cannot be created yet";
+export function blockerLabel(blocker: Blocker | RowWarning | string, provider?: string): string {
+  return BLOCKERS[blocker as Blocker]?.(providerName(provider)) ?? "This draft cannot be created yet";
 }
 
 // fr-FR groups thousands with a narrow no-break space (U+202F), which reads

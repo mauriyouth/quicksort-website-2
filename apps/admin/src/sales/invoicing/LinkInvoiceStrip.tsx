@@ -9,7 +9,7 @@ type Target = { projectId: string; employeeId: string; billedClientId: string; c
 
 /**
  * Inline strip under a CRA consultant-month that is not invoiced yet: pick a
- * Qonto import (no consultant yet, same project or same client) that already
+ * imported invoice (no consultant yet, same project or same client) that already
  * bills it, so the month stops showing as "to invoice".
  */
 export function LinkInvoiceStrip({
@@ -36,7 +36,7 @@ export function LinkInvoiceStrip({
     let live = true;
     api.get<{ invoices: Invoice[] }>({ resource: "link-candidates", projectId: target.projectId, billedClientId: target.billedClientId ?? "", month })
       .then((r) => { if (live) setInvoices(r.invoices); })
-      .catch((e) => { if (live) setError(errorText(e, "Could not load the Qonto invoices.")); });
+      .catch((e) => { if (live) setError(errorText(e, "Could not load the invoices.")); });
     return () => { live = false; };
   }, [api, target.projectId, target.billedClientId, month]);
 
@@ -57,15 +57,15 @@ export function LinkInvoiceStrip({
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm">
       <span className="text-muted-foreground">
-        Already billed in Qonto? Link {target.consultantName ? <strong className="font-medium text-foreground">{target.consultantName}</strong> : "this CRA"} · {monthLabel(month)} to
+        Already billed outside the CRA? Link {target.consultantName ? <strong className="font-medium text-foreground">{target.consultantName}</strong> : "this CRA"} · {monthLabel(month)} to
       </span>
       {invoices === null ? (
         !error && <span className="text-xs text-muted-foreground">Loading invoices…</span>
       ) : candidates.length === 0 ? (
-        <span className="text-xs text-muted-foreground">No Qonto invoice without a consultant for this client.</span>
+        <span className="text-xs text-muted-foreground">No imported invoice without a consultant for this client.</span>
       ) : (
         <>
-          <NativeSelect size="sm" className="max-w-full" aria-label="Qonto invoice" autoFocus value={choice} disabled={locked} onChange={(e) => setChoice(e.target.value)}>
+          <NativeSelect size="sm" className="max-w-full" aria-label="Invoice to link" autoFocus value={choice} disabled={locked} onChange={(e) => setChoice(e.target.value)}>
             <NativeSelectOption value="">Choose an invoice</NativeSelectOption>
             {candidates.map((i) => (
               <NativeSelectOption key={i.id} value={i.id}>

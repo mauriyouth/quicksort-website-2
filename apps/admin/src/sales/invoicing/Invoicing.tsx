@@ -50,9 +50,9 @@ import { LinkInvoiceStrip } from "./LinkInvoiceStrip";
 import { InvoiceDraftPanel } from "./InvoiceDraftPanel";
 import { Payments } from "./Payments";
 import { InvoicingSettings } from "./InvoicingSettings";
-import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+import { InvoiceStatusBadge, ProviderTag } from "./InvoiceStatusBadge";
 import {
-  blockerLabel, dateTime, days, invoiceRowLabel, invoiceStatusLabel, money, monthLabel, parisToday, rate as rateLabel, rowOpener, previousMonth, shiftMonth, shortDate,
+  blockerLabel, dateTime, days, invoiceRowLabel, invoiceStatusLabel, money, monthLabel, parisToday, providerName, rate as rateLabel, rowOpener, previousMonth, shiftMonth, shortDate,
 } from "./format";
 import type { StatusLabel } from "./format";
 import type { DraftResponse, Invoice, InvoicesList, InvoicingSettings as Settings, InvoiceResponse, ToInvoiceRow } from "./types";
@@ -127,9 +127,9 @@ function pageNumbers(page: number, pages: number): number[] {
 }
 
 /**
- * Sales → Invoicing. Monthly CRA-based invoicing through Qonto:
+ * Sales → Invoicing. Monthly CRA-based invoicing through Qonto or Pennylane:
  * To invoice (consultant-months ready to bill), Invoices (everything in
- * Qonto, synced), Unassigned (Qonto imports to attach to a project) and
+ * the provider, synced), Unassigned (imports to attach to a project) and
  * Settings (connection + client/service links, behind the gear button).
  */
 export function Invoicing() {
@@ -294,7 +294,7 @@ export function Invoicing() {
     const failures: string[] = [];
     const warnings: string[] = [];
     let created = 0;
-    // One at a time, never retried: each create talks to Qonto.
+    // One at a time, never retried: each create talks to the provider.
     for (const r of targets) {
       try {
         const res = await api.post<DraftResponse>("create_draft", { projectId: r.projectId, employeeId: r.employeeId, month });
@@ -304,7 +304,7 @@ export function Invoicing() {
     }
     setBusy(null);
     setSelected(new Set());
-    if (created) setMessage(`${created} draft${created > 1 ? "s" : ""} created in Qonto.`);
+    if (created) setMessage(`${created} draft${created > 1 ? "s" : ""} created in ${issueName}.`);
     if (warnings.length) setWarning(warnings.join(" "));
     if (failures.length) setError(failures.join(" "));
     refreshAll();
@@ -319,7 +319,7 @@ export function Invoicing() {
     void loadList();
   }
 
-  async function syncQonto() {
+  async function syncInvoices() {
     if (busy) return;
     setBusy("refresh");
     await Promise.all([loadList(true), loadRows(month)]);
@@ -364,7 +364,9 @@ export function Invoicing() {
   const footDays = visibleRows.reduce((a, r) => a + r.days, 0);
 
   const locked = busy !== null;
-  const notConnected = settings && !settings.hasSecret;
+  const issueWith = settings?.issueWith ?? "qonto";
+  const issueName = providerName(issueWith);
+  const notConnected = settings && !settings[issueWith].configured;
   const listView = listViewTab;
 
   const fixLink = (r: ToInvoiceRow, b: string) => {
@@ -435,8 +437,8 @@ export function Invoicing() {
                 <Button variant="outline" size="icon" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))} disabled={locked}><ChevronRight /></Button>
               </ButtonGroup>
             )}
-            <Button variant="outline" disabled={locked} onClick={() => void syncQonto()}>
-              <RefreshCw data-icon="inline-start" className={busy === "refresh" ? "animate-spin" : undefined} /> {busy === "refresh" ? "Syncing…" : "Sync Qonto"}
+            <Button variant="outline" disabled={locked} onClick={() => void syncInvoices()}>
+              <RefreshCw data-icon="inline-start" className={busy === "refresh" ? "animate-spin" : undefined} /> {busy === "refresh" ? "Syncing…" : "Sync invoices"}
             </Button>
           </div>
         }
@@ -451,7 +453,7 @@ export function Invoicing() {
           <PageAlerts message={message} />
           {notConnected && tab !== "settings" && (
             <Alert variant="warning" role="status">
-              <AlertDescription>Qonto is not connected yet. <Link to={TAB_PATHS.settings}>Open Invoicing settings</Link> to add the API credentials.</AlertDescription>
+              <AlertDescription>{issueName} is not connected yet. <Link to={TAB_PATHS.settings}>Open Invoicing settings</Link> to add the API credentials.</AlertDescription>
             </Alert>
           )}
         </div>
@@ -659,7 +661,7 @@ export function Invoicing() {
                             {[...r.blockers, ...r.warnings].map((b) => (
                               <Link key={b} to={fixLink(r, b)}
                                 className={cn("mt-1.5 block text-xs underline-offset-4 hover:underline", r.blockers.includes(b as never) ? "text-destructive" : "text-muted-foreground")}>
-                                {blockerLabel(b)}
+                                {blockerLabel(b, issueWith)}
                               </Link>
                             ))}
                           </TableCell>
@@ -676,7 +678,7 @@ export function Invoicing() {
                                 </Button>
                                 <Button variant="link" size="xs" className="h-auto px-0 text-muted-foreground" disabled={locked} aria-expanded={linking === k}
                                   onClick={() => setLinking(linking === k ? null : k)}>
-                                  Link Qonto invoice
+                                  Link {issueName} invoice
                                 </Button>
                               </div>
                             )}
@@ -702,7 +704,7 @@ export function Invoicing() {
                     <TableCell numeric>{days(footDays)}</TableCell>
                     <TableCell className="hidden xl:table-cell" />
                     <TableCell numeric className="text-sm">{money(sumHt(visibleRows))}</TableCell>
-                    <TableCell colSpan={2} className="text-xs font-normal text-muted-foreground">HT · VAT applied in Qonto</TableCell>
+                    <TableCell colSpan={2} className="text-xs font-normal text-muted-foreground">HT · VAT applied in {issueName}</TableCell>
                   </TableRow>
                 </TableFooter>
               </Table>
@@ -717,14 +719,14 @@ export function Invoicing() {
             <CardHeader>
               <Alert variant="warning" role="alert">
                 <AlertTriangle aria-hidden="true" />
-                <AlertDescription>Qonto sync failed: {list.syncError} The list below may be out of date.</AlertDescription>
+                <AlertDescription>Invoice sync failed: {list.syncError} The list below may be out of date.</AlertDescription>
               </Alert>
             </CardHeader>
           )}
 
           <CardContent className="flex flex-col gap-4">
             {tab === "unassigned" && (
-              <p className="m-0 text-sm text-muted-foreground">Invoices created directly in Qonto that no project claims yet. Attach each to its project, or mark it as not project-related.</p>
+              <p className="m-0 text-sm text-muted-foreground">Invoices created directly in Qonto or Pennylane that no project claims yet. Attach each to its project, or mark it as not project-related.</p>
             )}
             <PageAlerts error={listError} />
 
@@ -783,7 +785,7 @@ export function Invoicing() {
                                 <TableCell className="whitespace-normal">
                                   <div className={cn("num font-medium whitespace-nowrap", canceled && "line-through")}>{i.number || "Draft"}</div>
                                   <div className="text-xs text-muted-foreground">
-                                    {i.source === "cra" ? "from CRA" : "via Qonto import"}
+                                    <ProviderTag provider={i.provider} /> {i.source === "cra" ? "from CRA" : "via import"}
                                     {i.consultant_name && <> · {i.consultant_person_id ? <Link className="underline-offset-4 hover:text-foreground hover:underline" to={`/hr/people/${i.consultant_person_id}`}>{i.consultant_name}</Link> : i.consultant_name}</>}
                                   </div>
                                   {showClientCol && <div className="text-xs text-muted-foreground xl:hidden">{i.client_name || "No client"}</div>}

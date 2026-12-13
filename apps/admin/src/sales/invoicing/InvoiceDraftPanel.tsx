@@ -37,9 +37,9 @@ import {
   ToggleGroupItem,
 } from "@quicksort-sas/ui";
 import { PageAlerts, linkButton } from "../../ui";
-import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+import { InvoiceStatusBadge, ProviderTag } from "./InvoiceStatusBadge";
 import { errorText, InvoicingError, type InvoicingApi } from "./api";
-import { addDays, billingMonthOptions, dateTime, invoiceRowLabel, lineTotals, money, monthLabel, parisToday, shortDate, sourceLabel } from "./format";
+import { addDays, billingMonthOptions, dateTime, invoiceRowLabel, lineTotals, money, monthLabel, parisToday, providerName, shortDate, sourceLabel } from "./format";
 import type { DraftResponse, InvoiceDetail, InvoiceLine, InvoiceResponse } from "./types";
 
 // Payment-term shortcuts, counted from the issue date.
@@ -47,7 +47,7 @@ const DUE_PRESETS = [15, 30, 45, 60];
 
 type LineEdit = { id: string; quantity: string; unitPrice: string; description: string };
 type Confirm = "validate" | "delete" | "cancel" | "send" | "resend" | null;
-const RECIPIENTS_UNREAD = "Couldn't read the client's invoice emails from Qonto. Refresh and try again.";
+const recipientsUnread = (provider: string) => `Couldn't read the client's invoice emails from ${provider}. Refresh and try again.`;
 
 const QTY = /^\d{1,6}(\.\d{1,4})?$/;
 const PRICE = /^\d{1,9}(\.\d{1,2})?$/;
@@ -137,7 +137,9 @@ export function InvoiceDraftPanel({
 
   const invoice = detail?.invoice;
   const currency = invoice?.currency || "EUR";
-  const notInQonto = invoice?.status === "draft" && !invoice.provider_invoice_id;
+  const pname = providerName(invoice?.provider);
+  const isPennylane = invoice?.provider === "pennylane";
+  const notInProvider = invoice?.status === "draft" && !invoice.provider_invoice_id;
   const editable = invoice?.status === "draft" && invoice.source === "cra" && !!invoice.provider_invoice_id;
   const validated = invoice?.status === "finalized" || invoice?.status === "paid";
 
@@ -191,7 +193,7 @@ export function InvoiceDraftPanel({
     dueDate,
     purchaseOrder: purchaseOrder.trim(),
     lines: lines.map((l) => ({ id: l.id, quantity: l.quantity.trim(), unitPrice: l.unitPrice.trim(), description: l.description })),
-  }), async (r) => { await load(); if (!r.warning) setMessage("Draft saved in Qonto."); });
+  }), async (r) => { await load(); if (!r.warning) setMessage(`Draft saved in ${pname}.`); });
 
   const regenerate = () => run("regenerate", () => api.post<DraftResponse>("regenerate_draft", { invoiceId }), async (r) => {
     setRegenerated(true);
@@ -214,9 +216,23 @@ export function InvoiceDraftPanel({
     setMessage("Invoice sent.");
   });
 
+  // The PDF link expires within minutes, so it is fetched on click. The tab opens first so the popup blocker allows it.
+  const openPdf = async () => {
+    if (busy) return;
+    const tab = window.open("", "_blank");
+    setBusy("pdf"); setError("");
+    try {
+      const r = await api.get<{ url: string }>({ resource: "invoice-pdf", id: invoiceId });
+      if (tab) { tab.opener = null; tab.location.href = r.url; } else window.open(r.url, "_blank", "noopener");
+    } catch (e) {
+      tab?.close();
+      setError(errorText(e, "Could not open the PDF."));
+    } finally { setBusy(null); }
+  };
+
   const cancel = () => run("cancel", () => api.post<InvoiceResponse>("cancel", { invoiceId }), async () => {
     await load();
-    setMessage("Invoice canceled in Qonto.");
+    setMessage(`Invoice canceled in ${pname}.`);
   });
 
   // Imported invoices: which consultant-month of the CRA this invoice covers. Both fields save together.
@@ -277,8 +293,9 @@ export function InvoiceDraftPanel({
       <SheetContent className="gap-0 data-[side=right]:sm:max-w-[760px]">
         <SheetHeader className="gap-2">
           <div className="flex items-center gap-3 pr-10">
+            {invoice && <ProviderTag provider={invoice.provider} />}
             <span className="label-mono">
-              {invoice ? `${sourceLabel(invoice.source)} · ${monthLabel(invoice.period_month ?? invoice.issue_date)}` : "Invoice"}
+              {invoice ? `${sourceLabel(invoice.source, invoice.provider)} · ${monthLabel(invoice.period_month ?? invoice.issue_date)}` : "Invoice"}
             </span>
             {nav && nav.total > 1 && (
               <div className="ml-auto flex items-center gap-1" aria-label="Browse invoices">
@@ -328,14 +345,14 @@ export function InvoiceDraftPanel({
                   </AlertAction>
                 </Alert>
               )}
-              {notInQonto && (
+              {notInProvider && (
                 <Alert variant="warning" role="status">
-                  <AlertDescription>This draft was never created in Qonto (the request was interrupted). Delete it, then create the draft again.</AlertDescription>
+                  <AlertDescription>This draft was never created in {pname} (the request was interrupted). Delete it, then create the draft again.</AlertDescription>
                 </Alert>
               )}
               {invoice.source === "imported" && invoice.status === "draft" && (
                 <Alert variant="warning" role="status">
-                  <AlertDescription>Imported from Qonto, not created from a CRA. Check that it is not a duplicate of a CRA draft before validating it; edit its lines in Qonto.</AlertDescription>
+                  <AlertDescription>Imported from {pname}, not created from a CRA. Check that it is not a duplicate of a CRA draft before validating it; edit its lines in {pname}.</AlertDescription>
                 </Alert>
               )}
 
@@ -392,7 +409,7 @@ export function InvoiceDraftPanel({
                 <CardContent>
                   {detail.lines.length === 0 ? (
                     <p className="m-0 text-sm text-muted-foreground">
-                      {invoice.source === "imported" ? "Lines of imported invoices are kept in Qonto." : "No lines saved here. Regenerate the draft."}
+                      {invoice.source === "imported" ? `Lines of imported invoices are kept in ${pname}.` : "No lines saved here. Regenerate the draft."}
                     </p>
                   ) : (
                     <div className="flex flex-col divide-y divide-border">
@@ -503,10 +520,10 @@ export function InvoiceDraftPanel({
                     <CardTitle>Send</CardTitle>
                     <CardDescription>
                       {detail.recipients === null
-                        ? RECIPIENTS_UNREAD
+                        ? recipientsUnread(pname)
                         : detail.recipients.length
                           ? `To ${detail.recipients.join(", ")}`
-                          : "This client has no invoice email in Qonto."}
+                          : `This client has no invoice email in ${pname}.`}
                     </CardDescription>
                   </CardHeader>
                   {invoice.sent_at && <CardContent><p className="m-0 text-sm text-muted-foreground">Already sent on {dateTime(invoice.sent_at)}.</p></CardContent>}
@@ -553,19 +570,27 @@ export function InvoiceDraftPanel({
                 {busy === "validate" ? "Validating…" : "Validate"}
               </Button>
             )}
-            {invoice.status === "finalized" && (
+            {invoice.status === "finalized" && isPennylane && (
+              <span className="mr-auto text-xs text-muted-foreground">Cancel in Pennylane with a credit note</span>
+            )}
+            {invoice.status === "finalized" && !isPennylane && (
               <Button variant="ghost" className="mr-auto text-destructive hover:text-destructive" disabled={locked} onClick={() => setConfirm("cancel")}>
                 {busy === "cancel" ? "Canceling…" : "Cancel invoice"}
               </Button>
             )}
-            {invoice.invoice_url && (
+            {isPennylane && invoice.status !== "draft" && (
+              <Button variant="outline" disabled={locked} onClick={() => void openPdf()}>
+                <ExternalLink data-icon="inline-start" /> {busy === "pdf" ? "Opening…" : "Open PDF"}
+              </Button>
+            )}
+            {!isPennylane && invoice.invoice_url && (
               <a className={linkButton({ variant: "outline" })} href={invoice.invoice_url} target="_blank" rel="noreferrer">
-                <ExternalLink data-icon="inline-start" /> Open in Qonto
+                <ExternalLink data-icon="inline-start" /> Open in {pname}
               </a>
             )}
             {validated && (
               <Button disabled={locked || !detail.recipients || detail.recipients.length === 0}
-                title={detail.recipients === null ? RECIPIENTS_UNREAD : undefined}
+                title={detail.recipients === null ? recipientsUnread(pname) : undefined}
                 onClick={() => setConfirm(invoice.sent_at ? "resend" : "send")}>
                 <Send data-icon="inline-start" /> {busy === "send" ? "Sending…" : invoice.sent_at ? "Resend" : "Send"}
               </Button>
@@ -581,27 +606,31 @@ export function InvoiceDraftPanel({
                   {confirm === "validate" && (
                     <>
                       <AlertDialogTitle>Validate this invoice?</AlertDialogTitle>
-                      <AlertDialogDescription>Qonto will assign a number and the invoice can no longer be edited, only canceled.</AlertDialogDescription>
-                      {invoice.source === "imported" && <p className="m-0 text-sm text-destructive">This draft was imported from Qonto, not created from a CRA.</p>}
+                      <AlertDialogDescription>{pname} will assign a number and the invoice can no longer be edited, only canceled.</AlertDialogDescription>
+                      {invoice.source === "imported" && <p className="m-0 text-sm text-destructive">This draft was imported from {pname}, not created from a CRA.</p>}
                       <p className="num m-0 pt-2 text-2xl font-medium">{money(invoice.total_ttc, currency)} <span className="text-sm text-muted-foreground">TTC</span></p>
                     </>
                   )}
                   {confirm === "delete" && (
                     <>
                       <AlertDialogTitle>Delete this draft?</AlertDialogTitle>
-                      <AlertDialogDescription>{invoice.provider_invoice_id ? "It is deleted in Qonto and here." : "It only exists here; nothing is sent to Qonto."}</AlertDialogDescription>
+                      <AlertDialogDescription>{invoice.provider_invoice_id ? `It is deleted in ${pname} and here.` : `It only exists here; nothing is sent to ${pname}.`}</AlertDialogDescription>
                     </>
                   )}
                   {confirm === "cancel" && (
                     <>
                       <AlertDialogTitle>Cancel invoice {invoice.number}?</AlertDialogTitle>
-                      <AlertDialogDescription>The {money(invoice.total_ttc, currency)} TTC invoice is canceled in Qonto. This cannot be undone.</AlertDialogDescription>
+                      <AlertDialogDescription>The {money(invoice.total_ttc, currency)} TTC invoice is canceled in {pname}. This cannot be undone.</AlertDialogDescription>
                     </>
                   )}
                   {confirm === "send" && (
                     <>
                       <AlertDialogTitle>Send invoice {invoice.number}?</AlertDialogTitle>
-                      <AlertDialogDescription>Qonto emails the {money(invoice.total_ttc, currency)} TTC invoice to:</AlertDialogDescription>
+                      <AlertDialogDescription>
+                        {isPennylane
+                          ? `Pennylane emails the ${money(invoice.total_ttc, currency)} TTC invoice with its own template (not a custom subject or message) to the customer's emails:`
+                          : `Qonto emails the ${money(invoice.total_ttc, currency)} TTC invoice to:`}
+                      </AlertDialogDescription>
                       <ul className="m-0 list-none p-0 text-sm">
                         {(detail?.recipients ?? []).map((r) => <li key={r} className="num">{r}</li>)}
                       </ul>
@@ -610,7 +639,7 @@ export function InvoiceDraftPanel({
                   {confirm === "resend" && (
                     <>
                       <AlertDialogTitle>Send this invoice again?</AlertDialogTitle>
-                      <AlertDialogDescription>It was already sent on {dateTime(invoice.sent_at)}. It will be emailed again to {detail?.recipients?.join(", ") || "the client's Qonto emails"}.</AlertDialogDescription>
+                      <AlertDialogDescription>It was already sent on {dateTime(invoice.sent_at)}. It will be emailed again{isPennylane ? " by Pennylane with its own template" : ""} to {detail?.recipients?.join(", ") || `the client's ${pname} emails`}.</AlertDialogDescription>
                     </>
                   )}
                 </AlertDialogHeader>

@@ -128,6 +128,7 @@ export function Payments({ api, onCount }: { api: InvoicingApi; onCount?: (n: nu
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <PageAlerts error={error} message={message} />
+        {data?.note && <p role="status" className="m-0 text-sm text-muted-foreground">{data.note}</p>}
         {!data ? (
           !error && <p role="status" className="m-0 text-sm text-muted-foreground">Loading payments…</p>
         ) : (

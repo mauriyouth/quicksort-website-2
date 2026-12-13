@@ -1,5 +1,6 @@
 import { AlertCircle, Check, Clock } from "lucide-react";
 import { Badge } from "@quicksort-sas/ui";
+import { providerName } from "./format";
 
 type Variant = "outline" | "secondary" | "success" | "warning" | "destructive";
 
@@ -26,4 +27,9 @@ export function InvoiceStatusBadge({ label }: { label: string }) {
       {label}
     </Badge>
   );
+}
+
+/** Which provider an invoice lives in. */
+export function ProviderTag({ provider }: { provider: string }) {
+  return <Badge variant="outline">{providerName(provider)}</Badge>;
 }

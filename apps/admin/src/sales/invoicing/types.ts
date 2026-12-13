@@ -27,7 +27,7 @@ export type ToInvoiceRow = {
 
 export type Invoice = {
   id: string;
-  provider: string;
+  provider: ProviderId;
   provider_invoice_id: string | null;
   number: string | null;
   status: InvoiceStatus;
@@ -100,15 +100,16 @@ export type InvoicesList = {
   syncError?: string;
 };
 
+export type ProviderId = "qonto" | "pennylane";
+
+/** GET ?resource=settings: no secret ever reaches the browser, only whether each provider is connected. */
 export type InvoicingSettings = {
-  provider: "qonto";
-  login: string;
-  iban: string;
-  staging: boolean;
+  issueWith: ProviderId;
+  qonto: { login: string; iban: string; staging: boolean; configured: boolean };
+  pennylane: { configured: boolean };
   dueDays: number;
   startMonth: string | null;
   lastSyncedAt: string | null;
-  hasSecret: boolean;
 };
 
 export type ProviderClient = { id: string; name: string; emails: string[]; vatNumber: string | null; taxId: string | null; currency: string };

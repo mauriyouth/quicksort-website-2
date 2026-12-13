@@ -10,11 +10,14 @@ import { InvoiceStatusBadge } from '../sales/invoicing/InvoiceStatusBadge';
 import { invoiceRowLabel, money, shortDate } from '../sales/invoicing/format';
 import { fmtDays } from './balances';
 import type { Entry } from './domain';
+import { providerName } from '../sales/invoicing/format';
+import type { ProviderId } from '../sales/invoicing/types';
 
 type CraInvoice = {
   id: string;
   number: string | null;
   status: 'draft' | 'finalized' | 'paid' | 'canceled';
+  provider: ProviderId;
   provider_invoice_id: string | null;
   due_date: string | null;
   issue_date: string | null;
@@ -68,7 +71,7 @@ export default function CraInvoices({ employeeId, month, entries }: { employeeId
     // invoices is not in the generated Database types yet; read it untyped.
     const result = await (db() as unknown as SupabaseClient)
       .from('invoices')
-      .select('id,number,status,provider_invoice_id,due_date,issue_date,total_ht,currency,invoice_url,project_id,invoice_lines(quantity,unit),sales_projects(title)')
+      .select('id,number,status,provider,provider_invoice_id,due_date,issue_date,total_ht,currency,invoice_url,project_id,invoice_lines(quantity,unit),sales_projects(title)')
       .eq('employee_id', employeeId)
       .eq('period_month', `${month}-01`)
       .neq('status', 'canceled')
@@ -98,7 +101,7 @@ export default function CraInvoices({ employeeId, month, entries }: { employeeId
         <DaysCheck invoice={invoice} entries={entries} />
         <span className="ml-auto flex items-center gap-1">
           {invoice.invoice_url && <a className={linkButton({ variant: 'ghost', size: 'sm' })} href={invoice.invoice_url} target="_blank" rel="noreferrer">
-            <ExternalLink data-icon="inline-start" aria-hidden="true" />Qonto
+            <ExternalLink data-icon="inline-start" aria-hidden="true" />{providerName(invoice.provider)}
           </a>}
           <Button variant="outline" size="sm" onClick={() => setOpen(invoice.id)}>Open</Button>
         </span>

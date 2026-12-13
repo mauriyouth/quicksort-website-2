@@ -66,7 +66,7 @@ test("listInvoices pages with cursor and keeps only invoices created in Pennylan
   const u1 = new URL(calls[0].url), u2 = new URL(calls[1].url);
   assert.equal(u2.searchParams.get("cursor"), "c2");
   assert.equal(u1.searchParams.get("filter"), u2.searchParams.get("filter"));
-  assert.ok(u1.searchParams.get("filter").includes("credit_note"));
+  assert.deepEqual(JSON.parse(u1.searchParams.get("filter")), [{ field: "credit_note", operator: "eq", value: "false" }]);
   assert.equal(u1.searchParams.get("limit"), "100");
 });
 
@@ -278,4 +278,51 @@ test("imported lines keep an unknown VAT code", async () => {
   const [i] = await p.listInvoices();
   assert.equal(i.lines[0].vatCode, "XX_999");
   assert.equal(i.lines[0].vatRate, "0");
+});
+
+const LINES_URL = (id) => `${BASE}/customer_invoices/${id}/invoice_lines`;
+const live = { id: 4898512064512, label: "TWCF2026QSFA0626", unit: "day", quantity: "4.0", amount: "3120.0", vat_rate: "FR_200", raw_currency_unit_price: "650.0", description: "Frimpong ADOTRI novembre 2026" };
+
+test("listInvoices reads {url} lines from the lines endpoint, paged", async () => {
+  const { p, calls } = mk([
+    json({ items: [inv({ id: 7, invoice_lines: { url: LINES_URL(7) } })], has_more: false, next_cursor: null }),
+    json({ items: [live], has_more: true, next_cursor: "n2" }),
+    json({ items: [{ ...live, label: "B" }], has_more: false, next_cursor: null }),
+  ]);
+  const [i] = await p.listInvoices();
+  assert.equal(new URL(calls[0].url).searchParams.get("include"), null);
+  assert.equal(new URL(calls[1].url).pathname, "/api/external/v2/customer_invoices/7/invoice_lines");
+  assert.equal(new URL(calls[2].url).searchParams.get("cursor"), "n2");
+  assert.equal(i.lines.length, 2);
+  assert.deepEqual(i.lines[0], { title: "TWCF2026QSFA0626", description: "Frimpong ADOTRI novembre 2026", quantity: "4.0", unit: "day", unitPrice: "650.0", vatRate: "0.2", vatCode: "FR_200" });
+  assert.notEqual(i.linesFetched, false);
+});
+
+test("listInvoices does not fetch lines of known paid invoices and flags them", async () => {
+  const { p, calls } = mk([
+    json({ items: [inv({ id: 1, status: "paid", invoice_lines: { url: LINES_URL(1) } })], has_more: false, next_cursor: null }),
+  ]);
+  const [i] = await p.listInvoices({ knownPaid: new Set(["1"]) });
+  assert.equal(calls.length, 1);
+  assert.equal(i.linesFetched, false);
+  assert.deepEqual(i.lines, []);
+});
+
+test("getInvoice reads {url} lines from the lines endpoint", async () => {
+  const { p, calls } = mk([json(inv({ customer: { id: 5, emails: [] }, invoice_lines: { url: LINES_URL(1) } })), json({ items: [live], has_more: false, next_cursor: null })]);
+  const r = await p.getInvoice("1");
+  assert.equal(calls[1].url.split("?")[0], LINES_URL(1));
+  assert.equal(r.lines[0].title, "TWCF2026QSFA0626");
+});
+
+test("updateDraft with {url} lines gets the ids to delete from the lines endpoint", async () => {
+  const { p, calls } = mk([
+    json(inv({ status: "draft", invoice_lines: { url: LINES_URL(1) } })),
+    json({ items: [{ id: 21 }, { id: 22 }], has_more: false, next_cursor: null }),
+    json(inv({ status: "draft" })),
+  ]);
+  await p.updateDraft("1", draft);
+  assert.equal(calls[1].url.split("?")[0], LINES_URL(1));
+  assert.equal(calls[2].method, "PUT");
+  assert.deepEqual(JSON.parse(calls[2].body).invoice_lines.delete, [{ id: 21 }, { id: 22 }]);
 });

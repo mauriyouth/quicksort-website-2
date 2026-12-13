@@ -14,6 +14,8 @@ export type ProviderInvoice = {
   issueDate: string | null; dueDate: string | null; periodStart: string | null; periodEnd: string | null;
   currency: string; totalHt: string; totalVat: string; totalTtc: string;
   paidAt: string | null; finalizedAt: string | null; invoiceUrl: string | null; purchaseOrder: string; lines: DraftLine[]; emailSent?: boolean;
+  /** false: lines were deliberately not fetched (Pennylane list, known paid invoice); `lines` is then empty and stored lines must be kept. Absent = fetched. */
+  linesFetched?: boolean;
 };
 
 export type Credit = {

@@ -365,7 +365,7 @@ async function confirmedGone(p: InvoicingProvider, existing: Row[], ids: string[
 
 // Imported invoices keep the provider's lines (title, description…), replaced on every sync. CRA lines are ours and untouched.
 async function storeImportedLines(ctx: LifecycleCtx, provider: ProviderId, remote: ProviderInvoice[]) {
-  const ids = remote.map((r) => r.id);
+  const ids = remote.filter((r) => r.linesFetched !== false).map((r) => r.id);
   if (!ids.length) return;
   const rows = await many(
     ctx.client.from("invoices").select("id,provider_invoice_id").eq("source", "imported").eq("provider", provider).in("provider_invoice_id", ids),

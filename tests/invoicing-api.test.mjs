@@ -1065,6 +1065,24 @@ test("a second sync makes no payment lookups for invoices already paid and keeps
   assert.deepEqual(seen[1].sort(), ["pl-open", "pl-paid"]);
 });
 
+test("sync keeps stored lines of imported invoices whose lines were not fetched", async () => {
+  const f = fixture({
+    pennylaneToken: "pl",
+    invoices: [
+      plInvoice({ id: "inv-paid", provider_invoice_id: "pl-paid", source: "imported", status: "paid", paid_at: "2026-10-01T00:00:00Z" }),
+      plInvoice({ id: "inv-open", provider_invoice_id: "pl-open", source: "imported", status: "finalized" }),
+    ],
+    pennylane: { listInvoices: async () => [
+      remoteInvoice({ id: "pl-paid", status: "paid", paidAt: null, lines: [], linesFetched: false }),
+      remoteInvoice({ id: "pl-open", lines: [{ title: "New", description: "", quantity: "1", unit: "day", unitPrice: "10", vatRate: "0.2" }] }),
+    ] },
+  });
+  f.tables.invoice_lines.push({ id: "old", invoice_id: "inv-paid", position: 0, title: "Kept", description: "", quantity: 1, unit: "day", unit_price: 1, vat_rate: 0.2 });
+  const r = await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
+  assert.equal(r.code, 200);
+  assert.deepEqual(f.tables.invoice_lines.map((l) => [l.invoice_id, l.title]).sort(), [["inv-open", "New"], ["inv-paid", "Kept"]]);
+});
+
 test("a Pennylane draft missing from the list is removed only once Pennylane answers 404", async () => {
   const f = fixture({
     pennylaneToken: "pl", secret: null,

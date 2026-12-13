@@ -75,6 +75,13 @@ function mapLine(l: Json): DraftLine {
   };
 }
 
+// The API embeds an array, or only a link ({ url }) to the lines endpoint: null when not embedded.
+function embeddedLines(inv: Json): Json[] | null {
+  if (Array.isArray(inv?.invoice_lines)) return inv.invoice_lines;
+  if (Array.isArray(inv?.invoice_lines?.items)) return inv.invoice_lines.items;
+  return null;
+}
+
 function mapInvoice(inv: Json, paidAt: string | null = null): ProviderInvoice {
   const status = mapStatus(String(inv.status ?? ""));
   return {
@@ -96,7 +103,7 @@ function mapInvoice(inv: Json, paidAt: string | null = null): ProviderInvoice {
     finalizedAt: status === "draft" ? null : str(inv.date),
     invoiceUrl: null, // public_file_url expires after 30 minutes: never stored.
     purchaseOrder: inv.purchase_order_reference ?? "",
-    lines: Array.isArray(inv.invoice_lines) ? inv.invoice_lines.map(mapLine) : Array.isArray(inv.invoice_lines?.items) ? inv.invoice_lines.items.map(mapLine) : [],
+    lines: (embeddedLines(inv) ?? []).map(mapLine),
     emailSent: inv.email_status === "sent" || inv.email_status === "opened",
   };
 }
@@ -159,6 +166,19 @@ export function createPennylaneProvider(
   // No confirmed payment leaves paidAt null: sync then keeps the stored date or uses the sync time.
   async function withPayment(inv: Json, skipLookup = false): Promise<ProviderInvoice> {
     return mapInvoice(inv, inv.status === "paid" && !skipLookup ? await paidAtOf(String(inv.id)) : null);
+  }
+
+  // Lines of one invoice: embedded when the payload carries them, else read from the lines endpoint.
+  async function linesOf(inv: Json): Promise<Json[]> {
+    const embedded = embeddedLines(inv);
+    if (embedded) return embedded;
+    if (typeof inv?.invoice_lines?.url !== "string") return [];
+    return paged(`/customer_invoices/${encodeURIComponent(String(inv.id))}/invoice_lines`);
+  }
+
+  async function withLines(inv: Json, mapped: ProviderInvoice): Promise<ProviderInvoice> {
+    if (embeddedLines(inv) || typeof inv?.invoice_lines?.url !== "string") return mapped;
+    return { ...mapped, lines: (await linesOf(inv)).map(mapLine) };
   }
 
   function numericId(id: string): number | string {
@@ -238,19 +258,23 @@ export function createPennylaneProvider(
     },
     async listInvoices(opts) {
       const items = await paged("/customer_invoices", {
-        filter: JSON.stringify([{ field: "credit_note", operator: "eq", value: false }]),
-        include: "invoice_lines",
+        filter: JSON.stringify([{ field: "credit_note", operator: "eq", value: "false" }]), // a string: the API rejects the boolean
       });
       // Unconfirmed: the API has no import marker field; imported copies show status "incomplete".
       // Sequential: parallel payment lookups would blow the 25 req / 5 s budget.
       const out: ProviderInvoice[] = [];
       // Invoices already stored as paid with a date are not looked up again on every refresh.
-      for (const it of items.filter(isNative)) out.push(await withPayment(it, opts?.knownPaid?.has(String(it.id)) ?? false));
+      for (const it of items.filter(isNative)) {
+        const known = opts?.knownPaid?.has(String(it.id)) ?? false;
+        const mapped = await withPayment(it, known);
+        // Lines come from their own endpoint; a known paid invoice's lines don't change, so they are not fetched.
+        out.push(known && !embeddedLines(it) ? { ...mapped, linesFetched: false } : await withLines(it, mapped));
+      }
       return out;
     },
     async getInvoice(id) {
-      let invRaw: Json = null;
-      const inv = await withPayment(await fetchInvoice(id).then((r) => (invRaw = r)));
+      const invRaw: Json = await fetchInvoice(id);
+      const inv = await withLines(invRaw, await withPayment(invRaw));
       const cid = invRaw?.customer?.id;
       // Fresh on every read, valid 30 minutes: for opening the PDF now, never stored.
       const url = typeof invRaw?.public_file_url === "string" && invRaw.public_file_url ? invRaw.public_file_url : null;
@@ -273,7 +297,7 @@ export function createPennylaneProvider(
     },
     async updateDraft(id, d) {
       const existing = await fetchInvoice(id);
-      const old: Json[] = Array.isArray(existing.invoice_lines) ? existing.invoice_lines : existing.invoice_lines?.items ?? [];
+      const old = await linesOf(existing);
       const body = draftBody(d);
       // Unconfirmed: PUT takes {create, delete}; replace all lines.
       body.invoice_lines = { create: body.invoice_lines, delete: old.map((l) => ({ id: l.id })) };

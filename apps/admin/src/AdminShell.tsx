@@ -35,6 +35,7 @@ import {
 } from "@quicksort-sas/ui";
 import { Empty, Notice, getTheme, setTheme, type ShellNavItem } from "@quicksort/hr-ui";
 import { errorMessage } from "@quicksort/hr-db";
+import { lang, setLang, t } from "@quicksort/i18n";
 import { useAssistantInternal } from "./assistant/AssistantProvider.tsx";
 import { AssistantPanel } from "./assistant/AssistantPanel.tsx";
 
@@ -83,6 +84,7 @@ export function AdminShell({
           <SidebarTrigger className="-ml-1 text-muted-foreground" />
           <div className="min-w-0 flex-1 self-stretch">{header}</div>
           <AskButton />
+          <LanguageSwitch />
           <ThemeSwitch />
         </header>
         {/* The assistant docks as a right column beside the page. */}
@@ -91,8 +93,8 @@ export function AdminShell({
               pages vertically inside the flex-column inset. */}
           <main className="content admin-content my-0 w-full min-w-0">
             {current === "not-found" ? (
-              <Empty title="Page not found" action={<a href={nav[0].href}>Return to your workspace</a>}>
-                Choose a section from the navigation.
+              <Empty title={t("Page not found")} action={<a href={nav[0].href}>{t("Return to your workspace")}</a>}>
+                {t("Choose a section from the navigation.")}
               </Empty>
             ) : (
               children
@@ -135,7 +137,7 @@ function AdminSidebar({
       <SidebarHeader className="gap-3 px-3 pt-4">
         <a
           href="/"
-          aria-label="Quicksort OS home"
+          aria-label={t("Quicksort OS home")}
           className="flex h-8 items-center px-1 text-sidebar-foreground"
         >
           <QuicksortLogo className="group-data-[collapsible=icon]:hidden" />
@@ -144,9 +146,9 @@ function AdminSidebar({
         {onSearch && (
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton variant="outline" tooltip="Search (⌘P)" onClick={onSearch} className="text-muted-foreground">
+              <SidebarMenuButton variant="outline" tooltip={t("Search (⌘P)")} onClick={onSearch} className="text-muted-foreground">
                 <Search />
-                <span className="flex-1">Search</span>
+                <span className="flex-1">{t("Search")}</span>
                 <Kbd className="group-data-[collapsible=icon]:hidden">⌘P</Kbd>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -155,7 +157,7 @@ function AdminSidebar({
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel className="label-mono">{portal} workspace</SidebarGroupLabel>
+          <SidebarGroupLabel className="label-mono">{t("{portal} workspace", { portal })}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {nav.map((item) => {
@@ -191,9 +193,9 @@ function AdminSidebar({
         </p>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Sign out" onClick={signOut}>
+            <SidebarMenuButton tooltip={t("Sign out")} onClick={signOut}>
               <LogOut />
-              <span>Sign out</span>
+              <span>{t("Sign out")}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -217,7 +219,7 @@ function AskButton() {
       className={assistant.open ? "bg-accent" : undefined}
     >
       <Sparkles />
-      Ask
+      {t("Ask")}
       <Kbd className="hidden sm:inline-flex">⌘J</Kbd>
     </Button>
   );
@@ -233,16 +235,39 @@ function ThemeSwitch() {
     return () => observer.disconnect();
   }, []);
   const next = theme === "dark" ? "light" : "dark";
+  const label = next === "light" ? t("Switch to light mode") : t("Switch to dark mode");
   return (
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label={`Switch to ${next} mode`}
-      title={`Switch to ${next} mode`}
+      aria-label={label}
+      title={label}
       onClick={() => setTheme(next)}
       className="text-muted-foreground"
     >
       {theme === "dark" ? <Sun /> : <Moon />}
+    </Button>
+  );
+}
+
+/**
+ * FR/EN switch. Shows the language it switches to; the label is written in
+ * that language so someone who can't read the current one still finds it.
+ */
+function LanguageSwitch() {
+  const next = lang === "fr" ? "en" : "fr";
+  const label = next === "fr" ? "Passer en français" : "Switch to English";
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      lang={next}
+      aria-label={label}
+      title={label}
+      onClick={() => setLang(next)}
+      className="label-mono px-2 text-muted-foreground"
+    >
+      {next.toUpperCase()}
     </Button>
   );
 }

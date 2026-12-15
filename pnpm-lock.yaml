@@ -32,6 +32,9 @@ importers:
       '@ai-sdk/react':
         specifier: 4.0.96
         version: 4.0.96(react@19.2.3)(zod@4.5.4)
+      '@clerk/localizations':
+        specifier: 4.16.1
+        version: 4.16.1(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@clerk/react':
         specifier: 6.15.1
         version: 6.15.1(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -50,6 +53,9 @@ importers:
       '@quicksort/hr-ui':
         specifier: workspace:*
         version: link:../../packages/hr-ui
+      '@quicksort/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@supabase/supabase-js':
         specifier: 2.115.0
         version: 2.115.0
@@ -224,6 +230,9 @@ importers:
       '@quicksort/hr-db':
         specifier: workspace:*
         version: link:../hr-db
+      '@quicksort/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       lucide-react:
         specifier: 0.453.0
         version: 0.453.0(react@18.3.1)
@@ -234,6 +243,12 @@ importers:
       '@types/react':
         specifier: 18.2.0
         version: 18.2.0
+
+  packages/i18n:
+    dependencies:
+      react:
+        specifier: ^18.2.0 || ^19.0.0
+        version: 19.2.3
 
 packages:
 
@@ -463,6 +478,10 @@ packages:
       '@types/react':
         optional: true
 
+  '@clerk/localizations@4.16.1':
+    resolution: {integrity: sha512-dYJpUu7EnQ/lIl5n02X4Q+sq0+YxYZVQwVqL4Wwq0ds759oG3WQ6735JU9vQIhCimK133daU+6rWwjeSR8x2PQ==}
+    engines: {node: '>=20.9.0'}
+
   '@clerk/react@6.15.1':
     resolution: {integrity: sha512-zzlLSjsSls+hH4qU6OX+vPeQizroSGo5xzWe5Ez2O6phwjgN+3a2x8ifevjwbbLRKVU86q+LoLMoctZT3eH5zQ==}
     engines: {node: '>=20.9.0'}
@@ -472,6 +491,18 @@ packages:
 
   '@clerk/shared@4.31.1':
     resolution: {integrity: sha512-j3cDEZ/j7r5tAv4mmo2JhpFRtL1z0JghjCgvBJjZSR6Q4ZVIlwd2Bv0loM+opKReeN17H30u1/WHEBl7pZuxrw==}
+    engines: {node: '>=20.9.0'}
+    peerDependencies:
+      react: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
+      react-dom: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
+
+  '@clerk/shared@4.53.3':
+    resolution: {integrity: sha512-L4g4gKD+PL2IqJX5Oh3ANRVo6MBQuWXT3PW2KJ9Qd5JWxGhRfBBy1v8X4byTTVTlpFsWhgbyQSz6Eg6u0Gcg5w==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       react: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
@@ -3407,6 +3438,13 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.2.2
 
+  '@clerk/localizations@4.16.1(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
+    dependencies:
+      '@clerk/shared': 4.53.3(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+    transitivePeerDependencies:
+      - react
+      - react-dom
+
   '@clerk/react@6.15.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@clerk/shared': 4.31.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -3449,6 +3487,16 @@ snapshots:
       react-dom: 19.2.3(react@18.3.1)
 
   '@clerk/shared@4.31.1(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
+    dependencies:
+      '@tanstack/query-core': 5.102.8
+      dequal: 2.0.3
+      glob-to-regexp: 0.4.1
+      js-cookie: 3.0.8
+    optionalDependencies:
+      react: 19.2.3
+      react-dom: 19.2.3(react@19.2.3)
+
+  '@clerk/shared@4.53.3(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
     dependencies:
       '@tanstack/query-core': 5.102.8
       dequal: 2.0.3

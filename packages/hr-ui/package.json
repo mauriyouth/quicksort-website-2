@@ -6,13 +6,15 @@
   "exports": {
     ".": "./src/index.tsx",
     "./styles.css": "./src/styles.css",
-    "./brand.css": "./src/brand.css"
+    "./brand.css": "./src/brand.css",
+    "./fr": "./src/fr.ts"
   },
   "dependencies": {
     "@clerk/react": "6.15.1",
     "@quicksort/design-system": "workspace:*",
     "lucide-react": "0.453.0",
-    "@quicksort/hr-db": "workspace:*"
+    "@quicksort/hr-db": "workspace:*",
+    "@quicksort/i18n": "workspace:*"
   },
   "peerDependencies": {
     "react": "^18.2.0"

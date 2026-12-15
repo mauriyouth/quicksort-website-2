@@ -31,8 +31,8 @@ import {
   TabsList,
   TabsTrigger,
 } from '@quicksort-sas/ui';
-import { executeCommand, loadWorkspace } from './data';
-import type { CommandResult, Employee, Opportunity, Person, Workspace } from './domain';
+import { executeCommand, loadWorkspace, rankApplications } from './data';
+import type { Application, CommandResult, Employee, Opportunity, Person, Workspace } from './domain';
 import { AssignForm, PersonWorkspace, available, personName, stages, type PersonTab, type RecordContext } from './PersonWorkspace';
 import { Dialog, Empty, Field, Form, PersonLink, SearchMultiField, Section, Tag, avatarClass, checked, date, initials, label, nullable, text, today, type RunCommand } from './ui';
 import { PageAlerts, PageHeading } from '../ui';
@@ -111,6 +111,17 @@ const withParam = (key: string, value: string) => {
   const url = new URL(window.location.href);
   if (value) url.searchParams.set(key, value);else url.searchParams.delete(key);
   return url.pathname + url.search + url.hash;
+};
+/** Card order inside each stage column of the recruiting board (?sort=). */
+type BoardSort = 'custom' | 'newest' | 'oldest' | 'stale' | 'moved' | 'name';
+const BOARD_SORTS: Record<BoardSort, { title: string; compare: (workspace: Workspace) => (a: Application, b: Application) => number }> = {
+  // Hand-set by dragging cards; cards never placed by hand follow, newest first.
+  custom: { title: t('Custom order'), compare: () => (a, b) => (a.board_rank ?? Infinity) - (b.board_rank ?? Infinity) || b.created_at.localeCompare(a.created_at) },
+  newest: { title: t('Newest applications'), compare: () => (a, b) => b.created_at.localeCompare(a.created_at) },
+  oldest: { title: t('Oldest applications'), compare: () => (a, b) => a.created_at.localeCompare(b.created_at) },
+  stale: { title: t('Longest in stage'), compare: () => (a, b) => a.stage_entered_at.localeCompare(b.stage_entered_at) },
+  moved: { title: t('Recently moved'), compare: () => (a, b) => b.stage_entered_at.localeCompare(a.stage_entered_at) },
+  name: { title: t('Name A–Z'), compare: workspace => (a, b) => personName(workspace, a.person_id).localeCompare(personName(workspace, b.person_id), undefined, { sensitivity: 'base' }) }
 };
 /** The tab a record opens on when the URL names none: employment for staff, applications for candidates. */
 function defaultPersonTab(workspace: Workspace, personId: string): PersonTab {
@@ -775,7 +786,8 @@ function Recruiting({
   const {
     workspace,
     run,
-    open
+    open,
+    reload
   } = context;
   const navigate = useNavigate();
   const location = useLocation();
@@ -785,8 +797,40 @@ function Recruiting({
   const [opportunityId, setOpportunityId] = useState('');
   const [overStage, setOverStage] = useState<ApplicationStage | ''>('');
   const [dragId, setDragId] = useState('');
+  // Card under the pointer while dragging, and which half: the drop lands above or below it.
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
+  // Ranks just set by a drop, shown until the reload brings them back from the database.
+  const [rankOverride, setRankOverride] = useState<Record<string, number>>({});
+  const [orderError, setOrderError] = useState('');
   const openNeeds = workspace.opportunities.filter(opportunity => !opportunity.archived_at);
-  const applications = workspace.applications.filter(application => application.status === 'active' && (!opportunityId || application.opportunity_id === opportunityId) && `${personName(workspace, application.person_id)} ${workspace.people.find(person => person.id === application.person_id)?.skills ?? ''}`.toLowerCase().includes(query.toLowerCase()));
+  const sortParam = new URLSearchParams(location.search).get('sort') ?? '';
+  const sort: BoardSort = sortParam in BOARD_SORTS ? sortParam as BoardSort : 'custom';
+  const applications = workspace.applications.map(application => application.id in rankOverride ? { ...application, board_rank: rankOverride[application.id] } : application).filter(application => application.status === 'active' && (!opportunityId || application.opportunity_id === opportunityId) && `${personName(workspace, application.person_id)} ${workspace.people.find(person => person.id === application.person_id)?.skills ?? ''}`.toLowerCase().includes(query.toLowerCase())).sort(BOARD_SORTS[sort].compare(workspace));
+  /** Drops the dragged card above or below another one: moves stage first when needed, then saves the group's order. */
+  const place = async (applicationId: string, target: Application, after: boolean, group: Application[]) => {
+    const application = workspace.applications.find(item => item.id === applicationId);
+    if (!application || application.id === target.id) return;
+    setOrderError('');
+    const ordered = group.map(item => item.id).filter(id => id !== application.id);
+    ordered.splice(ordered.indexOf(target.id) + (after ? 1 : 0), 0, application.id);
+    setRankOverride(Object.fromEntries(ordered.map((id, index) => [id, index + 1])));
+    if (sort !== 'custom') navigate(withParam('sort', ''), { replace: true });
+    try {
+      if (application.stage !== target.stage) await run({
+        kind: 'move_application',
+        application_id: application.id,
+        expected_version: application.version,
+        to_stage: target.stage
+      }, t('{name} moved to {stage}.', { name: personName(workspace, application.person_id), stage: label(target.stage) }));
+      await rankApplications(ordered);
+      await reload();
+    } catch (failure) {
+      // A failed stage move already reports itself through run.
+      if (application.stage === target.stage) setOrderError(t('The new order could not be saved. {error}', { error: errorMessage(failure) }));
+    } finally {
+      setRankOverride({});
+    }
+  };
   return <>
     <ViewTabs label={t('Recruiting views')} value={tab} onChange={value => {
       navigate(value === 'needs' ? NEEDS_LIST : value === 'board' ? '/hr/recruiting' : `/hr/recruiting?recruiting=${value}`, { replace: true });
@@ -814,12 +858,19 @@ function Recruiting({
     {tab === 'board' && <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <SearchField value={query} change={setQuery} placeholder={t('Search applications by person or skill')} />
-        <NativeSelect aria-label={t('Hiring need')} className="w-full sm:w-64" value={opportunityId} onChange={event => setOpportunityId(event.target.value)}>
-          <NativeSelectOption value="">{t('All hiring needs')}</NativeSelectOption>
-          {openNeeds.map(opportunity => <NativeSelectOption key={opportunity.id} value={opportunity.id}>
-            {opportunity.title}
-          </NativeSelectOption>)}
-        </NativeSelect>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <NativeSelect aria-label={t('Sort candidates')} className="w-full sm:w-52" value={sort} onChange={event => navigate(withParam('sort', event.target.value === 'custom' ? '' : event.target.value), { replace: true })}>
+            {(Object.keys(BOARD_SORTS) as BoardSort[]).map(key => <NativeSelectOption key={key} value={key}>
+              {BOARD_SORTS[key].title}
+            </NativeSelectOption>)}
+          </NativeSelect>
+          <NativeSelect aria-label={t('Hiring need')} className="w-full sm:w-64" value={opportunityId} onChange={event => setOpportunityId(event.target.value)}>
+            <NativeSelectOption value="">{t('All hiring needs')}</NativeSelectOption>
+            {openNeeds.map(opportunity => <NativeSelectOption key={opportunity.id} value={opportunity.id}>
+              {opportunity.title}
+            </NativeSelectOption>)}
+          </NativeSelect>
+        </div>
       </div>
       <div className="group/board flex items-stretch gap-2.5 overflow-x-auto pb-3" aria-label={t('Recruitment stage board')} data-dragging={dragId ? '' : undefined}>
         {stages.map(stage => {
@@ -839,6 +890,7 @@ function Recruiting({
             event.preventDefault();
             setOverStage('');
             setDragId('');
+            setDropAt(null);
             const applicationId = event.dataTransfer.getData('text/plain');
             const application = workspace.applications.find(item => item.id === applicationId);
             if (application && application.stage !== stage) void run({
@@ -868,13 +920,29 @@ function Recruiting({
               const opportunity = workspace.opportunities.find(item => item.id === application.opportunity_id);
               const age = Math.max(0, Math.floor((Date.now() - new Date(application.stage_entered_at).getTime()) / 86400000));
               const openRecord = () => open(application.person_id, application.id);
-              return <div className="flex cursor-grab flex-col gap-3 rounded-lg border border-border bg-card p-3.5 text-card-foreground transition-[border-color,opacity] duration-150 outline-none hover:border-faint focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing data-dragging:opacity-40" key={application.id} tabIndex={0} data-dragging={dragId === application.id ? '' : undefined} draggable onDragStart={event => {
+              return <div className="relative flex cursor-grab flex-col gap-3 rounded-lg border border-border bg-card p-3.5 text-card-foreground transition-[border-color,opacity] duration-150 outline-none before:pointer-events-none before:absolute before:inset-x-0 before:hidden before:h-0.5 before:rounded-full before:bg-ring before:content-[''] hover:border-faint focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing data-dragging:opacity-40 data-[drop=after]:before:-bottom-[6px] data-[drop=after]:before:block data-[drop=before]:before:-top-[6px] data-[drop=before]:before:block" key={application.id} tabIndex={0} data-dragging={dragId === application.id ? '' : undefined} data-drop={dropAt?.id === application.id && dragId !== application.id ? dropAt.after ? 'after' : 'before' : undefined} draggable onDragStart={event => {
                 event.dataTransfer.setData('text/plain', application.id);
                 event.dataTransfer.effectAllowed = 'move';
                 setDragId(application.id);
               }} onDragEnd={() => {
                 setDragId('');
                 setOverStage('');
+                setDropAt(null);
+              }} onDragOver={event => {
+                if (!event.dataTransfer.types.includes('text/plain')) return;
+                const box = event.currentTarget.getBoundingClientRect();
+                const after = event.clientY > box.top + box.height / 2;
+                setDropAt(current => current?.id === application.id && current.after === after ? current : { id: application.id, after });
+              }} onDragLeave={event => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropAt(current => current?.id === application.id ? null : current);
+              }} onDrop={event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const after = dropAt?.id === application.id ? dropAt.after : false;
+                setOverStage('');
+                setDragId('');
+                setDropAt(null);
+                void place(event.dataTransfer.getData('text/plain'), application, after, group.items);
               }} onClick={openRecord} onKeyDown={event => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
@@ -918,7 +986,8 @@ function Recruiting({
           </section>;
         })}
       </div>
-      <p className="m-0 text-xs text-muted-foreground">{t('Drag a candidate onto another stage to move them, or click a card to open the full record.')}</p>
+      {orderError && <p className="m-0 text-xs text-destructive" role="alert">{orderError}</p>}
+      <p className="m-0 text-xs text-muted-foreground">{t('Drag a candidate above or below another to set their order, onto another stage to move them, or click a card to open the full record.')}</p>
     </>}
     {tab === 'needs' && <Requisitions context={context} />}
     {tab === 'talent' && <TalentPool context={context} />}

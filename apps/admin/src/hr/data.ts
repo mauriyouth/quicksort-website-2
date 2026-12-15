@@ -45,6 +45,7 @@ const applicationSchema = z.object({
   referrer: z.string(),
   owner_email: z.string().catch(''),
   stage_entered_at: z.string(),
+  board_rank: z.number().nullable().catch(null),
   version: z.number(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -367,6 +368,11 @@ async function syncPersonFolder(personId: string) {
  } catch(e) {
   throw new Error(t("Saved, but the person's Drive folder could not be moved: {error}", { error: e instanceof Error ? e.message : String(e) }));
  }
+}
+/** Saves the hand-set order of one board column: the first id goes on top. */
+export async function rankApplications(ordered: string[]): Promise<void> {
+ const result = await db().rpc('hr_rank_applications',{ordered:z.array(uuid).parse(ordered)});
+ if(result.error) throw result.error;
 }
 export async function loadRequirements(applicationId: string,toStage: string): Promise<Requirement[]> {
  const result = await db().rpc('hr_application_requirements',{application_id:uuid.parse(applicationId),to_stage:toStage});

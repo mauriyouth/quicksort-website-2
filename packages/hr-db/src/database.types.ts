@@ -1113,6 +1113,7 @@ export type Database = {
       log_document_access: { Args: { document_id: string; request_id?: string }; Returns: undefined };
       hr_workspace_snapshot: { Args: Record<PropertyKey, never>; Returns: Json };
       hr_application_requirements: { Args: { application_id: string; to_stage: string }; Returns: Json };
+      hr_rank_applications: { Args: { ordered: string[] }; Returns: undefined };
       sync_clerk_profile: { Args: Record<PropertyKey, never>; Returns: string };
       review_admin_access: {
         Args: { decision: string; target_email: string }

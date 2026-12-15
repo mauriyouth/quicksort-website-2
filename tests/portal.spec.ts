@@ -374,7 +374,7 @@ test('a freelancer sees their invoices with a portal status and sends a new one'
   const october = rows.filter({ hasText: 'FAC-2026-10' });
   await expect(october).toContainText('To pay');
   await expect(october).toContainText('October 2026');
-  await expect(october).toContainText(/10\s?800,00\s?€/);
+  await expect(october).toContainText("€10,800.00");
   await expect(rows.filter({ hasText: 'FAC-2026-09' })).toContainText('Paid');
   // A rejected invoice shows as not accepted, with no review note.
   await expect(rows.filter({ hasText: 'FAC-2026-08' })).toContainText('Not accepted');

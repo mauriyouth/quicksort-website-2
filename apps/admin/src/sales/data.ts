@@ -134,7 +134,8 @@ export function useSales(actorEmail: string) {
     void load();
   }, [load]);
 
-  async function action(work: () => Promise<void>, success: string) {
+  /** Runs work, reloads, and resolves true on success (false: error shown). */
+  async function action(work: () => Promise<void>, success: string): Promise<boolean> {
     setBusy(true);
     setError("");
     setMessage("");
@@ -142,8 +143,10 @@ export function useSales(actorEmail: string) {
       await work();
       setMessage(success);
       await load();
+      return true;
     } catch (e) {
       setError(errorMessage(e));
+      return false;
     } finally {
       setBusy(false);
     }

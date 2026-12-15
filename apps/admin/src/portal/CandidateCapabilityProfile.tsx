@@ -19,7 +19,17 @@ import {
   Textarea,
 } from "@quicksort-sas/ui";
 import { cn } from "cn";
+import { t, tn } from "@quicksort/i18n";
 import { EmptyState, StatusBadge } from "../ui";
+
+// Stored as the English word; shown in the page's language.
+const PROFICIENCY: Record<string, () => string> = {
+  Learning: () => t("Learning"),
+  Experienced: () => t("Experienced"),
+  Advanced: () => t("Advanced"),
+  Expert: () => t("Expert"),
+};
+const proficiencyLabel = (value: string) => PROFICIENCY[value]?.() ?? value;
 
 type Props = {
   userId: string;
@@ -48,7 +58,7 @@ export function CandidateCapabilityProfile({ userId, profile, skills, projects, 
         availability: String(values.get("availability")).trim(),
       }, { onConflict: "candidate_id" }).select("candidate_id").single();
       if (result.error) throw result.error;
-    }, "Profile submitted for admin review.");
+    }, t("Profile submitted for admin review."));
   }
 
   function addSkill(event: FormEvent<HTMLFormElement>) {
@@ -66,7 +76,7 @@ export function CandidateCapabilityProfile({ userId, profile, skills, projects, 
       if (result.error) throw result.error;
       form.reset();
       setAddingSkill(false);
-    }, "Skill submitted for admin review.");
+    }, t("Skill submitted for admin review."));
   }
 
   function addProject(event: FormEvent<HTMLFormElement>) {
@@ -89,106 +99,106 @@ export function CandidateCapabilityProfile({ userId, profile, skills, projects, 
       if (result.error) throw result.error;
       form.reset();
       setAddingProject(false);
-    }, "Project submitted for admin review.");
+    }, t("Project submitted for admin review."));
   }
 
-  const reviewTitle = profile?.review_status === "approved" ? "Your profile is approved" : profile?.review_status === "in_review" ? "Your updates are in review" : "Build your capability profile";
+  const reviewTitle = profile?.review_status === "approved" ? t("Your profile is approved") : profile?.review_status === "in_review" ? t("Your updates are in review") : t("Build your capability profile");
   return <div className="flex min-w-0 flex-col gap-6">
     <Card>
       <CardHeader>
-        <span className="label-mono">Admin review</span>
+        <span className="label-mono">{t("Admin review")}</span>
         <CardTitle role="heading" aria-level={2} className="text-lg">{reviewTitle}</CardTitle>
-        <CardDescription>Only admin-approved skills and projects appear in Business capabilities.</CardDescription>
+        <CardDescription>{t("Only admin-approved skills and projects appear in Business capabilities.")}</CardDescription>
         <CardAction><StatusBadge status={profile?.review_status ?? "draft"} /></CardAction>
       </CardHeader>
     </Card>
     <Card>
       <CardHeader>
-        <CardTitle role="heading" aria-level={2}>Professional profile</CardTitle>
-        <CardDescription>Tell the team where you create the most value.</CardDescription>
+        <CardTitle role="heading" aria-level={2}>{t("Professional profile")}</CardTitle>
+        <CardDescription>{t("Tell the team where you create the most value.")}</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="@container flex flex-col gap-4" key={profile?.updated_at ?? "new"} onSubmit={saveProfile}>
           <div className={COLUMNS}>
-            <Labelled label="Professional headline">{(id) => <Input id={id} name="headline" maxLength={200} defaultValue={profile?.headline} placeholder="Senior AI infrastructure engineer" />}</Labelled>
-            <Labelled label="Location">{(id) => <Input id={id} name="location" maxLength={200} defaultValue={profile?.location} placeholder="Paris, France" />}</Labelled>
+            <Labelled label={t("Professional headline")}>{(id) => <Input id={id} name="headline" maxLength={200} defaultValue={profile?.headline} placeholder={t("Senior AI infrastructure engineer")} />}</Labelled>
+            <Labelled label={t("Location")}>{(id) => <Input id={id} name="location" maxLength={200} defaultValue={profile?.location} placeholder={t("Paris, France")} />}</Labelled>
           </div>
-          <Labelled label="About your work">{(id) => <Textarea id={id} name="bio" maxLength={3000} defaultValue={profile?.bio} className="min-h-28 resize-y" placeholder="Describe the systems you build, the problems you solve and the environments you know best." />}</Labelled>
+          <Labelled label={t("About your work")}>{(id) => <Textarea id={id} name="bio" maxLength={3000} defaultValue={profile?.bio} className="min-h-28 resize-y" placeholder={t("Describe the systems you build, the problems you solve and the environments you know best.")} />}</Labelled>
           <div className={COLUMNS}>
-            <Labelled label="LinkedIn profile">{(id) => <Input id={id} name="linkedin_url" type="url" defaultValue={profile?.linkedin_url} placeholder="https://www.linkedin.com/in/..." />}</Labelled>
-            <Labelled label="Availability">{(id) => <Input id={id} name="availability" maxLength={200} defaultValue={profile?.availability} placeholder="Available from November · Paris or remote" />}</Labelled>
+            <Labelled label={t("LinkedIn profile")}>{(id) => <Input id={id} name="linkedin_url" type="url" defaultValue={profile?.linkedin_url} placeholder="https://www.linkedin.com/in/..." />}</Labelled>
+            <Labelled label={t("Availability")}>{(id) => <Input id={id} name="availability" maxLength={200} defaultValue={profile?.availability} placeholder={t("Available from November · Paris or remote")} />}</Labelled>
           </div>
-          <div><Button type="submit" disabled={busy}>Save and submit for review</Button></div>
+          <div><Button type="submit" disabled={busy}>{t("Save and submit for review")}</Button></div>
         </form>
       </CardContent>
     </Card>
     <Card>
       <CardHeader>
-        <CardTitle role="heading" aria-level={2}>Skills</CardTitle>
-        <CardDescription>Map each skill to one QuickSort service vertical.</CardDescription>
-        <CardAction><Button variant="outline" size="sm" aria-expanded={addingSkill} onClick={() => setAddingSkill((value) => !value)}><Plus data-icon="inline-start" aria-hidden="true" /> Add skill</Button></CardAction>
+        <CardTitle role="heading" aria-level={2}>{t("Skills")}</CardTitle>
+        <CardDescription>{t("Map each skill to one QuickSort service vertical.")}</CardDescription>
+        <CardAction><Button variant="outline" size="sm" aria-expanded={addingSkill} onClick={() => setAddingSkill((value) => !value)}><Plus data-icon="inline-start" aria-hidden="true" /> {t("Add skill")}</Button></CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {addingSkill && <form className={INLINE_FORM} onSubmit={addSkill}>
           <div className={COLUMNS}>
-            <Labelled label="Vertical">{(id) => <VerticalSelect id={id} />}</Labelled>
-            <Labelled label="Skill">{(id) => <Input id={id} name="name" required maxLength={120} placeholder="Kubernetes, RAG evaluation, speech models…" />}</Labelled>
+            <Labelled label={t("Vertical")}>{(id) => <VerticalSelect id={id} />}</Labelled>
+            <Labelled label={t("Skill")}>{(id) => <Input id={id} name="name" required maxLength={120} placeholder={t("Kubernetes, RAG evaluation, speech models…")} />}</Labelled>
           </div>
           <div className={COLUMNS}>
-            <Labelled label="Level">{(id) => <NativeSelect id={id} className="w-full" name="proficiency"><NativeSelectOption>Learning</NativeSelectOption><NativeSelectOption>Experienced</NativeSelectOption><NativeSelectOption>Advanced</NativeSelectOption><NativeSelectOption>Expert</NativeSelectOption></NativeSelect>}</Labelled>
-            <Labelled label="Years of experience">{(id) => <Input id={id} name="years" type="number" min="0" max="60" step="0.5" defaultValue="1" />}</Labelled>
+            <Labelled label={t("Level")}>{(id) => <NativeSelect id={id} className="w-full" name="proficiency">{Object.keys(PROFICIENCY).map((level) => <NativeSelectOption key={level} value={level}>{proficiencyLabel(level)}</NativeSelectOption>)}</NativeSelect>}</Labelled>
+            <Labelled label={t("Years of experience")}>{(id) => <Input id={id} name="years" type="number" min="0" max="60" step="0.5" defaultValue="1" />}</Labelled>
           </div>
-          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy}>Add skill</Button><Button type="button" variant="ghost" onClick={() => setAddingSkill(false)}>Cancel</Button></div>
+          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy}>{t("Add skill")}</Button><Button type="button" variant="ghost" onClick={() => setAddingSkill(false)}>{t("Cancel")}</Button></div>
         </form>}
-        {!skills.length ? <EmptyState title="No skills added yet">Add the skills that show how you contribute to QuickSort's four service verticals.</EmptyState> : <ul className={LIST}>{skills.map((skill) => <li key={skill.id} className={ROW}>
+        {!skills.length ? <EmptyState title={t("No skills added yet")}>{t("Add the skills that show how you contribute to QuickSort's four service verticals.")}</EmptyState> : <ul className={LIST}>{skills.map((skill) => <li key={skill.id} className={ROW}>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="label-mono">{capabilityName(skill.vertical)}</span>
             <h3 className="m-0 text-[15px] font-medium">{skill.name}</h3>
-            <p className="m-0 text-[13px] text-muted-foreground">{skill.proficiency} · {skill.years_experience} years</p>
+            <p className="m-0 text-[13px] text-muted-foreground">{proficiencyLabel(skill.proficiency)} · {tn(skill.years_experience, "{count} year", "{count} years")}</p>
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={skill.approved ? "approved" : "in review"} />
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" aria-label={`Remove ${skill.name}`} disabled={busy} onClick={() => void action(async () => { const result = await db().from("candidate_skills").delete().eq("id", skill.id); if (result.error) throw result.error; }, "Skill removed.")}><Trash2 aria-hidden="true" /></Button>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" aria-label={t("Remove {name}", { name: skill.name })} disabled={busy} onClick={() => void action(async () => { const result = await db().from("candidate_skills").delete().eq("id", skill.id); if (result.error) throw result.error; }, t("Skill removed."))}><Trash2 aria-hidden="true" /></Button>
           </div>
         </li>)}</ul>}
       </CardContent>
     </Card>
     <Card>
       <CardHeader>
-        <CardTitle role="heading" aria-level={2}>Projects</CardTitle>
-        <CardDescription>Add the projects you have worked on and describe what you delivered.</CardDescription>
-        <CardAction><Button variant="outline" size="sm" aria-expanded={addingProject} onClick={() => setAddingProject((value) => !value)}><Plus data-icon="inline-start" aria-hidden="true" /> Add project</Button></CardAction>
+        <CardTitle role="heading" aria-level={2}>{t("Projects")}</CardTitle>
+        <CardDescription>{t("Add the projects you have worked on and describe what you delivered.")}</CardDescription>
+        <CardAction><Button variant="outline" size="sm" aria-expanded={addingProject} onClick={() => setAddingProject((value) => !value)}><Plus data-icon="inline-start" aria-hidden="true" /> {t("Add project")}</Button></CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {addingProject && <form className={INLINE_FORM} onSubmit={addProject}>
           <div className={COLUMNS}>
-            <Labelled label="Vertical">{(id) => <VerticalSelect id={id} />}</Labelled>
-            <Labelled label="Project title">{(id) => <Input id={id} name="title" required maxLength={200} />}</Labelled>
+            <Labelled label={t("Vertical")}>{(id) => <VerticalSelect id={id} />}</Labelled>
+            <Labelled label={t("Project title")}>{(id) => <Input id={id} name="title" required maxLength={200} />}</Labelled>
           </div>
-          <Labelled label="Client or organisation (optional)">{(id) => <Input id={id} name="client_name" maxLength={200} />}</Labelled>
-          <Labelled label="What you delivered">{(id) => <Textarea id={id} name="summary" required maxLength={3000} className="min-h-24 resize-y" />}</Labelled>
-          <Labelled label="Outcome or impact">{(id) => <Textarea id={id} name="outcome" maxLength={1000} className="min-h-24 resize-y" />}</Labelled>
+          <Labelled label={t("Client or organisation (optional)")}>{(id) => <Input id={id} name="client_name" maxLength={200} />}</Labelled>
+          <Labelled label={t("What you delivered")}>{(id) => <Textarea id={id} name="summary" required maxLength={3000} className="min-h-24 resize-y" />}</Labelled>
+          <Labelled label={t("Outcome or impact")}>{(id) => <Textarea id={id} name="outcome" maxLength={1000} className="min-h-24 resize-y" />}</Labelled>
           <div className={COLUMNS}>
-            <Labelled label="Technologies" hint="Separate technologies with commas.">{(id, hintId) => <Input id={id} name="technologies" placeholder="Python, Kubernetes, Azure" aria-describedby={hintId} />}</Labelled>
-            <Labelled label="Project link (optional)">{(id) => <Input id={id} name="project_url" type="url" placeholder="https://…" />}</Labelled>
+            <Labelled label={t("Technologies")} hint={t("Separate technologies with commas.")}>{(id, hintId) => <Input id={id} name="technologies" placeholder="Python, Kubernetes, Azure" aria-describedby={hintId} />}</Labelled>
+            <Labelled label={t("Project link (optional)")}>{(id) => <Input id={id} name="project_url" type="url" placeholder="https://…" />}</Labelled>
           </div>
-          <Labelled label="Video links (optional)" hint="Add one video link per line.">{(id, hintId) => <Textarea id={id} name="video_urls" className="min-h-24 resize-y" placeholder={"https://youtube.com/…\nhttps://vimeo.com/…"} aria-describedby={hintId} />}</Labelled>
-          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy}>Add project</Button><Button type="button" variant="ghost" onClick={() => setAddingProject(false)}>Cancel</Button></div>
+          <Labelled label={t("Video links (optional)")} hint={t("Add one video link per line.")}>{(id, hintId) => <Textarea id={id} name="video_urls" className="min-h-24 resize-y" placeholder={"https://youtube.com/…\nhttps://vimeo.com/…"} aria-describedby={hintId} />}</Labelled>
+          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy}>{t("Add project")}</Button><Button type="button" variant="ghost" onClick={() => setAddingProject(false)}>{t("Cancel")}</Button></div>
         </form>}
-        {!projects.length ? <EmptyState title="No projects yet">Add the first project you have worked on.</EmptyState> : <ul className={LIST}>{projects.map((project) => <li key={project.id} className={ROW}>
+        {!projects.length ? <EmptyState title={t("No projects yet")}>{t("Add the first project you have worked on.")}</EmptyState> : <ul className={LIST}>{projects.map((project) => <li key={project.id} className={ROW}>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="label-mono">{capabilityName(project.vertical)}</span>
             <h3 className="m-0 text-[15px] font-medium">{project.title}</h3>
             <p className="m-0 text-[13px] text-muted-foreground">{project.summary}</p>
             {project.technologies.length > 0 && <div className="flex flex-wrap gap-1.5 pt-1">{project.technologies.map((technology) => <Badge key={technology} variant="outline">{technology}</Badge>)}</div>}
             {(project.project_url || project.video_urls.length > 0) && <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
-              {project.project_url && <a className={LINK} href={project.project_url} target="_blank" rel="noreferrer">Open project <ArrowUpRight className="size-3.5" aria-hidden="true" /></a>}
-              {project.video_urls.map((url, index) => <a className={LINK} href={url} target="_blank" rel="noreferrer" key={url}>Watch video {project.video_urls.length > 1 ? index + 1 : ""}<ArrowUpRight className="size-3.5" aria-hidden="true" /></a>)}
+              {project.project_url && <a className={LINK} href={project.project_url} target="_blank" rel="noreferrer">{t("Open project")} <ArrowUpRight className="size-3.5" aria-hidden="true" /></a>}
+              {project.video_urls.map((url, index) => <a className={LINK} href={url} target="_blank" rel="noreferrer" key={url}>{project.video_urls.length > 1 ? t("Watch video {number}", { number: index + 1 }) : t("Watch video")} <ArrowUpRight className="size-3.5" aria-hidden="true" /></a>)}
             </div>}
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={project.approved ? "approved" : "in review"} />
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" aria-label={`Remove ${project.title}`} disabled={busy} onClick={() => void action(async () => { const result = await db().from("candidate_projects").delete().eq("id", project.id); if (result.error) throw result.error; }, "Project removed.")}><Trash2 aria-hidden="true" /></Button>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" aria-label={t("Remove {name}", { name: project.title })} disabled={busy} onClick={() => void action(async () => { const result = await db().from("candidate_projects").delete().eq("id", project.id); if (result.error) throw result.error; }, t("Project removed."))}><Trash2 aria-hidden="true" /></Button>
           </div>
         </li>)}</ul>}
       </CardContent>

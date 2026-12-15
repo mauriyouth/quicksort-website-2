@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { t } from "@quicksort/i18n";
 import { SearchCombobox } from "../SearchCombobox";
 import type { SalesClient } from "./data";
 
@@ -32,7 +33,7 @@ export function ClientPicker({
   // Hidden inputs are barred from constraint validation — report "select a
   // client" through the visible field instead.
   useEffect(() => {
-    inputRef.current?.setCustomValidity(value || !required ? "" : "Select a client.");
+    inputRef.current?.setCustomValidity(value || !required ? "" : t("Select a client."));
   }, [value, required]);
 
   return (
@@ -48,9 +49,9 @@ export function ClientPicker({
           onChange("");
           inputRef.current?.focus();
         }}
-        clearLabel="Clear client"
-        placeholder="Search a client…"
-        emptyText={() => "No client matches"}
+        clearLabel={t("Clear client")}
+        placeholder={t("Search a client…")}
+        emptyText={() => t("No client matches")}
         limit={8}
         inputRef={inputRef}
       />

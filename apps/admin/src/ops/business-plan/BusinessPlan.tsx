@@ -10,6 +10,7 @@ import { clientMargins, computePl, personMonths } from "./pl";
 import { businessPlanXlsx, type ExportYear } from "./export-xlsx";
 import { db, errorMessage, isMissingRelationError } from "@quicksort/hr-db";
 import { cn } from "cn";
+import { formatDate, t, tn } from "@quicksort/i18n";
 import {
   Alert,
   AlertDescription,
@@ -113,42 +114,42 @@ import {
 
 type Field = { key: HypothesisKey; label: string; unit: string; step?: number };
 const GROUPS: { title: string; fields: Field[] }[] = [
-  { title: "Activité et prix", fields: [
-    { key: "tjm", label: "TJM moyen facturé", unit: "€" },
-    { key: "taci", label: "TACI cible des salariés (congés inclus)", unit: "%", step: 0.5 },
-    { key: "congesAn", label: "Congés payés par salarié / an", unit: "j" },
-    { key: "rttAn", label: "RTT par salarié / an", unit: "j" },
-    { key: "joursForfait", label: "Jours travaillés / an (forfait jours, base du CJM)", unit: "j" },
-    { key: "pctFree", label: "Part de freelances", unit: "%" },
-    { key: "pctBizdev", label: "Temps biz dev des consultants (jours internal, vue P&L)", unit: "%", step: 0.5 },
+  { title: t("Activity and pricing"), fields: [
+    { key: "tjm", label: t("Average billed daily rate (TJM)"), unit: "€" },
+    { key: "taci", label: t("Target TACI of salaried staff (leave included)"), unit: "%", step: 0.5 },
+    { key: "congesAn", label: t("Paid leave per employee / year"), unit: t("d||unit") },
+    { key: "rttAn", label: t("RTT per employee / year"), unit: t("d||unit") },
+    { key: "joursForfait", label: t("Days worked / year (day-based contract, CJM base)"), unit: t("d||unit") },
+    { key: "pctFree", label: t("Share of freelancers"), unit: "%" },
+    { key: "pctBizdev", label: t("Consultants' biz dev time (internal days, P&L view)"), unit: "%", step: 0.5 },
   ] },
-  { title: "Coûts de production", fields: [
-    { key: "coutFree", label: "Coût journalier freelance", unit: "€" },
-    { key: "salaire", label: "Salaire brut consultant / mois", unit: "€", step: 100 },
-    { key: "commFactor", label: "Commission factor sur CA", unit: "%", step: 0.1 },
-    { key: "primeIC", label: "Prime IC par vente", unit: "€", step: 50 },
-    { key: "primeChasseur", label: "Prime chasseur par vente", unit: "€", step: 50 },
+  { title: t("Production costs"), fields: [
+    { key: "coutFree", label: t("Freelance daily cost"), unit: "€" },
+    { key: "salaire", label: t("Consultant gross salary / month"), unit: "€", step: 100 },
+    { key: "commFactor", label: t("Factoring commission on revenue"), unit: "%", step: 0.1 },
+    { key: "primeIC", label: t("Sales rep bonus per sale"), unit: "€", step: 50 },
+    { key: "primeChasseur", label: t("Recruiter bonus per sale"), unit: "€", step: 50 },
   ] },
-  { title: "Charges fixes mensuelles", fields: [
-    { key: "fPresident", label: "Salaire chargé président", unit: "€", step: 500 },
-    { key: "fLoyer", label: "Loyer et locaux", unit: "€", step: 100 },
-    { key: "fOutils", label: "Outils, cloud, licences IA", unit: "€", step: 100 },
-    { key: "fMarketing", label: "Marketing, événements et réceptions", unit: "€", step: 100 },
-    { key: "fHonoraires", label: "Honoraires", unit: "€", step: 100 },
-    { key: "fDeplacements", label: "Frais de déplacement", unit: "€", step: 100 },
-    { key: "fDivers", label: "Divers", unit: "€", step: 100 },
-    { key: "fAmort", label: "Dotations aux amortissements et provisions", unit: "€", step: 100 },
+  { title: t("Monthly fixed costs"), fields: [
+    { key: "fPresident", label: t("President's loaded salary"), unit: "€", step: 500 },
+    { key: "fLoyer", label: t("Rent and premises"), unit: "€", step: 100 },
+    { key: "fOutils", label: t("Tools, cloud, AI licences"), unit: "€", step: 100 },
+    { key: "fMarketing", label: t("Marketing, events and hospitality"), unit: "€", step: 100 },
+    { key: "fHonoraires", label: t("Fees"), unit: "€", step: 100 },
+    { key: "fDeplacements", label: t("Travel expenses"), unit: "€", step: 100 },
+    { key: "fDivers", label: t("Miscellaneous"), unit: "€", step: 100 },
+    { key: "fAmort", label: t("Depreciation, amortisation and provisions"), unit: "€", step: 100 },
   ] },
-  { title: "Cotisations sociales", fields: [
-    { key: "tauxCharges", label: "URSSAF et retraite patronales", unit: "% du brut", step: 0.5 },
-    { key: "mutuelle", label: "Mutuelle par salarié / mois", unit: "€", step: 10 },
-    { key: "ticketsResto", label: "Tickets restaurant par salarié / mois", unit: "€", step: 10 },
-    { key: "medecine", label: "Médecine du travail par salarié / an", unit: "€", step: 10 },
+  { title: t("Social charges"), fields: [
+    { key: "tauxCharges", label: t("Employer URSSAF and pension"), unit: t("% of gross"), step: 0.5 },
+    { key: "mutuelle", label: t("Health insurance per employee / month"), unit: "€", step: 10 },
+    { key: "ticketsResto", label: t("Meal vouchers per employee / month"), unit: "€", step: 10 },
+    { key: "medecine", label: t("Occupational health per employee / year"), unit: "€", step: 10 },
   ] },
-  { title: "Trésorerie et impôt", fields: [
-    { key: "tresoDebut", label: "Trésorerie au 1er janvier", unit: "€", step: 1000 },
-    { key: "dso", label: "Délai de paiement clients", unit: "jours", step: 30 },
-    { key: "tauxIS", label: "Taux d'IS appliqué", unit: "%", step: 0.5 },
+  { title: t("Cash and tax"), fields: [
+    { key: "tresoDebut", label: t("Cash on 1 January"), unit: "€", step: 1000 },
+    { key: "dso", label: t("Client payment delay"), unit: t("days||unit"), step: 30 },
+    { key: "tauxIS", label: t("Corporate tax rate applied"), unit: "%", step: 0.5 },
   ] },
 ];
 
@@ -157,8 +158,8 @@ type View = "plan" | "pl" | "hyp";
 type Loaded = Omit<PlanSources, "cra" | "cjmMultiplier"> & { salariesVisible: boolean };
 
 const BASES: { id: RevenueBasis; param: string; label: string; text: string }[] = [
-  { id: "period", param: "prestation", label: "Mois de prestation", text: "par mois de prestation" },
-  { id: "issue", param: "emission", label: "Date d'émission", text: "par date d'émission" },
+  { id: "period", param: "prestation", label: t("Service month"), text: t("by service month") },
+  { id: "issue", param: "emission", label: t("Issue date"), text: t("by issue date") },
 ];
 type Draft = { hyp: Record<HypothesisKey, string>; ventes: string[]; departs: string[] };
 
@@ -170,13 +171,13 @@ const SYNC_STALE_MS = 12 * 3600_000;
 /** Follow-up runs while a partial sync still has work left. */
 const MAX_SYNC_RELAUNCHES = 10;
 
-/** "à l’instant", "12 min", "3 h", "2 j". */
+/** "just now", "12 min ago", "3 h ago", "2 d ago". */
 function ago(iso: string, now: number): string {
   const min = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
-  if (min < 1) return "à l'instant";
-  if (min < 60) return `il y a ${min} min`;
+  if (min < 1) return t("just now");
+  if (min < 60) return t("{n} min ago", { n: min });
   const h = Math.round(min / 60);
-  return h < 24 ? `il y a ${h} h` : `il y a ${Math.round(h / 24)} j`;
+  return h < 24 ? t("{n} h ago", { n: h }) : t("{n} d ago", { n: Math.round(h / 24) });
 }
 const str = (v: number) => String(v);
 
@@ -194,7 +195,7 @@ function monthInputs(
     ventes: ventes(m),
     departs: departs(m),
     structure: agg.structure[m],
-    structureCp: agg.structureLines[m].reduce((t, l) => (l.contractType !== "Internship" && l.salary ? t + l.cost : t), 0),
+    structureCp: agg.structureLines[m].reduce((acc, l) => (l.contractType !== "Internship" && l.salary ? acc + l.cost : acc), 0),
     fixed: fixed[m] ?? undefined,
     vat: vat[m] ?? undefined,
     cotConsultants: agg.salaryLines[m] ? socialCharges(agg.salaryLines[m]!, h) : undefined,
@@ -356,9 +357,9 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
   const autoSynced = useRef(false);
 
   const bankError = (e: unknown) =>
-    e instanceof BankError && e.status === 409 ? "Connectez Qonto dans les réglages de facturation."
+    e instanceof BankError && e.status === 409 ? t("Connect Qonto in the invoicing settings.")
       : e instanceof BankError && e.status !== 0 ? e.message
-        : "Données Qonto indisponibles.";
+        : t("Qonto data unavailable.");
 
   useEffect(() => {
     let cancelled = false;
@@ -394,7 +395,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
         const status = await bankApi.status();
         setBankStatus(status);
         if (result.status === "locked") {
-          setSyncNote("Une synchronisation est déjà en cours.");
+          setSyncNote(t("A sync is already running."));
           break;
         }
         // Relaunch only for work left by the time budget, not after a Qonto error.
@@ -634,7 +635,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
         return { ...b, structureStaff: entry ? [...rest, { ...entry, employee_id: employeeId }] : rest };
       });
     } catch (e) {
-      setError(isMissingRelationError(e) ? "La table business_plan_structure n'existe pas encore. Appliquez la migration." : errorMessage(e));
+      setError(isMissingRelationError(e) ? t("The business_plan_structure table does not exist yet. Apply the migration.") : errorMessage(e));
     }
   }
 
@@ -661,9 +662,9 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
       const updated_at = await saveSavedPlan(untyped(), payload);
       setSaved({ ...payload, updated_at });
       setDirty(false);
-      setMessage(`Business plan ${year} enregistré.`);
+      setMessage(t("Business plan {year} saved.", { year }));
     } catch (e) {
-      setError(isMissingRelationError(e) ? "La table business_plans n'existe pas encore. Appliquez la migration." : errorMessage(e));
+      setError(isMissingRelationError(e) ? t("The business_plans table does not exist yet. Apply the migration.") : errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -720,7 +721,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
   const rows = plan ? planRows(plan) : [];
   const actualCount = Math.min(openFrom, 12);
   const status =
-    actualCount === 0 ? "Prévisionnel" : actualCount === 12 ? "Réel" : `Réel → ${MONTH_NAMES[actualCount - 1].toLowerCase()} · prévisionnel ensuite`;
+    actualCount === 0 ? t("Forecast") : actualCount === 12 ? t("Actual") : t("Actual → {month} · forecast after", { month: MONTH_NAMES[actualCount - 1].toLowerCase() });
   const maxCa = plan ? Math.max(1, ...plan.series.ca) : 1;
   /** Salaried employments that can be listed as structure staff. */
   const staffChoices = useMemo(() => {
@@ -730,22 +731,26 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
       .filter((e) => e.contract_type !== "Freelance")
       .map((e) => ({
         id: e.id,
-        name: names.get(e.person_id) || e.role || "Sans nom",
+        name: names.get(e.person_id) || e.role || t("Unnamed"),
         hired: e.start_date,
         exit: e.end_date ?? e.planned_exit_date,
-        detail: [e.role, e.status === "ended" ? `sorti le ${e.end_date?.split("-").reverse().join("/")}` : e.status].filter(Boolean).join(" · "),
+        detail: [e.role, e.status === "ended" ? t("left on {date}", { date: e.end_date?.split("-").reverse().join("/") }) : e.status].filter(Boolean).join(" · "),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [base]);
 
   const qontoText = syncing
-    ? "Synchronisation…"
+    ? t("Syncing…")
     : bankNote
       ? bankNote
       : bankStatus?.state.lastRunAt
-        ? `${bankStatus.state.lastError ? "Dernière synchro Qonto en erreur" : `Synchronisé ${ago(bankStatus.state.lastRunAt, Date.now())}`}${bankStatus.reviewCount > 0 ? ` · ${bankStatus.reviewCount} à vérifier` : ""}${unclassifiedTotal > 0 ? ` · ${unclassifiedTotal} non classée${unclassifiedTotal > 1 ? "s" : ""}` : ""}`
+        ? [
+            bankStatus.state.lastError ? t("Last Qonto sync failed") : t("Synced {ago}", { ago: ago(bankStatus.state.lastRunAt, Date.now()) }),
+            bankStatus.reviewCount > 0 ? t("{count} to review", { count: bankStatus.reviewCount }) : "",
+            unclassifiedTotal > 0 ? tn(unclassifiedTotal, "{count} unclassified||one", "{count} unclassified||other") : "",
+          ].filter(Boolean).join(" · ")
         : bankStatus
-          ? "Jamais synchronisé"
+          ? t("Never synced")
           : "";
   const qontoWarn = !syncing && (!!bankNote || !!bankStatus?.state.lastError);
 
@@ -756,7 +761,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
           <PageAlerts error={error} message={message} />
           {tableMissing && (
             <Alert variant="destructive" role="status">
-              <AlertDescription>La table business_plans n'existe pas encore : les hypothèses ne peuvent pas être enregistrées.</AlertDescription>
+              <AlertDescription>{t("The business_plans table does not exist yet: the hypotheses cannot be saved.")}</AlertDescription>
             </Alert>
           )}
         </div>
@@ -765,49 +770,49 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <ButtonGroup aria-label="Année">
-              <Button variant="outline" size="icon" onClick={() => changeYear(year - 1)} aria-label="Année précédente"><ChevronLeft /></Button>
+            <ButtonGroup aria-label={t("Year")}>
+              <Button variant="outline" size="icon" onClick={() => changeYear(year - 1)} aria-label={t("Previous year")}><ChevronLeft /></Button>
               <ButtonGroupText className="num w-20 justify-center bg-transparent text-base text-foreground">{year}</ButtonGroupText>
-              <Button variant="outline" size="icon" onClick={() => changeYear(year + 1)} aria-label="Année suivante"><ChevronRight /></Button>
+              <Button variant="outline" size="icon" onClick={() => changeYear(year + 1)} aria-label={t("Next year")}><ChevronRight /></Button>
             </ButtonGroup>
-            <span className="text-sm text-muted-foreground">{status} · montants en € HT</span>
+            <span className="text-sm text-muted-foreground">{t("{status} · amounts in € excl. VAT", { status })}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className={cn("text-sm", dirty ? "text-warning" : "text-muted-foreground")}>
               {dirty
-                ? "Modifications non enregistrées"
+                ? t("Unsaved changes")
                 : saved?.updated_at
-                  ? `Enregistré le ${new Date(saved.updated_at).toLocaleDateString("fr-FR")}`
-                  : "Valeurs issues des données"}
+                  ? t("Saved on {date}", { date: formatDate(saved.updated_at, { day: "2-digit", month: "2-digit", year: "numeric" }) })
+                  : t("Values from the data")}
             </span>
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="outline" disabled={loading || exporting} />}>
-                <Download data-icon="inline-start" /> {exporting ? "Export…" : "Exporter Excel"}
+                <Download data-icon="inline-start" /> {exporting ? t("Exporting…") : t("Export to Excel")}
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuItem onClick={() => exportExcel(1)}>Année {year}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exportExcel(1)}>{t("Year {year}", { year })}</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => exportExcel(EXPORT_YEARS)}>
-                  {EXPORT_YEARS} ans ({year}–{year + EXPORT_YEARS - 1})
+                  {t("{count} years ({from}–{to})", { count: EXPORT_YEARS, from: year, to: year + EXPORT_YEARS - 1 })}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <Button variant="outline" onClick={resetToData} disabled={loading}>
-              <RotateCcw data-icon="inline-start" /> Réinitialiser
+              <RotateCcw data-icon="inline-start" /> {t("Reset")}
             </Button>
             <Button data-save-shortcut onClick={save} disabled={loading || busy || !dirty || tableMissing}>
-              {busy ? "Enregistrement…" : "Enregistrer"}
+              {busy ? t("Saving…") : t("Save")}
             </Button>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <div className="flex items-center gap-2">
-            <label htmlFor="bp-basis" className="text-sm text-muted-foreground">CA par</label>
+            <label htmlFor="bp-basis" className="text-sm text-muted-foreground">{t("Revenue by")}</label>
             <NativeSelect
               id="bp-basis"
               size="sm"
               value={basis.id}
               onChange={(e) => setBasis(e.target.value as RevenueBasis)}
-              title="Mois auquel une facture compte dans le CA des mois réels"
+              title={t("Month in which an invoice counts towards the revenue of actual months")}
             >
               {BASES.map((b) => (
                 <NativeSelectOption key={b.id} value={b.id}>{b.label}</NativeSelectOption>
@@ -818,109 +823,109 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
       </div>
 
       {loading ? (
-        <p role="status" className="m-0 text-sm text-muted-foreground">Chargement des données…</p>
+        <p role="status" className="m-0 text-sm text-muted-foreground">{t("Loading data…")}</p>
       ) : (
         <>
           {!base.salariesVisible && (
             <Alert variant="warning" role="status">
-              <AlertDescription>Les salaires ne sont pas visibles avec votre rôle : les coûts salariés réels sont à zéro.</AlertDescription>
+              <AlertDescription>{t("Salaries are not visible with your role: actual salary costs are zero.")}</AlertDescription>
             </Alert>
           )}
 
           <TooltipProvider delay={150}>
-            <Card role="region" aria-label="Indicateurs clés">
+            <Card role="region" aria-label={t("Key indicators")}>
               <CardContent className="flex flex-col gap-6">
                 <StatGroup>
                   <Kpi
-                    label="Chiffre d'affaires"
+                    label={t("Revenue")}
                     value={kEur(plan.totals.ca)}
-                    hint={`${kEur(plan.totals.ca / 12)} / mois en moyenne`}
+                    hint={t("{amount} / month on average", { amount: kEur(plan.totals.ca / 12) })}
                     formula={[
-                      "Somme des 12 mois.",
-                      `Réel : factures finalisées ou payées, ${basis.text}.`,
-                      "Prévisionnel : consultants × jours ouvrés × TJM (salariés × TACI du mois).",
+                      t("Sum of the 12 months."),
+                      t("Actual: finalised or paid invoices, {basis}.", { basis: basis.text }),
+                      t("Forecast: consultants × working days × TJM (salaried × the month’s TACI)."),
                     ]}
                   />
                   <Kpi
-                    label="Gross margin (marge brute)"
+                    label={t("Gross margin")}
                     value={kEur(plan.totals.mb)}
-                    hint={`${pct(plan.totals.mbPct)} du CA`}
+                    hint={t("{rate} of revenue", { rate: pct(plan.totals.mbPct) })}
                     formula={[
-                      "= CA − coûts de production − charges variables",
+                      t("= Revenue − production costs − variable costs"),
                       `= ${kEur(plan.totals.ca)} − ${kEur(sumOf(plan.series.prod))} − ${kEur(sumOf(plan.series.varr))}`,
-                      "Ce que rapportent les missions une fois payés ceux qui les réalisent.",
+                      t("What the missions earn once the people delivering them are paid."),
                     ]}
                   />
                   <Kpi
-                    label="EBITDA (EBE)"
+                    label={t("EBITDA")}
                     value={kEur(plan.totals.eb)}
-                    hint={`${pct(plan.totals.ebPct)} du CA`}
+                    hint={t("{rate} of revenue", { rate: pct(plan.totals.ebPct) })}
                     formula={[
-                      "= Marge brute − charges fixes",
+                      t("= Gross margin − fixed costs"),
                       `= ${kEur(plan.totals.mb)} − ${kEur(sumOf(plan.series.fix))}`,
-                      "Excédent brut d'exploitation : avant amortissements, intérêts et IS.",
+                      t("Earnings before depreciation, interest and corporate tax."),
                     ]}
                   />
                   <Kpi
-                    label="EBIT (résultat d'exploitation)"
+                    label={t("EBIT")}
                     value={kEur(plan.totals.ex)}
-                    hint={`${pct(plan.totals.exPct)} du CA`}
+                    hint={t("{rate} of revenue", { rate: pct(plan.totals.exPct) })}
                     formula={[
-                      "= EBITDA − dotations aux amortissements et provisions",
+                      t("= EBITDA − depreciation, amortisation and provisions"),
                       `= ${kEur(plan.totals.eb)} − ${kEur(sumOf(plan.series.da))}`,
-                      "Résultat de l'activité courante, avant intérêts et IS.",
+                      t("Result of ordinary operations, before interest and corporate tax."),
                     ]}
                   />
                 </StatGroup>
                 <div className="border-t border-border" />
                 <StatGroup>
                   <Kpi
-                    label="Résultat net estimé"
+                    label={t("Estimated net income")}
                     value={kEur(plan.totals.rn)}
-                    hint={`résultat d'exploitation ${kEur(plan.totals.ex)} − IS ${kEur(plan.totals.is)}`}
+                    hint={t("operating result {result} − corporate tax {tax}", { result: kEur(plan.totals.ex), tax: kEur(plan.totals.is) })}
                     accent
                     formula={[
-                      "= Résultat d'exploitation − IS",
-                      `Résultat d'exploitation = EBE − dotations = ${kEur(plan.totals.eb)} − ${kEur(sumOf(plan.series.da))} = ${kEur(plan.totals.ex)}`,
-                      `IS = ${fmt(H!.tauxIS)} % du résultat d'exploitation s'il est positif = ${kEur(plan.totals.is)}`,
+                      t("= Operating result − corporate tax"),
+                      t("Operating result = EBITDA − depreciation = {ebitda} − {depreciation} = {result}", { ebitda: kEur(plan.totals.eb), depreciation: kEur(sumOf(plan.series.da)), result: kEur(plan.totals.ex) }),
+                      t("Corporate tax = {rate} % of the operating result if positive = {tax}", { rate: fmt(H!.tauxIS), tax: kEur(plan.totals.is) }),
                     ]}
                   />
                   <Kpi
                     label="TACI"
                     value={pct(plan.totals.taci)}
-                    hint={[`TACE ${pct(plan.totals.tace)} · intercontrat ${pct(plan.totals.itc)}`, craIncompleteNote(plan)].filter(Boolean).join(" · ")}
+                    hint={[t("TACE {tace} · bench {bench}", { tace: pct(plan.totals.tace), bench: pct(plan.totals.itc) }), craIncompleteNote(plan)].filter(Boolean).join(" · ")}
                     formula={[
-                      "TACI = jours facturés / jours ouvrés des salariés (congés inclus).",
-                      "TACE = jours facturés / (jours ouvrés − congés). Intercontrat = jours ni facturés ni en congés (dont « Internal ») / jours ouvrés.",
-                      "Réel : CRA. Prévisionnel : TACI cible, modulé chaque mois par les congés.",
+                      t("TACI = billed days / salaried staff working days (leave included)."),
+                      t("TACE = billed days / (working days − leave). Bench = days neither billed nor on leave (including “Internal”) / working days."),
+                      t("Actual: CRA. Forecast: target TACI, adjusted each month for leave."),
                     ]}
                   />
                   <Kpi
-                    label="CJM moyen"
-                    value={`${fmt(plan.totals.cjm)} €`}
-                    hint={[`marge ${fmt(plan.totals.mj)} € / jour facturé`, craIncompleteNote(plan)].filter(Boolean).join(" · ")}
+                    label={t("Average CJM")}
+                    value={t("{amount} €", { amount: fmt(plan.totals.cjm) })}
+                    hint={[t("margin {amount} € / billed day", { amount: fmt(plan.totals.mj) }), craIncompleteNote(plan)].filter(Boolean).join(" · ")}
                     formula={[
-                      `CJM = (salaires bruts + cotisations des consultants salariés) / jours du forfait (${fmt(H!.joursForfait)} j / 12 par mois, au prorata de la présence).`,
-                      `Marge par jour facturé = (CA − coûts de production) / jours facturés · TJM réalisé ${fmt(plan.totals.tjmR)} €.`,
+                      t("CJM = (gross salaries + social charges of salaried consultants) / contract days ({days} d / 12 per month, pro rata of presence).", { days: fmt(H!.joursForfait) }),
+                      t("Margin per billed day = (revenue − production costs) / billed days · realised TJM {amount} €.", { amount: fmt(plan.totals.tjmR) }),
                     ]}
                   />
                   <Kpi
-                    label="Consultants fin d'année"
+                    label={t("Consultants at year end")}
                     value={fmt(plan.totals.consFin)}
-                    hint={`${fmt(plan.totals.ventes)} ventes · ${fmt(plan.totals.departs)} départs`}
+                    hint={t("{sales} sales · {departures} departures", { sales: fmt(plan.totals.ventes), departures: fmt(plan.totals.departs) })}
                     formula={[
-                      "Consultants staffés en décembre.",
-                      "Réel : personnes avec une mission sur le mois. Prévisionnel : mois précédent + ventes − départs.",
+                      t("Staffed consultants in December."),
+                      t("Actual: people with a mission during the month. Forecast: previous month + sales − departures."),
                     ]}
                   />
                   <Kpi
-                    label="Trésorerie fin d'année"
+                    label={t("Year-end cash")}
                     value={kEur(plan.totals.treso)}
-                    hint={`point bas : ${kEur(plan.totals.tresoMin)}`}
+                    hint={t("low point: {amount}", { amount: kEur(plan.totals.tresoMin) })}
                     formula={[
-                      "= trésorerie au 1er janvier + encaissements − coûts de production − charges variables − charges fixes",
+                      t("= cash on 1 January + collections − production costs − variable costs − fixed costs"),
                       `= ${kEur(H!.tresoDebut)} + ${kEur(sumOf(plan.series.enc))} − ${kEur(sumOf(plan.series.prod) - sumOf(plan.series.cpc))} − ${kEur(sumOf(plan.series.varr))} − ${kEur(sumOf(plan.series.fix) - sumOf(plan.series.cps))}`,
-                      "Les dotations aux amortissements et la provision congés payés ne sortent pas de trésorerie.",
+                      t("Depreciation and the paid-leave provision do not leave the bank account."),
                     ]}
                   />
                 </StatGroup>
@@ -930,14 +935,14 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
 
           <Tabs value={view} onValueChange={(v) => setView(v === "hyp" || v === "pl" ? v : "plan")} className="gap-8">
             <div className="border-b border-border">
-              <TabsList variant="line" aria-label="Vues du business plan" className="h-10 gap-5">
-                <TabsTrigger value="plan">Plan</TabsTrigger>
+              <TabsList variant="line" aria-label={t("Business plan views")} className="h-10 gap-5">
+                <TabsTrigger value="plan">{t("Plan||tab")}</TabsTrigger>
                 <TabsTrigger value="pl">P&amp;L</TabsTrigger>
                 <TabsTrigger value="hyp" className="gap-1.5">
-                  Hypothèses
+                  {t("Hypotheses")}
                   {overrides > 0 && (
-                    <span className="num text-xs font-normal text-muted-foreground" title="Hypothèses différentes de la valeur mesurée">
-                      {overrides} écart{overrides > 1 ? "s" : ""} au réel
+                    <span className="num text-xs font-normal text-muted-foreground" title={t("Hypotheses that differ from the measured value")}>
+                      {tn(overrides, "{count} deviation from actual", "{count} deviations from actual")}
                     </span>
                   )}
                 </TabsTrigger>
@@ -946,8 +951,8 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
 
             <TabsContent value="hyp">
               <section aria-labelledby="bp-hyp" className="flex flex-col gap-5">
-                <SectionTitle id="bp-hyp" title="Hypothèses">
-                  Pré-remplies depuis les données réelles quand elles existent (« réel »), sinon valeurs indicatives. Elles pilotent les mois prévisionnels.
+                <SectionTitle id="bp-hyp" title={t("Hypotheses")}>
+                  {t("Pre-filled from actual data when it exists (“actual”), otherwise indicative values. They drive the forecast months.")}
                 </SectionTitle>
                 <div className="grid gap-4 @3xl:grid-cols-2">
                   {GROUPS.map((g, gi) => (
@@ -960,10 +965,10 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                           <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                             <div className="flex min-w-0 flex-col items-start gap-1">
                               <label htmlFor="bp-consStart" className="text-sm leading-snug">
-                                Consultants au 1er janvier <span className="text-muted-foreground">(nb)</span>
+                                {t("Consultants on 1 January")} <span className="text-muted-foreground">({t("no.")})</span>
                               </label>
                               <Badge variant={openFrom > 0 ? "secondary" : "outline"}>
-                                {openFrom > 0 ? "remplacé par le réel" : `fin ${year - 1}${year - 1 < today.getFullYear() ? "" : " projetée"}`}
+                                {openFrom > 0 ? t("replaced by actual") : year - 1 < today.getFullYear() ? t("end of {year}", { year: year - 1 }) : t("end of {year}, projected", { year: year - 1 })}
                               </Badge>
                             </div>
                             <Input
@@ -973,7 +978,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                               value={openFrom > 0 ? str(plan.series.cons[0] ?? 0) : str(start.cons)}
                               disabled
                               readOnly
-                              title={`Consultants en décembre ${year - 1} : réel, ou projeté par le plan ${year - 1} (ventes − départs)`}
+                              title={t("Consultants in December {year}: actual, or projected by the {year} plan (sales − departures)", { year: year - 1 })}
                             />
                           </div>
                         )}
@@ -989,17 +994,17 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                                 </label>
                                 {f.key === "taci" && (
                                   <span className="num text-xs text-muted-foreground">
-                                    TACE équivalent {pct(plan.calendar.tace[0] ?? 0)} · TACI max {pct(plan.calendar.taciMax)}
+                                    {t("Equivalent TACE {tace} · max TACI {taci}", { tace: pct(plan.calendar.tace[0] ?? 0), taci: pct(plan.calendar.taciMax) })}
                                   </span>
                                 )}
                                 {carried ? (
-                                  <Badge variant="outline">fin {year - 1} projetée</Badge>
+                                  <Badge variant="outline">{t("end of {year}, projected", { year: year - 1 })}</Badge>
                                 ) : seed !== undefined && num(draft.hyp[f.key]) !== seed ? (
-                                  <Button variant="outline" size="xs" className="num" onClick={() => setHyp(f.key, str(seed))} title="Revenir à la valeur mesurée">
-                                    réel : {fmt(seed)}
+                                  <Button variant="outline" size="xs" className="num" onClick={() => setHyp(f.key, str(seed))} title={t("Back to the measured value")}>
+                                    {t("actual: {value}", { value: fmt(seed) })}
                                   </Button>
                                 ) : seed !== undefined ? (
-                                  <Badge variant="outline">réel</Badge>
+                                  <Badge variant="outline">{t("actual||badge")}</Badge>
                                 ) : null}
                               </div>
                               <Input
@@ -1011,7 +1016,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                                 value={carried ? str(Math.round(start.treso!)) : draft.hyp[f.key]}
                                 disabled={carried}
                                 readOnly={carried}
-                                title={carried ? `Trésorerie fin décembre ${year - 1}, projetée par le plan ${year - 1}` : undefined}
+                                title={carried ? t("Cash at end of December {year}, projected by the {year} plan", { year: year - 1 }) : undefined}
                                 onChange={(e) => setHyp(f.key, e.target.value)}
                               />
                             </div>
@@ -1027,7 +1032,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
             <TabsContent value="plan" className="flex min-w-0 flex-col gap-12">
               <section aria-labelledby="bp-pl" className="flex min-w-0 flex-col gap-4">
                 <div className="flex flex-wrap items-end justify-between gap-4">
-                  <SectionTitle id="bp-pl" title="Compte de résultat mensuel" />
+                  <SectionTitle id="bp-pl" title={t("Monthly income statement")} />
                   <div className="ml-auto flex flex-col items-end gap-1.5">
                     <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
                       <span
@@ -1036,13 +1041,13 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                         title={!syncing && !bankNote && bankStatus?.state.lastError ? bankStatus.state.lastError : undefined}
                       >
                         {qontoText}
-                        {bankStatus && !bankStatus.state.backfillDone && !bankNote && <Badge variant="secondary">Rattrapage en cours</Badge>}
+                        {bankStatus && !bankStatus.state.backfillDone && !bankNote && <Badge variant="secondary">{t("Backfill in progress")}</Badge>}
                       </span>
                       <Button variant="outline" size="sm" onClick={() => void syncQonto()} disabled={syncing}>
-                        <RefreshCw data-icon="inline-start" className={syncing ? "animate-spin motion-reduce:animate-none" : undefined} /> Actualiser Qonto
+                        <RefreshCw data-icon="inline-start" className={syncing ? "animate-spin motion-reduce:animate-none" : undefined} /> {t("Refresh Qonto")}
                       </Button>
                     </div>
-                    <span className="text-xs text-muted-foreground">Faites défiler horizontalement →</span>
+                    <span className="text-xs text-muted-foreground">{t("Scroll horizontally →")}</span>
                   </div>
                 </div>
                 <Card className="py-0" data-pl-table="">
@@ -1059,17 +1064,17 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                           <TableHead key={name} numeric className={cn("h-auto px-2 py-2 align-bottom first:pl-2 last:pr-3", plan.actual[m] && ACTUAL)}>
                             <span className="flex flex-col items-end gap-1">
                               <span>{name}</span>
-                              {plan.actual[m] ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">Réel</Badge> : <span className="text-faint">{`T${Math.floor(m / 3) + 1}`}</span>}
+                              {plan.actual[m] ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">{t("Actual")}</Badge> : <span className="text-faint">{t("Q{n}", { n: Math.floor(m / 3) + 1 })}</span>}
                             </span>
                           </TableHead>
                         ))}
-                        <TableHead numeric className="h-auto border-l border-border px-3 py-2 align-bottom">Total</TableHead>
+                        <TableHead numeric className="h-auto border-l border-border px-3 py-2 align-bottom">{t("Total")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      <SectionRow label="Activité" />
+                      <SectionRow label={t("Activity")} />
                       <TableRow className={ROW.line}>
-                        <th scope="row" className={cn(LAB, LAB_BG.line)} title="Lundi–vendredi, hors jours fériés">Jours ouvrés</th>
+                        <th scope="row" className={cn(LAB, LAB_BG.line)} title={t("Monday–Friday, excluding public holidays")}>{t("Working days")}</th>
                         {MONTH_NAMES.map((name, m) => (
                           <TableCell key={name} numeric className={cn(CELL, plan.actual[m] && ACTUAL)}>{fmt(plan.calendar.jo[m])}</TableCell>
                         ))}
@@ -1082,9 +1087,9 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                               type="button"
                               className={cn(DRILL, "px-3 text-left underline decoration-muted-foreground decoration-dotted underline-offset-[3px]")}
                               onClick={() => setDetail({ kind: which, month: Math.max(0, Math.min(11, actualCount > 0 ? actualCount - 1 : 0)) })}
-                              title={which === "ventes" ? "Voir les missions qui démarrent" : "Voir les départs"}
+                              title={which === "ventes" ? t("View the missions starting") : t("View the departures")}
                             >
-                              {which === "ventes" ? "Nb de ventes" : "Nb de départs"} <span className="text-muted-foreground no-underline" aria-hidden="true">›</span>
+                              {which === "ventes" ? t("No. of sales") : t("No. of departures")} <span className="text-muted-foreground no-underline" aria-hidden="true">›</span>
                             </button>
                           </th>
                           {MONTH_NAMES.map((name, m) =>
@@ -1094,7 +1099,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                                   type="button"
                                   className={cn(DRILL, "num px-2 text-right")}
                                   onClick={() => setDetail({ kind: which, month: m })}
-                                  aria-label={`${which === "ventes" ? "Nb de ventes" : "Nb de départs"}, détail ${name}`}
+                                  aria-label={t("{row}, {month} details", { row: which === "ventes" ? t("No. of sales") : t("No. of departures"), month: name })}
                                 >
                                   {fmt(plan.series[which][m])}
                                 </button>
@@ -1106,7 +1111,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                                   type="number"
                                   min={0}
                                   step={1}
-                                  aria-label={`${which === "ventes" ? "Ventes" : "Départs"} ${name}`}
+                                  aria-label={which === "ventes" ? t("Sales {month}", { month: name }) : t("Departures {month}", { month: name })}
                                   value={draft[which][m]}
                                   onChange={(e) => setMonth(which, m, e.target.value)}
                                 />
@@ -1128,12 +1133,12 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                                   className={cn(DRILL, "px-3 text-left underline decoration-muted-foreground decoration-dotted underline-offset-[3px]")}
                                   onClick={() => setDetail({ kind: r.key!, month: Math.max(0, Math.min(11, actualCount > 0 ? actualCount - 1 : 0)) })}
                                   title={
-                                    r.key === "ca" || r.key === "enc" ? "Voir le détail des factures"
-                                      : r.key === "tva" ? "Voir le détail de la TVA"
-                                      : r.key === "cotc" || r.key === "cots" ? "Voir le détail des cotisations"
-                                      : r.key === "cu" || r.key === "cmu" || r.key === "ctr" || r.key === "cme" ? "Voir les paiements Qonto"
-                                      : isFixedKey(r.key) ? "Voir le détail des transactions"
-                                        : "Voir le détail par personne"
+                                    r.key === "ca" || r.key === "enc" ? t("View invoice details")
+                                      : r.key === "tva" ? t("View VAT details")
+                                      : r.key === "cotc" || r.key === "cots" ? t("View social charge details")
+                                      : r.key === "cu" || r.key === "cmu" || r.key === "ctr" || r.key === "cme" ? t("View Qonto payments")
+                                      : isFixedKey(r.key) ? t("View transaction details")
+                                        : t("View details by person")
                                   }
                                 >
                                   {r.label} <span className="text-muted-foreground no-underline" aria-hidden="true">›</span>
@@ -1144,12 +1149,12 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                             )}
                             {r.values.map((v, m) => {
                               const toReview = r.key && isFixedKey(r.key)
-                                ? (bank.lines[m] ?? []).filter((t) => t.needs_review && t.line === r.key).length
+                                ? (bank.lines[m] ?? []).filter((tx) => tx.needs_review && tx.line === r.key).length
                                 : 0;
                               const pending = r.key && isFixedKey(r.key) ? bank.unclassifiedCount[m] : 0;
                               const hint = [
-                                toReview ? `${toReview} transaction${toReview > 1 ? "s" : ""} à vérifier` : "",
-                                pending ? `${pending} transaction${pending > 1 ? "s" : ""} non classée${pending > 1 ? "s" : ""}` : "",
+                                toReview ? tn(toReview, "{count} transaction to review", "{count} transactions to review") : "",
+                                pending ? tn(pending, "{count} unclassified transaction", "{count} unclassified transactions") : "",
                               ].filter(Boolean).join(" · ");
                               return r.key ? (
                                 <TableCell key={m} numeric className={cn("h-auto p-0 first:pl-0 last:pr-0", plan.actual[m] && ACTUAL)}>
@@ -1157,7 +1162,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                                     type="button"
                                     className={cn(DRILL, "num px-2 text-right")}
                                     onClick={() => setDetail({ kind: r.key!, month: m })}
-                                    aria-label={`${r.label}, détail ${MONTH_NAMES[m]}${hint ? ` · ${hint}` : ""}`}
+                                    aria-label={t("{row}, {month} details", { row: r.label, month: MONTH_NAMES[m] }) + (hint ? ` · ${hint}` : "")}
                                     title={hint || undefined}
                                   >
                                     {toReview > 0 && <span className="mr-1.5 inline-block size-1.5 rounded-full bg-destructive align-middle" aria-hidden="true" />}
@@ -1170,15 +1175,15 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                                   key={m}
                                   numeric
                                   className={cn(CELL, plan.actual[m] && ACTUAL)}
-                                  title={r.indicator && plan.craIncomplete[m] ? "CRA incomplet : indicateur partiel" : undefined}
+                                  title={r.indicator && plan.craIncomplete[m] ? t("Incomplete CRA: partial indicator") : undefined}
                                 >
-                                  {r.indicator && plan.craIncomplete[m] && <span className="mr-1 text-muted-foreground" aria-label="CRA incomplet">*</span>}
+                                  {r.indicator && plan.craIncomplete[m] && <span className="mr-1 text-muted-foreground" aria-label={t("Incomplete CRA")}>*</span>}
                                   {r.kind === "pct" ? pct(v) : fmt(v)}
                                 </TableCell>
                               );
                             })}
-                            <TableCell numeric className={TOT} title={r.indicator && craIncompleteNote(plan) ? `${craIncompleteNote(plan)} : total partiel` : undefined}>
-                              {r.indicator && craIncompleteNote(plan) && <span className="mr-1 text-muted-foreground" aria-label="CRA incomplet">*</span>}
+                            <TableCell numeric className={TOT} title={r.indicator && craIncompleteNote(plan) ? t("{note}: partial total", { note: craIncompleteNote(plan) }) : undefined}>
+                              {r.indicator && craIncompleteNote(plan) && <span className="mr-1 text-muted-foreground" aria-label={t("Incomplete CRA")}>*</span>}
                               {r.total === null ? "" : r.kind === "pct" ? pct(r.total) : fmt(r.total)}
                             </TableCell>
                           </TableRow>
@@ -1191,18 +1196,18 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
 
               <section aria-labelledby="bp-chart" className="flex min-w-0 flex-col gap-4">
                 <div className="flex flex-wrap items-end justify-between gap-4">
-                  <SectionTitle id="bp-chart" title="CA et EBITDA (EBE) par mois" />
+                  <SectionTitle id="bp-chart" title={t("Revenue and EBITDA by month")} />
                   <div className="flex flex-wrap gap-5 text-sm text-muted-foreground">
-                    <span className="inline-flex items-center gap-2"><i className="inline-block size-3 rounded-[3px] bg-(--chart-1)" aria-hidden="true" />Chiffre d'affaires</span>
-                    <span className="inline-flex items-center gap-2"><i className="inline-block size-3 rounded-[3px] bg-(--chart-2)" aria-hidden="true" />EBITDA (EBE)</span>
+                    <span className="inline-flex items-center gap-2"><i className="inline-block size-3 rounded-[3px] bg-(--chart-1)" aria-hidden="true" />{t("Revenue")}</span>
+                    <span className="inline-flex items-center gap-2"><i className="inline-block size-3 rounded-[3px] bg-(--chart-2)" aria-hidden="true" />{t("EBITDA")}</span>
                     {actualCount > 0 && actualCount < 12 && (
-                      <span className="inline-flex items-center gap-2"><i className={cn("inline-block size-3 rounded-[3px] border border-(--chart-1)", STRIPES_SM)} aria-hidden="true" />Prévisionnel</span>
+                      <span className="inline-flex items-center gap-2"><i className={cn("inline-block size-3 rounded-[3px] border border-(--chart-1)", STRIPES_SM)} aria-hidden="true" />{t("Forecast")}</span>
                     )}
                   </div>
                 </div>
                 <Card>
                   <CardContent className="overflow-x-auto">
-                    <div role="img" aria-label="Histogramme mensuel du chiffre d'affaires et de l'EBITDA" className="grid min-w-[640px] grid-cols-12 items-end gap-3">
+                    <div role="img" aria-label={t("Monthly bar chart of revenue and EBITDA")} className="grid min-w-[640px] grid-cols-12 items-end gap-3">
                       {MONTH_NAMES.map((name, m) => {
                         const forecast = actualCount > 0 && !plan.actual[m];
                         return (
@@ -1229,14 +1234,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
 
 
               <footer className="border-t border-border pt-5 text-xs leading-relaxed text-muted-foreground">
-                Mois réels : CA = factures finalisées ou payées {basis.text} · encaissements = factures payées par date de paiement ·
-                consultants = personnes avec une mission confirmée, active ou terminée sur le mois · ventes = missions démarrant dans le mois ·
-                freelances = jours CRA × taux journalier · salaires = salaire mensuel brut (stagiaires : gratification) · cotisations sociales = URSSAF et retraite en % du brut + mutuelle, tickets restaurant et médecine du travail par salarié, au prorata du mois (hypothèses calées sur l'arrêté comptable ; stagiaires exclus) · inter-contrat =
-                salariés sans mission sur le mois · départs = sorties d'employés. Salaires structure : personnes listées en structure, sur leur période
-                (par défaut de l'embauche à la sortie ; prévisionnel : dernier salaire connu), hors jours ouvrés en mission,
-                comptés en salaires consultants, au prorata de l'allocation. Charges fixes (hors salaires structure) : transactions Qonto HT classées, mois clôturés ; hypothèses sinon. Autres charges variables : hypothèses. Provision congés payés (non décaissée) = (congés acquis du mois − jours de congés payés pris) × salaire brut journalier × (1 + taux URSSAF et retraite) ; jours pris : CRA des consultants sur les mois clôturés, calendrier des hypothèses sinon et pour la structure ; stagiaires exclus. TVA (trésorerie seulement) : mois clôturés couverts par Qonto = TVA des factures payées − TVA des dépenses − paiements DGFIP ; sinon 20 % des encaissements − 20 % des freelances et charges fixes hors salaires, solde reversé le mois suivant.
-                Prévisionnel : un consultant vendu est facturé dès son mois de vente · IS simplifié sur le résultat d'exploitation annuel positif (EBE − dotations) ·
-                encaissements décalés du délai client, les coûts sont payés le mois même.
+                {t("Actual months: revenue = finalised or paid invoices {basis} · collections = paid invoices by payment date · consultants = people with a confirmed, active or completed mission during the month · sales = missions starting in the month · freelancers = CRA days × daily rate · salaries = gross monthly salary (interns: stipend) · social charges = URSSAF and pension as a % of gross + health insurance, meal vouchers and occupational health per employee, pro rata of the month (hypotheses calibrated on the accounting closing; interns excluded) · inter-contract = salaried staff without a mission during the month · departures = employee exits. Overhead salaries: people listed as overhead staff, over their period (by default from hiring to exit; forecast: last known salary), excluding working days on a mission, counted in consultants’ salaries, pro rata of the allocation. Fixed costs (excluding overhead salaries): classified Qonto transactions excl. VAT, closed months; hypotheses otherwise. Other variable costs: hypotheses. Paid-leave provision (non-cash) = (leave earned in the month − paid-leave days taken) × daily gross salary × (1 + URSSAF and pension rate); days taken: consultants’ CRAs for closed months, the hypotheses’ calendar otherwise and for overhead staff; interns excluded. VAT (cash only): closed months covered by Qonto = VAT on paid invoices − VAT on expenses − DGFIP payments; otherwise 20% of collections − 20% of freelancers and fixed costs excluding salaries, balance remitted the following month. Forecast: a consultant sold is billed from the month of the sale · simplified corporate tax on the positive yearly operating result (EBITDA − depreciation) · collections delayed by the client payment delay, costs are paid in the same month.", { basis: basis.text })}
               </footer>
             </TabsContent>
 
@@ -1274,11 +1272,11 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
       <AlertDialog open={pendingYear !== null} onOpenChange={(open) => { if (!open) setPendingYear(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Modifications non enregistrées</AlertDialogTitle>
-            <AlertDialogDescription>Changer d'année quand même ? Les modifications du business plan {year} seront perdues.</AlertDialogDescription>
+            <AlertDialogTitle>{t("Unsaved changes")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("Change year anyway? The changes to the {year} business plan will be lost.", { year })}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Rester sur {year}</AlertDialogCancel>
+            <AlertDialogCancel>{t("Stay on {year}", { year })}</AlertDialogCancel>
             <Button
               variant="destructive"
               onClick={() => {
@@ -1286,7 +1284,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
                 setPendingYear(null);
               }}
             >
-              Changer d'année
+              {t("Change year")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1295,7 +1293,7 @@ export function BusinessPlan({ actorEmail }: { actorEmail: string }) {
   );
 }
 
-const sumOf = (a: number[]) => a.reduce((t, v) => t + v, 0);
+const sumOf = (a: number[]) => a.reduce((acc, v) => acc + v, 0);
 
 const STRIPES = "bg-[repeating-linear-gradient(135deg,var(--chart-1)_0_3px,transparent_3px_6px)]";
 const STRIPES_SM = "bg-[repeating-linear-gradient(135deg,var(--chart-1)_0_2px,transparent_2px_4px)]";

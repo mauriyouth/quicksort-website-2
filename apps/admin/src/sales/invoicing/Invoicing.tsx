@@ -4,6 +4,7 @@ import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ChevronLeft, ChevronRight, FilePlus2, Plus, RefreshCw, RotateCcw, Search, Settings as SettingsIcon, X,
 } from "lucide-react";
 import { db, errorMessage } from "@quicksort/hr-db";
+import { t, tn, tNode } from "@quicksort/i18n";
 import { cn } from "cn";
 import {
   Alert,
@@ -52,7 +53,7 @@ import { Payments } from "./Payments";
 import { InvoicingSettings } from "./InvoicingSettings";
 import { InvoiceStatusBadge, ProviderTag } from "./InvoiceStatusBadge";
 import {
-  blockerLabel, dateTime, days, invoiceRowLabel, invoiceStatusLabel, money, monthLabel, parisToday, providerName, rate as rateLabel, rowOpener, previousMonth, shiftMonth, shortDate,
+  blockerLabel, dateTime, days, invoiceRowLabel, invoiceStatusLabel, money, monthLabel, parisToday, providerName, rate as rateLabel, rowOpener, previousMonth, shiftMonth, shortDate, statusText,
 } from "./format";
 import type { StatusLabel } from "./format";
 import type { DraftResponse, Invoice, InvoiceSort, InvoicesList, SortDir, InvoicingSettings as Settings, InvoiceResponse, ToInvoiceRow } from "./types";
@@ -82,7 +83,6 @@ function storedGroupBy(): GroupBy {
 }
 const statusOf = (i: Invoice) => invoiceStatusLabel(i.status, i.due_date);
 const num = (v: number | string | null | undefined) => { const n = Number(v ?? 0); return Number.isFinite(n) ? n : 0; };
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "—";
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
 
@@ -106,12 +106,12 @@ function rangePresets(today: string) {
   const y = Number(today.slice(0, 4));
   const q = Math.floor((Number(today.slice(5, 7)) - 1) / 3) + 1;
   const quarters = Array.from({ length: q }, (_, i) => q - i).map((n) => ({
-    label: `Q${n} ${y}`,
+    label: t("Q{quarter} {year}", { quarter: n, year: y }),
     from: `${y}-${String(n * 3 - 2).padStart(2, "0")}-01`,
     to: `${y}-${String(n * 3).padStart(2, "0")}-${n === 1 || n === 4 ? "31" : "30"}`,
   }));
   return [
-    { label: "All time", from: "", to: "" },
+    { label: t("All time"), from: "", to: "" },
     { label: String(y), from: `${y}-01-01`, to: `${y}-12-31` },
     ...quarters,
     { label: String(y - 1), from: `${y - 1}-01-01`, to: `${y - 1}-12-31` },
@@ -225,7 +225,7 @@ export function Invoicing() {
 
   // The server filters the list; wait for typing to settle before asking it.
   const [listQuery, setListQuery] = useState(() => (params.get("q") ?? "").trim());
-  useEffect(() => { const t = setTimeout(() => setListQuery(query.trim()), 250); return () => clearTimeout(t); }, [query]);
+  useEffect(() => { const timer = setTimeout(() => setListQuery(query.trim()), 250); return () => clearTimeout(timer); }, [query]);
   // The settled search goes to the URL with the other list filters.
   const listViewTab = tab === "invoices" || tab === "unassigned";
   const urlQ = params.get("q") ?? "";
@@ -246,7 +246,7 @@ export function Invoicing() {
 
   const loadSettings = useCallback(async () => {
     try { setSettings(await api.get<Settings>({ resource: "settings" })); }
-    catch (e) { setError(errorText(e, "Could not load invoicing settings.")); }
+    catch (e) { setError(errorText(e, t("Could not load invoicing settings."))); }
   }, [api]);
 
   const loadRows = useCallback(async (m: string) => {
@@ -255,7 +255,7 @@ export function Invoicing() {
       const r = await api.get<{ rows: ToInvoiceRow[] }>({ resource: "month", month: m });
       setRows(r.rows);
       setSelected((prev) => new Set([...prev].filter((k) => r.rows.some((x) => rowKey(x) === k && canCreate(x)))));
-    } catch (e) { setRows(null); setRowsError(errorText(e, "Could not load the month.")); }
+    } catch (e) { setRows(null); setRowsError(errorText(e, t("Could not load the month."))); }
   }, [api]);
 
   // Only the latest request may land: an older, slower page must not overwrite a newer filter.
@@ -271,7 +271,7 @@ export function Invoicing() {
         ...(sortBy ? { sort: sortBy, dir: sortDir } : {}), ...(refresh ? { refresh: "1" } : {}),
       });
       if (seq === listSeq.current) setList(r);
-    } catch (e) { if (seq === listSeq.current) setListError(errorText(e, "Could not load invoices.")); }
+    } catch (e) { if (seq === listSeq.current) setListError(errorText(e, t("Could not load invoices."))); }
   }, [api, listTab, listQuery, statusFilter, clientFilter, monthFilter, dateFrom, dateTo, page, perPage, groupBy, sortBy, sortDir]);
 
   useEffect(() => { void loadSettings(); }, [loadSettings]);
@@ -303,7 +303,7 @@ export function Invoicing() {
     if (!res) return;
     setPanel({ invoiceId: res.invoice.id, craChanged: false, warning: res.warning ?? "" });
     setWarning("");
-    if (res.existing) setMessage("A draft already existed for this consultant-month; it is open now.");
+    if (res.existing) setMessage(t("A draft already existed for this consultant-month; it is open now."));
     refreshAll();
   }
 
@@ -325,7 +325,7 @@ export function Invoicing() {
     }
     setBusy(null);
     setSelected(new Set());
-    if (created) setMessage(`${created} draft${created > 1 ? "s" : ""} created in ${issueName}.`);
+    if (created) setMessage(tn(created, "{count} draft created in {provider}.", "{count} drafts created in {provider}.", { provider: issueName }));
     if (warnings.length) setWarning(warnings.join(" "));
     if (failures.length) setError(failures.join(" "));
     refreshAll();
@@ -336,7 +336,7 @@ export function Invoicing() {
       api.post<InvoiceResponse>("assign", { invoiceId: inv.id, projectId, ...(projectId ? {} : { ignored: true }) }));
     if (!res) return;
     setAssigning(null);
-    setMessage(projectId ? "Invoice attached to the project." : "Invoice marked as not project-related.");
+    setMessage(projectId ? t("Invoice attached to the project.") : t("Invoice marked as not project-related."));
     void loadList();
   }
 
@@ -400,45 +400,45 @@ export function Invoicing() {
   };
 
   // Invoices and Unassigned share their filters; other tabs start clean.
-  const goToTab = (t: Tab, patch: Record<string, string> = {}) => {
-    if (t === "to-invoice") return navigate(monthPath(month));
-    if (!(listView && (t === "invoices" || t === "unassigned"))) return navigate(TAB_PATHS[t]);
+  const goToTab = (to: Tab, patch: Record<string, string> = {}) => {
+    if (to === "to-invoice") return navigate(monthPath(month));
+    if (!(listView && (to === "invoices" || to === "unassigned"))) return navigate(TAB_PATHS[to]);
     const next = new URLSearchParams(location.search);
     next.delete("page");
     for (const [k, v] of Object.entries(patch)) { if (v) next.set(k, v); else next.delete(k); }
     const search = next.toString();
-    navigate(`${TAB_PATHS[t]}${search ? `?${search}` : ""}`);
+    navigate(`${TAB_PATHS[to]}${search ? `?${search}` : ""}`);
   };
   const toggleStatus = (s: StatusFilter) => (tab === "invoices" ? setStatusFilter(statusFilter === s ? "" : s) : goToTab("invoices", { status: s }));
 
   const tabs: [Tab, string, number | null][] = [
-    ["to-invoice", "To invoice", rows ? pending.length : null],
-    ["invoices", "Invoices", list ? list.counts.invoices : null],
-    ["unassigned", "Unassigned", list ? list.counts.unassigned : null],
-    ["payments", "Payments", paymentsCount],
+    ["to-invoice", t("To invoice"), rows ? pending.length : null],
+    ["invoices", t("Invoices"), list ? list.counts.invoices : null],
+    ["unassigned", t("Unassigned||invoices"), list ? list.counts.unassigned : null],
+    ["payments", t("Payments"), paymentsCount],
   ];
 
   const scope = monthFilter ? monthLabel(monthFilter)
-    : lo && hi ? `${shortDate(lo)} to ${shortDate(hi)}` : lo ? `since ${shortDate(lo)}` : hi ? `until ${shortDate(hi)}` : "all time";
+    : lo && hi ? t("{from} to {to}", { from: shortDate(lo), to: shortDate(hi) }) : lo ? t("since {date}", { date: shortDate(lo) }) : hi ? t("until {date}", { date: shortDate(hi) }) : t("all time");
   const zero = { count: 0, ttc: 0 };
   const { paid: paidF, unpaid: unpaidF, overdue: overdueF, unassigned: unassignedF } = list?.kpis ?? { paid: zero, unpaid: zero, overdue: zero, unassigned: zero };
-  type Kpi = { label: string; value: string; sub: string; strong?: boolean; active?: boolean; onClick?: () => void };
+  type Kpi = { label: string; value: string; sub: string; strong?: boolean; active?: boolean; show?: string; onClick?: () => void };
   const kpis: Kpi[] = tab === "to-invoice"
     ? [
-      { label: "To invoice", value: money(sumHt(pending)), sub: `${plural(pending.length, "timesheet")} · ${monthLabel(month).split(" ")[0]}`, strong: pending.length > 0 },
-      { label: "Invoiced", value: money(sumHt(invoiced)), sub: plural(invoiced.length, "invoice") },
-      { label: "Month total HT", value: money(monthTotal), sub: `${days(monthDays)} · ${plural(new Set((rows ?? []).map((r) => r.employeeId)).size, "consultant")}` },
-      { label: "Average daily rate", value: monthDays ? rateLabel(Math.round(monthTotal / monthDays)) : "—", sub: `Across ${days(monthDays)}` },
+      { label: t("To invoice"), value: money(sumHt(pending)), sub: tn(pending.length, "{count} timesheet · {month}", "{count} timesheets · {month}", { month: monthLabel(month).split(" ")[0] }), strong: pending.length > 0 },
+      { label: t("Invoiced"), value: money(sumHt(invoiced)), sub: tn(invoiced.length, "{count} invoice", "{count} invoices") },
+      { label: t("Month total HT"), value: money(monthTotal), sub: `${days(monthDays)} · ${tn(new Set((rows ?? []).map((r) => r.employeeId)).size, "{count} consultant", "{count} consultants")}` },
+      { label: t("Average daily rate"), value: monthDays ? rateLabel(Math.round(monthTotal / monthDays)) : "—", sub: t("Across {days}", { days: days(monthDays) }) },
     ]
     : [
-      { label: "Collected", value: money(paidF.ttc), sub: `${paidF.count} paid · ${scope}`,
-        active: tab === "invoices" && statusFilter === "Paid", onClick: () => toggleStatus("Paid") },
-      { label: "Not paid", value: money(unpaidF.ttc), sub: `${plural(unpaidF.count, "invoice")} · ${overdueF.count} overdue`,
-        active: tab === "invoices" && statusFilter === "Unpaid", onClick: () => toggleStatus("Unpaid") },
-      { label: "Overdue", value: money(overdueF.ttc), sub: `${plural(overdueF.count, "invoice")} past due date`, strong: overdueF.count > 0,
-        active: tab === "invoices" && statusFilter === "Overdue", onClick: () => toggleStatus("Overdue") },
-      { label: "Needs a project", value: money(unassignedF.ttc), sub: `${plural(unassignedF.count, "invoice")} to assign`,
-        active: tab === "unassigned" && !statusFilter,
+      { label: t("Collected"), value: money(paidF.ttc), sub: tn(paidF.count, "{count} paid · {scope}||one", "{count} paid · {scope}||other", { scope }),
+        active: tab === "invoices" && statusFilter === "Paid", show: t("Show collected invoices"), onClick: () => toggleStatus("Paid") },
+      { label: t("Not paid"), value: money(unpaidF.ttc), sub: tn(unpaidF.count, "{count} invoice · {overdue} overdue", "{count} invoices · {overdue} overdue", { overdue: overdueF.count }),
+        active: tab === "invoices" && statusFilter === "Unpaid", show: t("Show not paid invoices"), onClick: () => toggleStatus("Unpaid") },
+      { label: t("Overdue"), value: money(overdueF.ttc), sub: tn(overdueF.count, "{count} invoice past due date", "{count} invoices past due date"), strong: overdueF.count > 0,
+        active: tab === "invoices" && statusFilter === "Overdue", show: t("Show overdue invoices"), onClick: () => toggleStatus("Overdue") },
+      { label: t("Needs a project"), value: money(unassignedF.ttc), sub: tn(unassignedF.count, "{count} invoice to assign", "{count} invoices to assign"),
+        active: tab === "unassigned" && !statusFilter, show: t("Show needs a project invoices"),
         onClick: () => (tab === "unassigned" ? (statusFilter ? setStatusFilter("") : goToTab("invoices")) : goToTab("unassigned", { status: "" })) },
     ];
 
@@ -450,23 +450,23 @@ export function Invoicing() {
   return (
     <div className="@container flex flex-col gap-6">
       <PageHeading
-        title="Invoicing"
+        title={t("Invoicing")}
         action={
           <div className="flex flex-wrap items-center gap-2">
             {tab === "to-invoice" && (
-              <ButtonGroup aria-label="Billing month">
-                <Button variant="outline" size="icon" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))} disabled={locked}><ChevronLeft /></Button>
+              <ButtonGroup aria-label={t("Billing month")}>
+                <Button variant="outline" size="icon" aria-label={t("Previous month")} onClick={() => setMonth(shiftMonth(month, -1))} disabled={locked}><ChevronLeft /></Button>
                 <ButtonGroupText className="w-36 justify-center bg-transparent">{monthLabel(month)}</ButtonGroupText>
-                <Button variant="outline" size="icon" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))} disabled={locked}><ChevronRight /></Button>
+                <Button variant="outline" size="icon" aria-label={t("Next month")} onClick={() => setMonth(shiftMonth(month, 1))} disabled={locked}><ChevronRight /></Button>
               </ButtonGroup>
             )}
             <Button variant="outline" disabled={locked} onClick={() => void syncInvoices()}>
-              <RefreshCw data-icon="inline-start" className={busy === "refresh" ? "animate-spin" : undefined} /> {busy === "refresh" ? "Syncing…" : "Sync invoices"}
+              <RefreshCw data-icon="inline-start" className={busy === "refresh" ? "animate-spin" : undefined} /> {busy === "refresh" ? t("Syncing…") : t("Sync invoices")}
             </Button>
           </div>
         }
       >
-        <span className="block text-xs">Last sync {dateTime(list?.lastSyncedAt)}{list ? ` · ${plural(list.counts.invoices, "invoice")}` : ""}</span>
+        <span className="block text-xs">{t("Last sync {date}", { date: dateTime(list?.lastSyncedAt) })}{list ? ` · ${tn(list.counts.invoices, "{count} invoice", "{count} invoices")}` : ""}</span>
       </PageHeading>
 
       {(error || warning || message || (notConnected && tab !== "settings")) && (
@@ -476,7 +476,7 @@ export function Invoicing() {
           <PageAlerts message={message} />
           {notConnected && tab !== "settings" && (
             <Alert variant="warning" role="status">
-              <AlertDescription>{issueName} is not connected yet. <Link to={TAB_PATHS.settings}>Open Invoicing settings</Link> to add the API credentials.</AlertDescription>
+              <AlertDescription>{tNode("{provider} is not connected yet. {link} to add the API credentials.", { provider: issueName, link: <Link to={TAB_PATHS.settings}>{t("Open Invoicing settings")}</Link> })}</AlertDescription>
             </Alert>
           )}
         </div>
@@ -484,32 +484,32 @@ export function Invoicing() {
 
       {/* Filters sit above the KPIs: the figures below count what they select. */}
       {listView && (
-        <Card aria-label="Invoice filters">
+        <Card aria-label={t("Invoice filters")}>
           <CardContent className="flex min-w-0 flex-col gap-4">
             <div className="flex w-full flex-wrap items-center gap-2">
               <InputGroup className="min-w-56 flex-1">
                 <InputGroupAddon><Search /></InputGroupAddon>
-                <InputGroupInput type="search" aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search invoice, client or PO" />
+                <InputGroupInput type="search" aria-label={t("Search")} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search invoice, client or PO")} />
               </InputGroup>
-              <NativeSelect aria-label="Billing month" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}>
-                <NativeSelectOption value="">All months</NativeSelectOption>
+              <NativeSelect aria-label={t("Billing month")} value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}>
+                <NativeSelectOption value="">{t("All months")}</NativeSelectOption>
                 {monthOptions.map((m) => <NativeSelectOption key={m} value={m}>{monthLabel(m)}</NativeSelectOption>)}
               </NativeSelect>
-              <NativeSelect aria-label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)}>
-                <NativeSelectOption value="">All clients</NativeSelectOption>
+              <NativeSelect aria-label={t("Client")} value={clientFilter} onChange={(e) => setClientFilter(e.target.value)}>
+                <NativeSelectOption value="">{t("All clients")}</NativeSelectOption>
                 {clientOptions.map(([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>)}
-                <NativeSelectOption value="none">No client</NativeSelectOption>
+                <NativeSelectOption value="none">{t("No client")}</NativeSelectOption>
               </NativeSelect>
             </div>
-            <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2" role="group" aria-label="Filters">
-              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" role="group" aria-label="Issue date range">
-                <span className="label-mono">Issued</span>
+            <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2" role="group" aria-label={t("Filters")}>
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" role="group" aria-label={t("Issue date range")}>
+                <span className="label-mono">{t("Issued")}</span>
                 <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 [&_.date-field-root]:w-[168px] [&_.date-field-trigger]:h-10 [&_.date-field-trigger]:py-0">
-                  <DateField aria-label="Issued from" placeholder="From" value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
+                  <DateField aria-label={t("Issued from")} placeholder={t("From||date")} value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
                   <span aria-hidden="true" className="text-muted-foreground">→</span>
-                  <DateField aria-label="Issued until" placeholder="To" value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
+                  <DateField aria-label={t("Issued until")} placeholder={t("To||date")} value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
                 </div>
-                <ToggleGroup variant="outline" aria-label="Quick ranges" className="max-w-full overflow-x-auto"
+                <ToggleGroup variant="outline" aria-label={t("Quick ranges")} className="max-w-full overflow-x-auto"
                   value={presets.filter((p) => dateFrom === p.from && dateTo === p.to).map((p) => p.label)}
                   onValueChange={(v) => { const p = presets.find((x) => x.label === v[0]); if (p) setRange(p.from, p.to); }}>
                   {presets.map((p) => <ToggleGroupItem key={p.label} value={p.label}>{p.label}</ToggleGroupItem>)}
@@ -517,30 +517,30 @@ export function Invoicing() {
               </div>
             </div>
             <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" role="group" aria-label="Status">
-                <span className="label-mono">Status</span>
-                <ToggleGroup variant="outline" size="sm" aria-label="Status" className="max-w-full overflow-x-auto"
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" role="group" aria-label={t("Status")}>
+                <span className="label-mono">{t("Status")}</span>
+                <ToggleGroup variant="outline" size="sm" aria-label={t("Status")} className="max-w-full overflow-x-auto"
                   value={[statusFilter || "all"]}
                   onValueChange={(v) => { if (v[0]) setStatusFilter(v[0] === "all" ? "" : (v[0] as StatusFilter)); }}>
                   {(["", ...STATUS_FILTERS] as const).filter((s) => s !== "Draft" || statusFilter === s || statusCount(s) > 0).map((s) => (
                     <ToggleGroupItem key={s || "all"} value={s || "all"} className="gap-1.5">
-                      {s || "All"}<span className="num text-xs text-muted-foreground">{statusCount(s || "all")}</span>
+                      {s ? statusText(s) : t("All||invoices")}<span className="num text-xs text-muted-foreground">{statusCount(s || "all")}</span>
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
               </div>
-              <div className="flex min-w-0 items-center gap-2" role="group" aria-label="Group by">
-                <span className="label-mono">Group by</span>
-                <ToggleGroup variant="outline" size="sm" aria-label="Group by" value={sortBy ? [] : [groupBy]}
+              <div className="flex min-w-0 items-center gap-2" role="group" aria-label={t("Group by")}>
+                <span className="label-mono">{t("Group by")}</span>
+                <ToggleGroup variant="outline" size="sm" aria-label={t("Group by")} value={sortBy ? [] : [groupBy]}
                   onValueChange={(v) => { if (v[0] === "client" || v[0] === "month") setGroupBy(v[0]); }}>
-                  <ToggleGroupItem value="client">Client</ToggleGroupItem>
-                  <ToggleGroupItem value="month">Month</ToggleGroupItem>
+                  <ToggleGroupItem value="client">{t("Client")}</ToggleGroupItem>
+                  <ToggleGroupItem value="month">{t("Month")}</ToggleGroupItem>
                 </ToggleGroup>
               </div>
               <div className="ml-auto flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">{plural(total, "invoice")}{hasFilters ? " match" : ""}</span>
+                <span className="text-xs text-muted-foreground">{hasFilters ? tn(total, "{count} invoice match", "{count} invoices match") : tn(total, "{count} invoice", "{count} invoices")}</span>
                 {hasFilters && (
-                  <Button variant="ghost" size="sm" onClick={resetFilters}><RotateCcw data-icon="inline-start" /> Reset filters</Button>
+                  <Button variant="ghost" size="sm" onClick={resetFilters}><RotateCcw data-icon="inline-start" /> {t("Reset filters")}</Button>
                 )}
               </div>
             </div>
@@ -549,7 +549,7 @@ export function Invoicing() {
       )}
 
       {tab !== "settings" && (
-        <Card aria-label="Summary">
+        <Card aria-label={t("Summary")}>
           <CardContent>
             <StatGroup>
               {kpis.map((k) => (
@@ -558,7 +558,7 @@ export function Invoicing() {
                   {...(k.onClick ? {
                     role: "button", tabIndex: 0, "aria-pressed": k.active, onClick: k.onClick,
                     onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); k.onClick?.(); } },
-                    title: k.active ? "Clear this filter" : `Show ${k.label.toLowerCase()} invoices`,
+                    title: k.active ? t("Clear this filter") : k.show,
                     className: cn("cursor-pointer rounded-md transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring",
                       k.active && "bg-muted [&_[data-slot=stat-label]]:underline [&_[data-slot=stat-label]]:decoration-2 [&_[data-slot=stat-label]]:underline-offset-4"),
                   } : {})}>
@@ -574,7 +574,7 @@ export function Invoicing() {
 
       <div className="flex items-end justify-between gap-3 border-b border-border">
         <Tabs value={tab === "settings" ? null : tab} onValueChange={(v) => { if (typeof v === "string" && v !== tab && v in TAB_PATHS) goToTab(v as Tab); }}>
-          <TabsList variant="line" aria-label="Invoicing views" className="h-10 gap-5">
+          <TabsList variant="line" aria-label={t("Invoicing views")} className="h-10 gap-5">
             {tabs.map(([id, label, count]) => (
               <TabsTrigger key={id} value={id} className="gap-1.5">
                 {label}
@@ -583,67 +583,67 @@ export function Invoicing() {
             ))}
           </TabsList>
         </Tabs>
-        <Button variant={tab === "settings" ? "secondary" : "ghost"} size="icon-sm" className="mb-1" aria-label="Invoicing settings" title="Invoicing settings"
+        <Button variant={tab === "settings" ? "secondary" : "ghost"} size="icon-sm" className="mb-1" aria-label={t("Invoicing settings")} title={t("Invoicing settings")}
           aria-pressed={tab === "settings"} onClick={() => navigate(tab === "settings" ? monthPath(month) : TAB_PATHS.settings)}>
           <SettingsIcon />
         </Button>
       </div>
 
       {tab === "to-invoice" && (
-        <Card aria-label="To invoice">
+        <Card aria-label={t("To invoice")}>
           <CardHeader className="flex flex-wrap items-center gap-2">
             <InputGroup className="min-w-56 flex-1">
               <InputGroupAddon><Search /></InputGroupAddon>
-              <InputGroupInput type="search" aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search consultant or project" />
+              <InputGroupInput type="search" aria-label={t("Search")} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search consultant or project")} />
             </InputGroup>
             {invoiced.length > 0 && (
               <Toggle variant="outline" pressed={showInvoiced} onPressedChange={() => setShowInvoiced((v) => !v)}>
-                {showInvoiced ? "Hide invoiced" : `Show invoiced (${invoiced.length})`}
+                {showInvoiced ? t("Hide invoiced") : t("Show invoiced ({count})", { count: invoiced.length })}
               </Toggle>
             )}
             <Button variant="pivot" disabled={locked || selected.size === 0} onClick={() => void createSelected()}>
-              <FilePlus2 data-icon="inline-start" /> {busy === "create:bulk" ? "Creating…" : selected.size ? `Create ${plural(selected.size, "draft")}` : "Create drafts"}
+              <FilePlus2 data-icon="inline-start" /> {busy === "create:bulk" ? t("Creating…") : selected.size ? tn(selected.size, "Create {count} draft", "Create {count} drafts") : t("Create drafts")}
             </Button>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <PageAlerts error={rowsError} />
             {!rows ? (
-              !rowsError && <p role="status" className="m-0 text-sm text-muted-foreground">Loading {monthLabel(month)}…</p>
+              !rowsError && <p role="status" className="m-0 text-sm text-muted-foreground">{t("Loading {month}…", { month: monthLabel(month) })}</p>
             ) : rows.length === 0 ? (
               <EmptyState
                 title={settings && !settings.startMonth
-                  ? "Set the invoicing start month in Settings first."
+                  ? t("Set the invoicing start month in Settings first.")
                   : settings?.startMonth && month < settings.startMonth
-                    ? `Invoicing starts in ${monthLabel(settings.startMonth)}.`
-                    : `No régie CRA days in ${monthLabel(month)}.`}
+                    ? t("Invoicing starts in {month}.", { month: monthLabel(settings.startMonth) })
+                    : t("No régie CRA days in {month}.", { month: monthLabel(month) })}
               />
             ) : shownRows.length === 0 ? (
               <EmptyState
-                title={`All of ${monthLabel(month)} is invoiced.`}
-                action={<Button variant="outline" size="sm" onClick={() => setShowInvoiced(true)}>Show {plural(invoiced.length, "invoiced timesheet")}</Button>}
+                title={t("All of {month} is invoiced.", { month: monthLabel(month) })}
+                action={<Button variant="outline" size="sm" onClick={() => setShowInvoiced(true)}>{tn(invoiced.length, "Show {count} invoiced timesheet", "Show {count} invoiced timesheets")}</Button>}
               />
             ) : (
-              <Table aria-label={`To invoice · ${monthLabel(month)}`}>
+              <Table aria-label={t("To invoice · {month}", { month: monthLabel(month) })}>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-10">
-                      <Checkbox aria-label="Select all ready rows" disabled={locked || eligible.length === 0}
+                      <Checkbox aria-label={t("Select all ready rows")} disabled={locked || eligible.length === 0}
                         checked={eligible.length > 0 && eligible.every((r) => selected.has(rowKey(r)))}
                         onCheckedChange={(v) => setSelected(v === true ? new Set(eligible.map(rowKey)) : new Set())} />
                     </TableHead>
-                    <TableHead>Consultant · Project</TableHead>
-                    <TableHead className="hidden xl:table-cell">Billed client</TableHead>
-                    <TableHead numeric>Days</TableHead>
-                    <TableHead numeric className="hidden xl:table-cell">Daily rate</TableHead>
-                    <TableHead numeric>Amount HT</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead><span className="sr-only">Action</span></TableHead>
+                    <TableHead>{t("Consultant · Project")}</TableHead>
+                    <TableHead className="hidden xl:table-cell">{t("Billed client")}</TableHead>
+                    <TableHead numeric>{t("Days")}</TableHead>
+                    <TableHead numeric className="hidden xl:table-cell">{t("Daily rate")}</TableHead>
+                    <TableHead numeric>{t("Amount HT")}</TableHead>
+                    <TableHead>{t("Status")}</TableHead>
+                    <TableHead><span className="sr-only">{t("Action")}</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {visibleRows.length === 0 && (
                     <TableRow className="hover:bg-transparent">
-                      <TableCell colSpan={colsTs} className="h-20 text-center text-muted-foreground">No consultant matches "{query}".</TableCell>
+                      <TableCell colSpan={colsTs} className="h-20 text-center text-muted-foreground">{t("No consultant matches \"{query}\".", { query })}</TableCell>
                     </TableRow>
                   )}
                   {visibleRows.map((r) => {
@@ -654,7 +654,7 @@ export function Invoicing() {
                         <TableRow>
                           <TableCell>
                             {canCreate(r) && (
-                              <Checkbox aria-label={`Select ${r.consultantName}`} disabled={locked} checked={selected.has(k)}
+                              <Checkbox aria-label={t("Select {name}", { name: r.consultantName })} disabled={locked} checked={selected.has(k)}
                                 onCheckedChange={(v) => setSelected((prev) => { const n = new Set(prev); if (v === true) n.add(k); else n.delete(k); return n; })} />
                             )}
                           </TableCell>
@@ -672,14 +672,14 @@ export function Invoicing() {
                           </TableCell>
                           <TableCell className="hidden whitespace-normal text-muted-foreground xl:table-cell">{r.billedClientName || "—"}</TableCell>
                           <TableCell numeric>
-                            {r.personId ? <Link className="underline-offset-4 hover:underline" to={`/hr/people/${r.personId}/cra/${month.replace("-", "/")}`} title="Open the CRA for this month">{days(r.days)}</Link> : days(r.days)}
+                            {r.personId ? <Link className="underline-offset-4 hover:underline" to={`/hr/people/${r.personId}/cra/${month.replace("-", "/")}`} title={t("Open the CRA for this month")}>{days(r.days)}</Link> : days(r.days)}
                           </TableCell>
                           <TableCell numeric className="hidden text-muted-foreground xl:table-cell">{rate !== null ? rateLabel(rate) : "—"}</TableCell>
                           <TableCell numeric className="font-medium">{r.amountHt !== null ? money(r.amountHt) : "—"}</TableCell>
                           <TableCell className="whitespace-normal">
                             <div className="flex flex-wrap items-center gap-1">
                               <InvoiceStatusBadge label={r.status === "not_invoiced" ? "To invoice" : invoiceStatusLabel(r.status, null)} />
-                              {r.craChanged && <Badge variant="warning">CRA changed</Badge>}
+                              {r.craChanged && <Badge variant="warning">{t("CRA changed")}</Badge>}
                             </div>
                             {[...r.blockers, ...r.warnings].map((b) => (
                               <Link key={b} to={fixLink(r, b)}
@@ -692,16 +692,16 @@ export function Invoicing() {
                             {r.invoiceId ? (
                               <Button variant="outline" size="sm" disabled={locked}
                                 onClick={() => setPanel({ invoiceId: r.invoiceId as string, craChanged: r.craChanged, warning: "" })}>
-                                Open <ArrowUpRight data-icon="inline-end" />
+                                {t("Open||verb")} <ArrowUpRight data-icon="inline-end" />
                               </Button>
                             ) : (
                               <div className="flex flex-col items-end gap-1">
                                 <Button variant="outline" size="sm" disabled={locked || !canCreate(r)} onClick={() => void createOne(r)}>
-                                  {busy === `create:${k}` ? "Creating…" : "Create draft"}
+                                  {busy === `create:${k}` ? t("Creating…") : t("Create draft")}
                                 </Button>
                                 <Button variant="link" size="xs" className="h-auto px-0 text-muted-foreground" disabled={locked} aria-expanded={linking === k}
                                   onClick={() => setLinking(linking === k ? null : k)}>
-                                  Link an invoice
+                                  {t("Link an invoice")}
                                 </Button>
                               </div>
                             )}
@@ -711,7 +711,7 @@ export function Invoicing() {
                           <TableRow className="hover:bg-transparent">
                             <TableCell colSpan={colsTs} className="whitespace-normal">
                               <LinkInvoiceStrip api={api} month={month} disabled={locked} target={r} onClose={() => setLinking(null)}
-                                onLinked={(inv) => { setLinking(null); setMessage(`${inv.number || "The invoice"} now covers this CRA.`); refreshAll(); }} />
+                                onLinked={(inv) => { setLinking(null); setMessage(inv.number ? t("{number} now covers this CRA.", { number: inv.number }) : t("The invoice now covers this CRA.")); refreshAll(); }} />
                             </TableCell>
                           </TableRow>
                         )}
@@ -722,12 +722,12 @@ export function Invoicing() {
                 <TableFooter>
                   <TableRow>
                     <TableCell />
-                    <TableCell className="text-xs font-normal text-muted-foreground">{plural(visibleRows.length, "timesheet")}</TableCell>
+                    <TableCell className="text-xs font-normal text-muted-foreground">{tn(visibleRows.length, "{count} timesheet", "{count} timesheets")}</TableCell>
                     <TableCell className="hidden xl:table-cell" />
                     <TableCell numeric>{days(footDays)}</TableCell>
                     <TableCell className="hidden xl:table-cell" />
                     <TableCell numeric className="text-sm">{money(sumHt(visibleRows))}</TableCell>
-                    <TableCell colSpan={2} className="text-xs font-normal text-muted-foreground">HT · VAT applied in {issueName}</TableCell>
+                    <TableCell colSpan={2} className="text-xs font-normal text-muted-foreground">{t("HT · VAT applied in {provider}", { provider: issueName })}</TableCell>
                   </TableRow>
                 </TableFooter>
               </Table>
@@ -737,49 +737,49 @@ export function Invoicing() {
       )}
 
       {listView && (
-        <Card aria-label={tab === "unassigned" ? "Unassigned invoices" : "Invoices"}>
+        <Card aria-label={tab === "unassigned" ? t("Unassigned invoices") : t("Invoices")}>
           {list?.syncError && (
             <CardHeader>
               <Alert variant="warning" role="alert">
                 <AlertTriangle aria-hidden="true" />
-                <AlertDescription>Invoice sync failed: {list.syncError} The list below may be out of date.</AlertDescription>
+                <AlertDescription>{t("Invoice sync failed: {error} The list below may be out of date.", { error: list.syncError })}</AlertDescription>
               </Alert>
             </CardHeader>
           )}
 
           <CardContent className="flex flex-col gap-4">
             {tab === "unassigned" && (
-              <p className="m-0 text-sm text-muted-foreground">Invoices created directly in Qonto or Pennylane that no project claims yet. Attach each to its project, or mark it as not project-related.</p>
+              <p className="m-0 text-sm text-muted-foreground">{t("Invoices created directly in Qonto or Pennylane that no project claims yet. Attach each to its project, or mark it as not project-related.")}</p>
             )}
             <PageAlerts error={listError} />
 
             {!list ? (
-              !listError && <p role="status" className="m-0 text-sm text-muted-foreground">Loading invoices…</p>
+              !listError && <p role="status" className="m-0 text-sm text-muted-foreground">{t("Loading invoices…")}</p>
             ) : total === 0 ? (
               <EmptyState
-                title={list.counts.invoices === 0 ? "No invoices yet" : tab === "unassigned" && !hasFilters ? "Nothing to assign" : "No invoices match these filters"}
-                action={hasFilters ? <Button variant="outline" size="sm" onClick={resetFilters}>Reset filters</Button> : undefined}
+                title={list.counts.invoices === 0 ? t("No invoices yet") : tab === "unassigned" && !hasFilters ? t("Nothing to assign") : t("No invoices match these filters")}
+                action={hasFilters ? <Button variant="outline" size="sm" onClick={resetFilters}>{t("Reset filters")}</Button> : undefined}
               >
-                {hasFilters ? "Try another month or widen the date range" : undefined}
+                {hasFilters ? t("Try another month or widen the date range") : undefined}
               </EmptyState>
             ) : (
-              <Table aria-label="Invoices">
+              <Table aria-label={t("Invoices")}>
                 <TableHeader>
                   <TableRow>
-                    <SortHead col="number" sort={sortBy} dir={sortDir} onSort={toggleSort}>Invoice</SortHead>
-                    {showClientCol && <TableHead className="hidden xl:table-cell">Client</TableHead>}
-                    <SortHead col="project" sort={sortBy} dir={sortDir} onSort={toggleSort}>Project / PO</SortHead>
-                    <SortHead col="issued" sort={sortBy} dir={sortDir} onSort={toggleSort}>Issued</SortHead>
-                    <SortHead col="amount" sort={sortBy} dir={sortDir} onSort={toggleSort} numeric>Amount TTC</SortHead>
-                    <SortHead col="status" sort={sortBy} dir={sortDir} onSort={toggleSort}>Status</SortHead>
+                    <SortHead col="number" sort={sortBy} dir={sortDir} onSort={toggleSort}>{t("Invoice")}</SortHead>
+                    {showClientCol && <TableHead className="hidden xl:table-cell">{t("Client")}</TableHead>}
+                    <SortHead col="project" sort={sortBy} dir={sortDir} onSort={toggleSort}>{t("Project / PO")}</SortHead>
+                    <SortHead col="issued" sort={sortBy} dir={sortDir} onSort={toggleSort}>{t("Issued")}</SortHead>
+                    <SortHead col="amount" sort={sortBy} dir={sortDir} onSort={toggleSort} numeric>{t("Amount TTC")}</SortHead>
+                    <SortHead col="status" sort={sortBy} dir={sortDir} onSort={toggleSort}>{t("Status")}</SortHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {groups.map((g) => {
                     const sum = list.groups[g.key] ?? { count: g.items.length, ttc: 0 };
                     const title = pageGroupBy === "client"
-                      ? (g.items[0]?.client_name || (g.key ? "Unknown client" : "No client"))
-                      : (g.key ? monthLabel(g.key) : "No date");
+                      ? (g.items[0]?.client_name || (g.key ? t("Unknown client") : t("No client")))
+                      : (g.key ? monthLabel(g.key) : t("No date"));
                     return (
                       <Fragment key={g.key || "none"}>
                         {!pageSorted && <TableRow className="bg-muted/50 hover:bg-muted/50">
@@ -788,7 +788,7 @@ export function Invoicing() {
                               <span>
                                 <span className={cn("font-medium", pageGroupBy === "client" && !g.key && "text-muted-foreground")}>{title}</span>
                                 <span className="ml-2 text-xs text-muted-foreground">
-                                  {plural(sum.count, "invoice")}{sum.count > g.items.length ? " · continues on another page" : ""}
+                                  {tn(sum.count, "{count} invoice", "{count} invoices")}{sum.count > g.items.length ? ` · ${t("continues on another page")}` : ""}
                                 </span>
                               </span>
                               <span className="num text-[13px] font-medium">{money(sum.ttc)}</span>
@@ -803,31 +803,31 @@ export function Invoicing() {
                           const late = status === "Overdue" && due ? daysBetween(due, today) : 0;
                           return (
                             <Fragment key={i.id}>
-                              <TableRow className={cn("cursor-pointer", canceled && "text-muted-foreground", locked && "cursor-default")} aria-label={`Open ${i.number || "draft invoice"}`}
+                              <TableRow className={cn("cursor-pointer", canceled && "text-muted-foreground", locked && "cursor-default")} aria-label={i.number ? t("Open {number}", { number: i.number }) : t("Open draft invoice")}
                                 {...rowOpener(() => setPanel({ invoiceId: i.id, craChanged: false, warning: "" }), locked)}>
                                 <TableCell className="whitespace-normal">
-                                  <div className={cn("num font-medium whitespace-nowrap", canceled && "line-through")}>{i.number || "Draft"}</div>
+                                  <div className={cn("num font-medium whitespace-nowrap", canceled && "line-through")}>{i.number || t("Draft||invoice")}</div>
                                   <div className="text-xs text-muted-foreground">
-                                    <ProviderTag provider={i.provider} /> {i.source === "cra" ? "from CRA" : "via import"}
+                                    <ProviderTag provider={i.provider} /> {i.source === "cra" ? t("from CRA") : t("via import")}
                                     {i.consultant_name && <> · {i.consultant_person_id ? <Link className="underline-offset-4 hover:text-foreground hover:underline" to={`/hr/people/${i.consultant_person_id}`}>{i.consultant_name}</Link> : i.consultant_name}</>}
                                   </div>
-                                  {showClientCol && <div className="text-xs text-muted-foreground xl:hidden">{i.client_name || "No client"}</div>}
+                                  {showClientCol && <div className="text-xs text-muted-foreground xl:hidden">{i.client_name || t("No client")}</div>}
                                 </TableCell>
-                                {showClientCol && <TableCell className={cn("hidden whitespace-normal xl:table-cell", !i.client_name && "text-muted-foreground")}>{i.client_name || "No client"}</TableCell>}
+                                {showClientCol && <TableCell className={cn("hidden whitespace-normal xl:table-cell", !i.client_name && "text-muted-foreground")}>{i.client_name || t("No client")}</TableCell>}
                                 <TableCell className="whitespace-normal">
                                   {i.project_id ? (
                                     <>
-                                      <Link className="underline-offset-4 hover:underline" to={`/sales/projects/${i.project_id}`}>{i.project_title || "Project"}</Link>
+                                      <Link className="underline-offset-4 hover:underline" to={`/sales/projects/${i.project_id}`}>{i.project_title || t("Project")}</Link>
                                       {i.purchase_order && <div className="num text-xs text-muted-foreground">{i.purchase_order}</div>}
                                     </>
                                   ) : i.ignored ? (
-                                    <span className="text-muted-foreground">Not project-related</span>
+                                    <span className="text-muted-foreground">{t("Not project-related")}</span>
                                   ) : canceled ? (
                                     <span className="text-muted-foreground">—</span>
                                   ) : (
-                                    <Button variant="outline" size="xs" aria-label={`Assign a project to ${i.number || "this invoice"}`}
+                                    <Button variant="outline" size="xs" aria-label={i.number ? t("Assign a project to {number}", { number: i.number }) : t("Assign a project to this invoice")}
                                       aria-expanded={assigning === i.id} disabled={locked} onClick={() => setAssigning(assigning === i.id ? null : i.id)}>
-                                      <Plus data-icon="inline-start" /> Assign project
+                                      <Plus data-icon="inline-start" /> {t("Assign project")}
                                     </Button>
                                   )}
                                 </TableCell>
@@ -835,7 +835,7 @@ export function Invoicing() {
                                   <div className="num text-[13px]">{shortDate(i.issue_date)}</div>
                                   {(status === "Validated" || status === "Overdue") && due && (
                                     <div className={cn("text-xs", status === "Overdue" ? "text-destructive" : "text-muted-foreground")}>
-                                      Due {shortDate(due)}{late > 0 ? ` · ${plural(late, "day")} late` : ""}
+                                      {t("Due {date}", { date: shortDate(due) })}{late > 0 ? ` · ${tn(late, "{count} day late", "{count} days late")}` : ""}
                                     </div>
                                   )}
                                 </TableCell>
@@ -846,17 +846,17 @@ export function Invoicing() {
                                 <TableRow className="hover:bg-transparent">
                                   <TableCell colSpan={colsInv} className="whitespace-normal">
                                     <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm">
-                                      <span className="text-muted-foreground">Attach <strong className="font-medium text-foreground">{i.number || "this invoice"}</strong> to</span>
-                                      <NativeSelect size="sm" className="max-w-full" aria-label="Project" autoFocus value={assignTo[i.id] ?? ""} disabled={locked}
+                                      <span className="text-muted-foreground">{tNode("Attach {invoice} to", { invoice: <strong className="font-medium text-foreground">{i.number || t("this invoice")}</strong> })}</span>
+                                      <NativeSelect size="sm" className="max-w-full" aria-label={t("Project")} autoFocus value={assignTo[i.id] ?? ""} disabled={locked}
                                         onChange={(e) => setAssignTo((prev) => ({ ...prev, [i.id]: e.target.value }))}>
-                                        <NativeSelectOption value="">Choose a project</NativeSelectOption>
+                                        <NativeSelectOption value="">{t("Choose a project")}</NativeSelectOption>
                                         {projects.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.title}</NativeSelectOption>)}
                                       </NativeSelect>
                                       <Button size="sm" disabled={locked || !assignTo[i.id]} onClick={() => void assign(i, assignTo[i.id])}>
-                                        {busy === `assign:${i.id}` ? "Saving…" : "Assign"}
+                                        {busy === `assign:${i.id}` ? t("Saving…") : t("Assign")}
                                       </Button>
-                                      <Button variant="ghost" size="sm" disabled={locked} onClick={() => void assign(i, null)}>Not project-related</Button>
-                                      <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Close" onClick={() => setAssigning(null)}><X /></Button>
+                                      <Button variant="ghost" size="sm" disabled={locked} onClick={() => void assign(i, null)}>{t("Not project-related")}</Button>
+                                      <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={t("Close")} onClick={() => setAssigning(null)}><X /></Button>
                                     </div>
                                   </TableCell>
                                 </TableRow>
@@ -871,24 +871,24 @@ export function Invoicing() {
               </Table>
             )}
 
-            <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4" aria-label="Pagination">
+            <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4" aria-label={t("Pagination")}>
               <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                <span className="num">{total === 0 ? "0 invoices" : `${start + 1}-${Math.min(start + pageList.length, total)} of ${total}`}</span>
-                <label className="flex items-center gap-2">Rows per page
+                <span className="num">{total === 0 ? t("0 invoices") : t("{from}-{to} of {total}", { from: start + 1, to: Math.min(start + pageList.length, total), total })}</span>
+                <label className="flex items-center gap-2">{t("Rows per page")}
                   <NativeSelect size="sm" value={perPage} onChange={(e) => setPerPage(Number(e.target.value))}>
                     {PER_PAGE.map((n) => <NativeSelectOption key={n} value={n}>{n}</NativeSelectOption>)}
                   </NativeSelect>
                 </label>
               </div>
               <div className="flex items-center gap-1">
-                <Button variant="ghost" size="icon-sm" aria-label="Previous page" disabled={current <= 1} onClick={() => setPage(current - 1)}><ChevronLeft /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Previous page")} disabled={current <= 1} onClick={() => setPage(current - 1)}><ChevronLeft /></Button>
                 {pageNumbers(current, pages).map((n, idx) => n === 0
                   ? <span key={`gap-${idx}`} className="px-1 text-muted-foreground" aria-hidden="true">…</span>
                   : (
-                    <Button key={n} variant={n === current ? "outline" : "ghost"} size="icon-sm" className="num" aria-label={`Page ${n}`}
+                    <Button key={n} variant={n === current ? "outline" : "ghost"} size="icon-sm" className="num" aria-label={t("Page {page}", { page: n })}
                       aria-current={n === current ? "page" : undefined} onClick={() => setPage(n)}>{n}</Button>
                   ))}
-                <Button variant="ghost" size="icon-sm" aria-label="Next page" disabled={current >= pages} onClick={() => setPage(current + 1)}><ChevronRight /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Next page")} disabled={current >= pages} onClick={() => setPage(current + 1)}><ChevronRight /></Button>
               </div>
             </nav>
           </CardContent>
@@ -936,5 +936,8 @@ function SortHead({ col, sort, dir, onSort, numeric, children }: {
 /** A money / rate figure with its € set as the stat unit. */
 function Figure({ value }: { value: string }) {
   const m = value.match(/^(.*\S)\s*€$/);
-  return m ? <>{m[1]}<StatUnit>€</StatUnit></> : <>{value}</>;
+  if (m) return <>{m[1]}<StatUnit>€</StatUnit></>;
+  // English puts the € first (€1,250.00).
+  const lead = value.match(/^€\s*(\S.*)$/);
+  return lead ? <><StatUnit>€</StatUnit>{lead[1]}</> : <>{value}</>;
 }

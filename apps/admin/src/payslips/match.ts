@@ -1,3 +1,4 @@
+import { t } from "@quicksort/i18n";
 import { payslipTitle, type ParsedPayslip, type UnreadablePayslip } from "./parse.ts";
 
 export type MatchEmployee = { id: string; person_id: string; matricule: string; status: string; end_date: string | null; full_name: string; start_date?: string | null };
@@ -79,14 +80,14 @@ export function matchPayslips(files: Array<ParsedPayslip | UnreadablePayslip>, e
       const id = holders[0];
       result = nameMatches(id, file.nameFromFile)
         ? row("matched", id)
-        : row("confirm", id, `Matricule ${file.matricule} belongs to ${personName(id)}, but the payslip is printed for ${file.nameFromFile}.`);
+        : row("confirm", id, t("Matricule {matricule} belongs to {name}, but the payslip is printed for {printed}.", { matricule: file.matricule, name: personName(id), printed: file.nameFromFile }));
     } else if (holders.length > 1) {
-      result = row("confirm", null, `Matricule ${file.matricule} is held by several people: ${holders.map(personName).join(", ")}.`);
+      result = row("confirm", null, t("Matricule {matricule} is held by several people: {names}.", { matricule: file.matricule, names: holders.map(personName).join(", ") }));
     } else if (nameHits.length === 1) {
       const id = nameHits[0];
       const held = preferredRow(id)?.matricule ?? "";
       const warning = held && !held.startsWith("QS-") && !sameMatricule(held, file.matricule)
-        ? `${personName(id)} already has matricule ${held}; the payslip says ${file.matricule}.`
+        ? t("{name} already has matricule {held}; the payslip says {matricule}.", { name: personName(id), held, matricule: file.matricule })
         : null;
       result = row("confirm", id, warning);
     } else {

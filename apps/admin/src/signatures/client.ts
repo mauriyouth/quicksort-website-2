@@ -1,4 +1,5 @@
 import { getSessionToken } from "@quicksort/hr-db";
+import { t } from "@quicksort/i18n";
 
 /**
  * Browser side of Youtrust signing: every call is a POST { action, ... } to
@@ -7,16 +8,16 @@ import { getSessionToken } from "@quicksort/hr-db";
  */
 export async function postSignatures<T>(action: { action: string } & Record<string, unknown>): Promise<T> {
   const token = await getSessionToken();
-  if (!token) throw new Error("Sign in again to manage signatures.");
+  if (!token) throw new Error(t("Sign in again to manage signatures."));
   const response = await fetch("/api/signatures", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(action),
   });
   if (!response.headers.get("content-type")?.includes("application/json"))
-    throw new Error("The signatures service is unavailable. Deploy the updated admin app first.");
+    throw new Error(t("The signatures service is unavailable. Deploy the updated admin app first."));
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "The signatures request failed.");
+  if (!response.ok) throw new Error(result.error || t("The signatures request failed."));
   return result as T;
 }
 
@@ -54,7 +55,7 @@ export type SignatureRequest = {
 export type PreparedField = { name: string; value: string; known: boolean };
 
 export const SIGNER_LABELS: Record<SignerKind, string> = {
-  person_and_quicksort: "Person, then Quicksort",
-  person: "Person only",
-  quicksort: "Quicksort only",
+  person_and_quicksort: t("Person, then Quicksort"),
+  person: t("Person only"),
+  quicksort: t("Quicksort only"),
 };

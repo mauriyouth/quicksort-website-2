@@ -11,7 +11,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@quicksort-sas/ui";
-import { formatDate } from "@quicksort/hr-ui";
+import { formatDate, t, tn } from "@quicksort/i18n";
 import type { Assignment, Employee, Workspace } from "./hr/domain";
 
 /** Contract types the overview counts on mission. */
@@ -55,7 +55,7 @@ export function onMission(
     )
     .map((employee) => ({
       employee,
-      name: names.get(employee.person_id) || "Unknown person",
+      name: names.get(employee.person_id) || t("Unknown person"),
       assignments: live
         .filter((a) => a.employee_id === employee.id)
         .sort((a, b) => a.start_date.localeCompare(b.start_date)),
@@ -65,12 +65,12 @@ export function onMission(
 }
 
 const TITLES: Record<MissionContract, string> = {
-  CDI: "CDI on mission",
-  Freelance: "Freelancers on mission",
+  CDI: t("CDI on mission"),
+  Freelance: t("Freelancers on mission"),
 };
 const SUBTITLES: Record<MissionContract, string> = {
-  CDI: "Employees on a confirmed or active client assignment today.",
-  Freelance: "Freelancers on a confirmed or active client assignment today.",
+  CDI: t("Employees on a confirmed or active client assignment today."),
+  Freelance: t("Freelancers on a confirmed or active client assignment today."),
 };
 
 /** Assignments ending within this many days are flagged. */
@@ -86,7 +86,7 @@ function localDate(key: string): Date {
 }
 
 function shortDate(key: string, withYear: boolean): string {
-  return localDate(key).toLocaleDateString(undefined, {
+  return formatDate(localDate(key), {
     day: "numeric",
     month: "short",
     ...(withYear ? { year: "numeric" } : {}),
@@ -155,7 +155,7 @@ export function OnMissionPanel({
     const clientNames = new Map(hr.clients.map((c) => [c.id, c.name]));
     const clientOf = (a: Assignment) => {
       const id = projects.get(a.project_id)?.client_id;
-      return (id && clientNames.get(id)) || "No client";
+      return (id && clientNames.get(id)) || t("No client");
     };
     const rows: Row[] = [];
     for (const { employee, name, assignments } of onMission(
@@ -174,7 +174,7 @@ export function OnMissionPanel({
           const span = end ? end.getTime() - start.getTime() : 0;
           return {
             assignment: a,
-            ref: projects.get(a.project_id)?.title || "Project",
+            ref: projects.get(a.project_id)?.title || t("Project"),
             role: a.position || employee.role || "",
             daysLeft: end
               ? Math.round((end.getTime() - todayDate.getTime()) / DAY)
@@ -263,19 +263,19 @@ export function OnMissionPanel({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <SheetHeader className="gap-4 border-b border-border pr-6">
           <div className="flex flex-col gap-1.5 pr-8">
-            <span className="label-mono">Today · {formatDate(today)}</span>
+            <span className="label-mono">{t("Today · {date}", { date: formatDate(today) })}</span>
             <SheetTitle className="text-2xl">{TITLES[contract]}</SheetTitle>
             <SheetDescription>{SUBTITLES[contract]}</SheetDescription>
           </div>
           <dl className="m-0 grid grid-cols-3 gap-2">
-            <Stat value={people} label={people === 1 ? "Person" : "People"} />
+            <Stat value={people} label={people === 1 ? t("Person") : t("People")} />
             <Stat
               value={clients.length}
-              label={clients.length === 1 ? "Client" : "Clients"}
+              label={clients.length === 1 ? t("Client") : t("Clients")}
             />
             <Stat
               value={soon.length}
-              label="Ending soon"
+              label={t("Ending soon")}
               tone={soon.length ? "warning" : undefined}
             />
           </dl>
@@ -286,15 +286,17 @@ export function OnMissionPanel({
                 className="mt-px size-4 shrink-0 text-warning"
               />
               <p className="m-0 text-foreground">
-                {sameDay === rows.length
-                  ? `All ${rows.length}`
-                  : `${sameDay} of ${rows.length}`}{" "}
-                assignments end on{" "}
-                {shortDate(firstEnd.endKey!, yearOf(firstEnd.endKey!))},{" "}
-                {firstEnd.daysLeft === 0
-                  ? "today"
-                  : `${firstEnd.daysLeft} days from now`}
-                .
+                {t("{share} assignments end on {date}, {when}.", {
+                  share:
+                    sameDay === rows.length
+                      ? t("All {count}", { count: rows.length })
+                      : t("{count} of {total}", { count: sameDay, total: rows.length }),
+                  date: shortDate(firstEnd.endKey!, yearOf(firstEnd.endKey!)),
+                  when:
+                    firstEnd.daysLeft === 0
+                      ? t("today")
+                      : tn(firstEnd.daysLeft!, "{count} day from now", "{count} days from now"),
+                })}
               </p>
             </div>
           )}
@@ -308,8 +310,8 @@ export function OnMissionPanel({
               </InputGroupAddon>
               <InputGroupInput
                 type="search"
-                aria-label="Search people, roles or references"
-                placeholder="Search name, role or reference"
+                aria-label={t("Search people, roles or references")}
+                placeholder={t("Search name, role or reference")}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -320,11 +322,11 @@ export function OnMissionPanel({
             {clients.length > 1 && (
               <div
                 role="tablist"
-                aria-label="Filter by client"
+                aria-label={t("Filter by client")}
                 className="flex gap-1 rounded-[10px] border border-border bg-card p-1"
               >
                 {[
-                  { name: ALL, label: "All", count: rows.length },
+                  { name: ALL, label: t("All"), count: rows.length },
                   ...clients.map((c) => ({ ...c, label: c.name })),
                 ].map((c) => {
                   const selected = client === c.name;
@@ -359,12 +361,12 @@ export function OnMissionPanel({
         <div>
           {!rows.length && (
             <p className="m-0 p-6 text-sm text-muted-foreground">
-              Nobody is on a client project today.
+              {t("Nobody is on a client project today.")}
             </p>
           )}
           {rows.length > 0 && !visible.length && (
             <p className="m-0 px-6 py-10 text-center text-sm text-muted-foreground">
-              No one matches this search.
+              {t("No one matches this search.")}
             </p>
           )}
           {groups.map((g) => (
@@ -372,7 +374,7 @@ export function OnMissionPanel({
               <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-muted px-6 py-2.5">
                 <span className="label-mono text-foreground">{g.name}</span>
                 <span className="text-xs text-muted-foreground">
-                  {g.total} {g.total === 1 ? "person" : "people"}
+                  {tn(g.total, "{count} person", "{count} people")}
                 </span>
               </div>
               {g.rows.map((r) => (
@@ -391,18 +393,17 @@ export function OnMissionPanel({
 
       {pageCount > 1 && (
         <nav
-          aria-label="Pagination"
+          aria-label={t("Pagination")}
           className="flex items-center justify-between gap-3 border-t border-border px-6 py-3"
         >
           <span className="text-xs tabular-nums text-muted-foreground">
-            {current * PAGE_SIZE + 1}–{current * PAGE_SIZE + slice.length} of{" "}
-            {visible.length}
+            {t("{from}–{to} of {total}", { from: current * PAGE_SIZE + 1, to: current * PAGE_SIZE + slice.length, total: visible.length })}
           </span>
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Previous page"
+              aria-label={t("Previous page")}
               disabled={current === 0}
               onClick={() => setPage(current - 1)}
             >
@@ -413,7 +414,7 @@ export function OnMissionPanel({
                 key={i}
                 variant={i === current ? "outline" : "ghost"}
                 size="icon-sm"
-                aria-label={`Page ${i + 1}`}
+                aria-label={t("Page {number}", { number: i + 1 })}
                 aria-current={i === current ? "page" : undefined}
                 className="tabular-nums"
                 onClick={() => setPage(i)}
@@ -424,7 +425,7 @@ export function OnMissionPanel({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Next page"
+              aria-label={t("Next page")}
               disabled={current === pageCount - 1}
               onClick={() => setPage(current + 1)}
             >
@@ -491,7 +492,7 @@ function PersonRow({
                 {row.name}
               </span>
               {row.employee.status === "offboarding" && (
-                <Badge variant="outline">Offboarding</Badge>
+                <Badge variant="outline">{t("Offboarding")}</Badge>
               )}
             </span>
             {row.daysLeft !== null && (
@@ -499,8 +500,8 @@ function PersonRow({
                 className={`shrink-0 text-xs font-medium tabular-nums ${soon ? "text-warning" : "text-muted-foreground"}`}
               >
                 {row.daysLeft === 0
-                  ? "Ends today"
-                  : `${row.daysLeft} days left`}
+                  ? t("Ends today")
+                  : tn(row.daysLeft, "{count} day left", "{count} days left")}
               </span>
             )}
           </span>
@@ -512,8 +513,8 @@ function PersonRow({
             </span>
             <span className="shrink-0">
               {row.endKey
-                ? `until ${shortDate(row.endKey, yearOf(row.endKey))}`
-                : "no end date"}
+                ? t("until {date}", { date: shortDate(row.endKey, yearOf(row.endKey)) })
+                : t("no end date")}
             </span>
           </span>
         </span>
@@ -525,7 +526,7 @@ function PersonRow({
             key={l.assignment.id}
             type="button"
             onClick={() => onOpenProject(l.assignment.project_id)}
-            aria-label={`Open project ${l.ref}`}
+            aria-label={t("Open project {ref}", { ref: l.ref })}
             className="-mx-2 ml-[2.875rem] flex items-center gap-2.5 rounded-md px-2 py-1 text-left hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring"
           >
             <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
@@ -548,10 +549,10 @@ function PersonRow({
               )}
             </span>
             <span className="shrink-0 text-[11px] text-muted-foreground">
-              since {shortDate(l.assignment.start_date, true)}
+              {t("since {date}", { date: shortDate(l.assignment.start_date, true) })}
             </span>
             {!LIVE_OK.includes(l.assignment.status) && (
-              <Badge variant="outline">{l.assignment.status}</Badge>
+              <Badge variant="outline">{STATUS_LABELS[l.assignment.status] ?? l.assignment.status}</Badge>
             )}
           </button>
         );
@@ -562,3 +563,8 @@ function PersonRow({
 
 /** Statuses that need no badge in the list. */
 const LIVE_OK: Assignment["status"][] = ["confirmed"];
+
+/** Display labels for the assignment statuses that get a badge. */
+const STATUS_LABELS: Partial<Record<Assignment["status"], string>> = {
+  active: t("active||assignment status"),
+};

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, X } from "lucide-react";
 import { Calendar, Popover, PopoverContent, PopoverTrigger } from "@quicksort-sas/ui";
 import { cn } from "cn";
-import { atNoon, isOutOfRange, parseISO, toISO } from "./date-field-calendar";
+import { formatDate, t } from "@quicksort/i18n";
+import { atNoon, calendarFormatters, calendarLabels, isOutOfRange, parseISO, toISO } from "./date-field-calendar";
 
 /**
  * Design-system date picker, shared across the admin app: the
@@ -58,7 +59,7 @@ export function DateField({
   defaultValue,
   value,
   required,
-  placeholder = "Pick a date",
+  placeholder = t("Pick a date"),
   min,
   max,
   onChange,
@@ -136,7 +137,7 @@ export function DateField({
         >
           <CalendarDays aria-hidden />
           <span className={cn("min-w-0 flex-1 truncate", selected ? "num" : "text-muted-foreground")}>
-            {selected ? selected.toLocaleDateString(undefined, DAY_FMT) : placeholder}
+            {selected ? formatDate(selected, DAY_FMT) : placeholder}
           </span>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-auto gap-0 overflow-hidden p-0">
@@ -151,6 +152,8 @@ export function DateField({
             endMonth={maxDate ?? undefined}
             disabled={disabledDays}
             weekStartsOn={1}
+            formatters={calendarFormatters}
+            labels={calendarLabels}
             autoFocus
           />
         </PopoverContent>
@@ -158,7 +161,7 @@ export function DateField({
       {clearable && (
         <button
           type="button"
-          aria-label="Clear date"
+          aria-label={t("Clear date")}
           tabIndex={-1}
           onClick={clear}
           className="absolute top-1/2 right-2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"

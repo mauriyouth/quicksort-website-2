@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { cn } from "cn";
+import { formatDate, t, tn } from "@quicksort/i18n";
 import {
   Button,
   ButtonGroup,
@@ -28,7 +29,7 @@ import { MailboxSettings } from "./MailboxSettings";
 
 const BASE = "/sales/freelancer-invoices";
 type Filter = "all" | "to-check" | "to-pay" | "paid" | "missing";
-const FILTERS: [Filter, string][] = [["all", "All"], ["to-check", "To check"], ["to-pay", "To pay"], ["paid", "Paid"], ["missing", "Missing"]];
+const FILTERS: [Filter, string][] = [["all", t("All||invoices")], ["to-check", t("To check")], ["to-pay", t("To pay")], ["paid", t("Paid||invoices")], ["missing", t("Missing||invoices")]];
 
 /** One table line: an invoice of a freelancer month, an invoice with no period, or a missing invoice. */
 type Line = { key: string; employeeId: string; name: string; month: string | null; row: MonthRow | null; invoice: InvoiceView | null };
@@ -59,7 +60,7 @@ function groupsOf(lines: Line[]): Group[] {
 }
 
 /** "Oct 2026": the month column stays narrow. */
-const shortMonth = (month: string) => new Date(`${month.slice(0, 7)}-01T12:00:00`).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+const shortMonth = (month: string) => formatDate(`${month.slice(0, 7)}-01T12:00:00`, { month: "short", year: "numeric" });
 
 /** Header figures of a freelancer over the year: invoiced HT, still to pay TTC, months missing. */
 function summaryOf(g: Group): string {
@@ -68,9 +69,9 @@ function summaryOf(g: Group): string {
   const toPay = live.filter((i) => i.display.status === "to_pay").reduce((sum, i) => sum + (i.amountTtcCents ?? 0), 0);
   const missing = g.lines.filter((l) => !l.invoice).length;
   return [
-    `${euro(invoiced)} HT invoiced`,
-    toPay ? `${euro(toPay)} TTC to pay` : "",
-    missing ? `${missing} missing` : "",
+    t("{amount} HT invoiced", { amount: euro(invoiced) }),
+    toPay ? t("{amount} TTC to pay", { amount: euro(toPay) }) : "",
+    missing ? tn(missing, "{count} missing", "{count} missing||plural") : "",
   ].filter(Boolean).join(" · ");
 }
 
@@ -110,7 +111,7 @@ export function FreelancerInvoices() {
       const r = await api.get<YearResponse>({ resource: "year", year: String(year) });
       if (mine === seq.current) setData(r);
     } catch (e) {
-      if (mine === seq.current) { setData(null); setError(errorText(e, "Could not load the invoices.")); }
+      if (mine === seq.current) { setData(null); setError(errorText(e, t("Could not load the invoices."))); }
     } finally { if (mine === seq.current) setLoading(false); }
   }, [api, year]);
   useEffect(() => { if (!settingsOpen) void load(); }, [load, settingsOpen]);
@@ -127,21 +128,21 @@ export function FreelancerInvoices() {
   return (
     <div className="@container flex flex-col gap-6">
       <PageHeading
-        title="Freelancer invoices"
+        title={t("Freelancer invoices")}
         action={!settingsOpen && (
           <div className="flex flex-wrap items-center gap-2">
-            <ButtonGroup aria-label="Year">
-              <Button variant="outline" size="icon" aria-label="Previous year" onClick={() => setYear(year - 1)}><ChevronLeft /></Button>
+            <ButtonGroup aria-label={t("Year")}>
+              <Button variant="outline" size="icon" aria-label={t("Previous year")} onClick={() => setYear(year - 1)}><ChevronLeft /></Button>
               <ButtonGroupText className="w-20 justify-center bg-transparent">{year}</ButtonGroupText>
-              <Button variant="outline" size="icon" aria-label="Next year" onClick={() => setYear(year + 1)}><ChevronRight /></Button>
+              <Button variant="outline" size="icon" aria-label={t("Next year")} onClick={() => setYear(year + 1)}><ChevronRight /></Button>
             </ButtonGroup>
-            <Button variant="outline" size="icon" aria-label="Reload" title="Reload" disabled={loading} onClick={() => void load()}>
+            <Button variant="outline" size="icon" aria-label={t("Reload")} title={t("Reload")} disabled={loading} onClick={() => void load()}>
               <RefreshCw className={loading ? "animate-spin" : undefined} />
             </Button>
           </div>
         )}
       >
-        Invoices each freelancer sent, month by month, checked against their CRA and paid from Qonto.
+        {t("Invoices each freelancer sent, month by month, checked against their CRA and paid from Qonto.")}
       </PageHeading>
 
       <div className="flex items-end justify-between gap-3 border-b border-border">
@@ -150,13 +151,13 @@ export function FreelancerInvoices() {
           setFilter(v as Filter);
           if (settingsOpen) navigate(BASE);
         }}>
-          <TabsList variant="line" aria-label="Invoice status" className="h-auto min-h-10 max-w-full flex-wrap justify-start gap-x-5 gap-y-1">
+          <TabsList variant="line" aria-label={t("Invoice status")} className="h-auto min-h-10 max-w-full flex-wrap justify-start gap-x-5 gap-y-1">
             {FILTERS.map(([id, label]) => (
               <TabsTrigger key={id} value={id}>{data ? `${label} (${count(id)})` : label}</TabsTrigger>
             ))}
           </TabsList>
         </Tabs>
-        <Button variant={settingsOpen ? "secondary" : "ghost"} size="icon-sm" className="mb-1" aria-label="Mailbox settings" title="Mailbox settings"
+        <Button variant={settingsOpen ? "secondary" : "ghost"} size="icon-sm" className="mb-1" aria-label={t("Mailbox settings")} title={t("Mailbox settings")}
           aria-pressed={settingsOpen} onClick={() => navigate(settingsOpen ? BASE : `${BASE}/settings`)}>
           <SettingsIcon />
         </Button>
@@ -165,27 +166,27 @@ export function FreelancerInvoices() {
       {settingsOpen ? (
         <MailboxSettings api={api} onSynced={() => void load()} />
       ) : (
-        <Card aria-label={`Freelancer invoices · ${year}`}>
+        <Card aria-label={t("Freelancer invoices · {year}", { year })}>
           <CardContent className="flex flex-col gap-4">
             <PageAlerts error={error} />
             {!data ? (
-              !error && <p role="status" className="m-0 text-sm text-muted-foreground">Loading {year}…</p>
+              !error && <p role="status" className="m-0 text-sm text-muted-foreground">{t("Loading {year}…", { year })}</p>
             ) : shown.length === 0 ? (
-              <EmptyState title={lines.length === 0 ? `No freelancer invoice or CRA in ${year}.` : `Nothing here for ${year}.`} />
+              <EmptyState title={lines.length === 0 ? t("No freelancer invoice or CRA in {year}.", { year }) : t("Nothing here for {year}.", { year })} />
             ) : (
-              <Table aria-label={`Freelancer invoices · ${year}`}>
+              <Table aria-label={t("Freelancer invoices · {year}", { year })}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="hidden @xl:table-cell">Month</TableHead>
-                    <TableHead>Invoice</TableHead>
-                    <TableHead numeric>Amount</TableHead>
-                    <TableHead className="hidden @2xl:table-cell">CRA check</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead className="hidden @xl:table-cell">{t("Month")}</TableHead>
+                    <TableHead>{t("Invoice")}</TableHead>
+                    <TableHead numeric>{t("Amount")}</TableHead>
+                    <TableHead className="hidden @2xl:table-cell">{t("CRA check")}</TableHead>
+                    <TableHead>{t("Status")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {groups.map((g) => [
-                    <TableRow key={`group:${g.employeeId}`} className="hover:bg-transparent" aria-label={g.name || "Freelancer"}>
+                    <TableRow key={`group:${g.employeeId}`} className="hover:bg-transparent" aria-label={g.name || t("Freelancer")}>
                       <TableCell colSpan={5} className="whitespace-normal bg-muted/40 pt-4">
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                           <div>
@@ -199,46 +200,46 @@ export function FreelancerInvoices() {
                     ...g.lines.map((l) => {
                     const inv = l.invoice;
                     const check = craCheck(l.row);
-                    const status = inv ? statusCell(inv) : { text: "Missing", tone: "danger" as const };
-                    const monthCell = l.month ? shortMonth(l.month) : <span className="text-warning">No period</span>;
+                    const status = inv ? statusCell(inv) : { text: t("Missing"), tone: "danger" as const };
+                    const monthCell = l.month ? shortMonth(l.month) : <span className="text-warning">{t("No period")}</span>;
                     const checkCell = (
                       <>
                         {check.text}
-                        {inv?.review === "ok" && check.tone === "warning" && <div className="text-xs text-muted-foreground">Difference accepted</div>}
+                        {inv?.review === "ok" && check.tone === "warning" && <div className="text-xs text-muted-foreground">{t("Difference accepted")}</div>}
                       </>
                     );
                     return (
                       <TableRow key={l.key} className={cn("cursor-pointer", inv?.display.status === "rejected" && "text-muted-foreground")}
-                        aria-label={`${l.name || "Freelancer"} · ${inv ? inv.number || "invoice" : "missing invoice"}`}
+                        aria-label={`${l.name || t("Freelancer")} · ${inv ? inv.number || t("invoice") : t("missing invoice")}`}
                         {...rowOpener(() => setOpen(l.key))}>
                         <TableCell className="hidden whitespace-nowrap @xl:table-cell">{monthCell}</TableCell>
                         <TableCell className="whitespace-normal">
                           <div className="mb-0.5 text-xs font-medium @xl:hidden">{monthCell}</div>
                           {inv ? (
                             <>
-                              <div className={cn("num font-medium break-words", inv.display.status === "rejected" && "line-through")}>{inv.number || "No number"}</div>
+                              <div className={cn("num font-medium break-words", inv.display.status === "rejected" && "line-through")}>{inv.number || t("No number")}</div>
                               <div className="text-xs text-muted-foreground">
-                                {inv.isCreditNote ? "Credit note" : inv.issueDate ? `Issued ${dayMonth(inv.issueDate)}` : "No date"}
-                                {inv.flags.length > 0 && <span className="text-warning"> · {inv.flags.length === 1 ? "1 flag" : `${inv.flags.length} flags`}</span>}
+                                {inv.isCreditNote ? t("Credit note") : inv.issueDate ? t("Issued {date}", { date: dayMonth(inv.issueDate) }) : t("No date")}
+                                {inv.flags.length > 0 && <span className="text-warning"> · {tn(inv.flags.length, "{count} flag", "{count} flags")}</span>}
                               </div>
-                              <div className="text-xs text-muted-foreground">{inv.source} · {dayMonth(inv.createdAt)}</div>
+                              <div className="text-xs text-muted-foreground">{inv.source === "email" ? t("email") : t("portal")} · {dayMonth(inv.createdAt)}</div>
                             </>
                           ) : <span className="text-muted-foreground">—</span>}
                         </TableCell>
                         <TableCell numeric>
                           {inv ? (
                             <>
-                              <div className="font-medium">{euro(inv.amountHtCents)} <span className="text-xs font-normal text-muted-foreground">HT</span></div>
-                              <div className="text-xs text-muted-foreground">{euro(inv.amountTtcCents)} TTC</div>
+                              <div className="font-medium">{euro(inv.amountHtCents)} <span className="text-xs font-normal text-muted-foreground">{t("HT")}</span></div>
+                              <div className="text-xs text-muted-foreground">{t("{amount} TTC", { amount: euro(inv.amountTtcCents) })}</div>
                             </>
                           ) : <span className="text-muted-foreground">—</span>}
                         </TableCell>
                         <TableCell className={cn("hidden whitespace-normal text-[13px] @2xl:table-cell", toneClass[check.tone])}>{checkCell}</TableCell>
                         <TableCell className={cn("whitespace-normal text-[13px]", toneClass[status.tone])}>
                           {status.text}
-                          {inv?.display.status === "paid" && inv.review === "to_check" && <div className="text-xs text-warning">To check</div>}
-                          {inv && inv.display.craMissing && <div className="text-xs text-warning">CRA missing</div>}
-                          {inv && inv.display.status !== "paid" && inv.suggestions.length > 0 && <div className="text-xs text-muted-foreground">Payment to confirm</div>}
+                          {inv?.display.status === "paid" && inv.review === "to_check" && <div className="text-xs text-warning">{t("To check")}</div>}
+                          {inv && inv.display.craMissing && <div className="text-xs text-warning">{t("CRA missing")}</div>}
+                          {inv && inv.display.status !== "paid" && inv.suggestions.length > 0 && <div className="text-xs text-muted-foreground">{t("Payment to confirm")}</div>}
                           <div className={cn("mt-1 text-xs @2xl:hidden", toneClass[check.tone])}>{checkCell}</div>
                         </TableCell>
                       </TableRow>

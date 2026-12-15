@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "cn";
+import { formatNumber, t } from "@quicksort/i18n";
 import type { Workspace } from "./hr/domain";
 import { kEur } from "./ops/business-plan/model";
 import type { Turnover } from "./ops/business-plan/turnover";
@@ -20,34 +21,37 @@ import type { Turnover } from "./ops/business-plan/turnover";
  * SVG on the chart / status tokens, so all follow the light and dark themes.
  */
 
-const MONTHS_EN = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
+const MONTHS = [
+  t("Jan"),
+  t("Feb"),
+  t("Mar"),
+  t("Apr"),
+  t("May||short month"),
+  t("Jun"),
+  t("Jul"),
+  t("Aug"),
+  t("Sep"),
+  t("Oct"),
+  t("Nov"),
+  t("Dec"),
 ];
 const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
+  t("January"),
+  t("February"),
+  t("March"),
+  t("April"),
+  t("May"),
+  t("June"),
+  t("July"),
+  t("August"),
+  t("September"),
+  t("October"),
+  t("November"),
+  t("December"),
 ];
+
+/** "janvier" → "Janvier": French month names are lowercase mid-sentence. */
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** 1, 2, 2.5 or 5 × 10ⁿ: the smallest round step that splits `max` into at most `ticks` intervals. */
 function niceStep(max: number, ticks = 3): number {
@@ -108,7 +112,7 @@ function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
 const mEur = (v: number) =>
   v === 0
     ? "0"
-    : `${(v / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} M€`;
+    : `${formatNumber(v / 1e6, { maximumFractionDigits: 2 })} M€`;
 
 const CUM_H = 200;
 const M = { top: 22, right: 64, bottom: 24, left: 52 };
@@ -127,7 +131,7 @@ function TurnoverCumulative({
   const [hover, setHover] = useState<number | null>(null);
   const [ref, width] = useWidth<HTMLDivElement>();
   if (!turnover)
-    return <p className="muted small-text">{error || "Loading…"}</p>;
+    return <p className="muted small-text">{error || t("Loading…")}</p>;
   const { monthly, actual, year } = turnover;
 
   const cum: number[] = [];
@@ -176,7 +180,7 @@ function TurnoverCumulative({
           {
             key: "real",
             swatch: { background: "var(--chart-1)" },
-            label: "Invoiced",
+            label: t("Invoiced"),
           },
           ...(lastActual < 11
             ? [
@@ -187,19 +191,19 @@ function TurnoverCumulative({
                     borderTop: "2px dashed var(--chart-1)",
                     borderRadius: 0,
                   },
-                  label: "Projected",
+                  label: t("Projected"),
                 },
               ]
             : []),
           {
             key: "end",
             swatch: { background: "var(--pivot)", borderRadius: "50%" },
-            label: "Year-end",
+            label: t("Year-end"),
           },
         ]}
         aside={
           lastActual >= 0 && lastActual < 11 ? (
-            <span className="num">{reached} % reached</span>
+            <span className="num">{t("{percent} % reached", { percent: reached })}</span>
           ) : undefined
         }
       />
@@ -214,26 +218,26 @@ function TurnoverCumulative({
             width={width}
             height={CUM_H}
             role="img"
-            aria-label={`Cumulative turnover ${year}: ${kEur(toDate)} invoiced, ${mEur(yearEnd)} projected by year-end`}
+            aria-label={t("Cumulative turnover {year}: {invoiced} invoiced, {projected} projected by year-end", { year, invoiced: kEur(toDate), projected: mEur(yearEnd) })}
             className="block overflow-visible"
           >
-            {ticks.map((t) => (
-              <g key={t}>
+            {ticks.map((tick) => (
+              <g key={tick}>
                 <line
                   x1={M.left}
                   x2={width - M.right}
-                  y1={y(t)}
-                  y2={y(t)}
+                  y1={y(tick)}
+                  y2={y(tick)}
                   stroke="var(--chart-3)"
-                  strokeDasharray={t ? "3 4" : undefined}
+                  strokeDasharray={tick ? "3 4" : undefined}
                 />
                 <text
                   x={M.left - 8}
-                  y={y(t) + 3}
+                  y={y(tick) + 3}
                   textAnchor="end"
                   className="num fill-muted-foreground text-[10px]"
                 >
-                  {mEur(t)}
+                  {mEur(tick)}
                 </text>
               </g>
             ))}
@@ -252,7 +256,7 @@ function TurnoverCumulative({
                   y={M.top - 6}
                   className="label-mono fill-muted-foreground text-[9px]"
                 >
-                  FORECAST
+                  {t("FORECAST")}
                 </text>
               </g>
             )}
@@ -302,7 +306,7 @@ function TurnoverCumulative({
                   textAnchor="end"
                   className="num fill-foreground text-[12px] font-medium"
                 >
-                  {kEur(toDate)} invoiced
+                  {t("{amount} invoiced", { amount: kEur(toDate) })}
                 </text>
               </g>
             )}
@@ -332,7 +336,7 @@ function TurnoverCumulative({
                 strokeWidth={2}
               />
             )}
-            {MONTHS_EN.map((n, m) => (
+            {MONTHS.map((n, m) => (
               <text
                 key={n}
                 x={x(m)}
@@ -345,11 +349,11 @@ function TurnoverCumulative({
                     : "fill-muted-foreground",
                 )}
               >
-                {n[0]}
+                {n[0].toUpperCase()}
               </text>
             ))}
             {/* Hover / focus targets: one full-height column per month, wider than the line. */}
-            {MONTHS_EN.map((n, m) => (
+            {MONTHS.map((n, m) => (
               <rect
                 key={n}
                 x={M.left + (pw * m) / 12}
@@ -358,7 +362,7 @@ function TurnoverCumulative({
                 height={CUM_H}
                 fill="transparent"
                 tabIndex={0}
-                aria-label={`${MONTH_NAMES[m]}: ${mEur(cum[m])} cumulative, ${kEur(monthly[m])} in the month, ${actual[m] ? "invoiced" : "projected"}`}
+                aria-label={t("{month}: {cumulative} cumulative, {amount} in the month, {basis}", { month: MONTH_NAMES[m], cumulative: mEur(cum[m]), amount: kEur(monthly[m]), basis: actual[m] ? t("invoiced") : t("projected") })}
                 className="outline-none focus-visible:stroke-ring"
                 onMouseEnter={() => setHover(m)}
                 onFocus={() => setHover(m)}
@@ -385,27 +389,27 @@ function TurnoverCumulative({
             }}
           >
             <div className="font-medium">
-              End of {MONTH_NAMES[hover]} ·{" "}
-              {actual[hover] ? "invoiced" : "projected"}
+              {t("End of {month}", { month: MONTH_NAMES[hover] })} ·{" "}
+              {actual[hover] ? t("invoiced") : t("projected")}
             </div>
-            <div className="num">{kEur(cum[hover])} cumulative</div>
+            <div className="num">{t("{amount} cumulative", { amount: kEur(cum[hover]) })}</div>
             <div className="num text-muted-foreground">
-              +{kEur(monthly[hover])} in {MONTHS_EN[hover]}
+              {t("+{amount} in {month}", { amount: kEur(monthly[hover]), month: MONTHS[hover] })}
               {yearEnd > 0
-                ? ` · ${Math.round((cum[hover] / yearEnd) * 100)} % of year`
+                ? ` · ${t("{percent} % of year", { percent: Math.round((cum[hover] / yearEnd) * 100) })}`
                 : ""}
             </div>
           </div>
         )}
       </div>
       <SrTable
-        caption={`Cumulative turnover, ${year}`}
-        head={["Month", "In the month", "Cumulative", "Basis"]}
+        caption={t("Cumulative turnover, {year}", { year })}
+        head={[t("Month"), t("In the month"), t("Cumulative"), t("Basis")]}
         rows={monthly.map((v, m) => [
-          MONTHS_EN[m],
+          MONTHS[m],
           kEur(v),
           mEur(cum[m]),
-          actual[m] ? "Invoiced" : "Projected",
+          actual[m] ? t("Invoiced") : t("Projected"),
         ])}
       />
     </div>
@@ -480,21 +484,21 @@ function TeamSummary({
     },
     {
       key: "free",
-      label: "Freelancers",
+      label: t("Freelancers"),
       net: net(mv.freeIn, mv.freeOut),
       count: headcount("Freelance"),
     },
   ];
   rows.push({
     key: "all",
-    label: "net",
+    label: t("net"),
     net: rows[0].net + rows[1].net,
     count: rows[0].count + rows[1].count,
   });
   return (
     <span className="num inline-flex flex-wrap gap-x-3">
       {rows.map((r) => (
-        <span key={r.key} title="Net since January 1 / headcount now">
+        <span key={r.key} title={t("Net since January 1 / headcount now")}>
           {r.label}{" "}
           <b className="font-medium text-foreground">{signed(r.net)}</b> /{" "}
           {r.count}
@@ -520,7 +524,7 @@ function TeamGrowth({
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const [ref, width] = useWidth<HTMLDivElement>();
-  if (!hr) return <p className="muted small-text">Loading…</p>;
+  if (!hr) return <p className="muted small-text">{t("Loading…")}</p>;
   const mv = teamMoves(hr, year);
   const running = (ins: number[], outs: number[]) => {
     const out: number[] = [];
@@ -539,7 +543,7 @@ function TeamGrowth({
     },
     {
       key: "free",
-      label: "Freelancers",
+      label: t("Freelancers"),
       color: "var(--chart-2)",
       net: running(mv.freeIn, mv.freeOut),
       ins: mv.freeIn,
@@ -596,14 +600,14 @@ function TeamGrowth({
                     borderTop: "2px dashed var(--chart-2)",
                     borderRadius: 0,
                   },
-                  label: "Planned",
+                  label: t("Planned"),
                 },
               ]
             : []),
           {
             key: "out",
             swatch: { background: "var(--destructive)", borderRadius: "50%" },
-            label: "Departure",
+            label: t("Departure"),
           },
         ]}
         aside={<TeamSummary hr={hr} year={year} now={now} />}
@@ -619,26 +623,26 @@ function TeamGrowth({
             width={width}
             height={CUM_H}
             role="img"
-            aria-label={`Net team change in ${year} by ${MONTH_NAMES[now]}: CDI ${signed(series[0].net[now])}, freelancers ${signed(series[1].net[now])}`}
+            aria-label={t("Net team change in {year} by {month}: CDI {cdi}, freelancers {freelancers}", { year, month: MONTH_NAMES[now], cdi: signed(series[0].net[now]), freelancers: signed(series[1].net[now]) })}
             className="block overflow-visible"
           >
-            {ticks.map((t) => (
-              <g key={t}>
+            {ticks.map((tick) => (
+              <g key={tick}>
                 <line
                   x1={M.left}
                   x2={width - M.right}
-                  y1={y(t)}
-                  y2={y(t)}
+                  y1={y(tick)}
+                  y2={y(tick)}
                   stroke="var(--chart-3)"
-                  strokeDasharray={t ? "3 4" : undefined}
+                  strokeDasharray={tick ? "3 4" : undefined}
                 />
                 <text
                   x={M.left - 8}
-                  y={y(t) + 3}
+                  y={y(tick) + 3}
                   textAnchor="end"
                   className="num fill-muted-foreground text-[10px]"
                 >
-                  {signed(t)}
+                  {signed(tick)}
                 </text>
               </g>
             ))}
@@ -657,7 +661,7 @@ function TeamGrowth({
                   y={M.top - 6}
                   className="label-mono fill-muted-foreground text-[9px]"
                 >
-                  PLANNED
+                  {t("PLANNED")}
                 </text>
               </g>
             )}
@@ -737,9 +741,9 @@ function TeamGrowth({
               textAnchor="end"
               className="num fill-muted-foreground text-[12px] font-medium"
             >
-              Freelancers {signed(series[1].net[now])}
+              {t("Freelancers")} {signed(series[1].net[now])}
             </text>
-            {MONTHS_EN.map((n, m) => (
+            {MONTHS.map((n, m) => (
               <text
                 key={n}
                 x={xc(m)}
@@ -752,10 +756,10 @@ function TeamGrowth({
                     : "fill-muted-foreground",
                 )}
               >
-                {n[0]}
+                {n[0].toUpperCase()}
               </text>
             ))}
-            {MONTHS_EN.map((n, m) => (
+            {MONTHS.map((n, m) => (
               <rect
                 key={n}
                 x={xb(m)}
@@ -764,7 +768,7 @@ function TeamGrowth({
                 height={CUM_H}
                 fill="transparent"
                 tabIndex={0}
-                aria-label={`${MONTH_NAMES[m]}: CDI ${mv.cdiIn[m]} in, ${mv.cdiOut[m]} out; freelancers ${mv.freeIn[m]} in, ${mv.freeOut[m]} out`}
+                aria-label={t("{month}: CDI {cdiIn} in, {cdiOut} out; freelancers {freeIn} in, {freeOut} out", { month: MONTH_NAMES[m], cdiIn: mv.cdiIn[m], cdiOut: mv.cdiOut[m], freeIn: mv.freeIn[m], freeOut: mv.freeOut[m] })}
                 className="outline-none"
                 onMouseEnter={() => setHover(m)}
                 onFocus={() => setHover(m)}
@@ -791,8 +795,8 @@ function TeamGrowth({
             }}
           >
             <div className="font-medium">
-              {MONTH_NAMES[hover]} {year}
-              {hover > now ? " · planned" : ""}
+              {cap(MONTH_NAMES[hover])} {year}
+              {hover > now ? ` · ${t("planned")}` : ""}
             </div>
             {series.map((s) => (
               <div key={s.key} className="num flex items-center gap-1.5">
@@ -802,24 +806,24 @@ function TeamGrowth({
                   aria-hidden="true"
                 />
                 {s.label}: +{s.ins[hover]} / −{s.outs[hover]} ·{" "}
-                {signed(s.net[hover])} since Jan 1
+                {t("{net} since Jan 1", { net: signed(s.net[hover]) })}
               </div>
             ))}
           </div>
         )}
       </div>
       <SrTable
-        caption={`CDI and freelancer moves per month, ${year}`}
+        caption={t("CDI and freelancer moves per month, {year}", { year })}
         head={[
-          "Month",
-          "CDI in",
-          "CDI out",
-          "CDI net since January",
-          "Freelancers in",
-          "Freelancers out",
-          "Freelancers net since January",
+          t("Month"),
+          t("CDI in"),
+          t("CDI out"),
+          t("CDI net since January"),
+          t("Freelancers in"),
+          t("Freelancers out"),
+          t("Freelancers net since January"),
         ]}
-        rows={MONTHS_EN.map((n, m) => [
+        rows={MONTHS.map((n, m) => [
           n,
           String(mv.cdiIn[m]),
           String(mv.cdiOut[m]),
@@ -881,7 +885,7 @@ function ChartHeader<V extends string>({
       </h2>
       <div
         role="radiogroup"
-        aria-label="Chart view"
+        aria-label={t("Chart view")}
         className="flex gap-0.5 rounded-lg border border-border bg-muted p-0.5"
       >
         {options.map((o) => {
@@ -912,14 +916,14 @@ function ChartHeader<V extends string>({
 const TURNOVER_VIEWS: ViewOption<"cumulative" | "monthly">[] = [
   {
     value: "cumulative",
-    label: "Cumulative",
-    title: "Turnover to date vs year-end",
+    label: t("Cumulative"),
+    title: t("Turnover to date vs year-end"),
   },
-  { value: "monthly", label: "Monthly", title: "Turnover per month" },
+  { value: "monthly", label: t("Monthly"), title: t("Turnover per month") },
 ];
 const TEAM_VIEWS: ViewOption<"growth" | "people">[] = [
-  { value: "growth", label: "Growth", title: "Team growth since January" },
-  { value: "people", label: "People", title: "Who joined and who left" },
+  { value: "growth", label: t("Growth"), title: t("Team growth since January") },
+  { value: "people", label: t("People"), title: t("Who joined and who left") },
 ];
 
 /** Turnover panel body: heading with a Cumulative / Monthly toggle, then the chart. */
@@ -945,7 +949,7 @@ export function TurnoverChart({
         onView={setView}
       />
       {!turnover ? (
-        <p className="muted small-text">{error || "Loading…"}</p>
+        <p className="muted small-text">{error || t("Loading…")}</p>
       ) : view === "cumulative" ? (
         <TurnoverCumulative turnover={turnover} error={error} />
       ) : (
@@ -977,7 +981,7 @@ export function MovesChart({
         onView={setView}
       />
       {!hr ? (
-        <p className="muted small-text">Loading…</p>
+        <p className="muted small-text">{t("Loading…")}</p>
       ) : view === "growth" ? (
         <TeamGrowth hr={hr} year={year} currentMonth={currentMonth} />
       ) : (
@@ -1056,9 +1060,9 @@ const hatchSwatch = (c: string) => ({
 
 const SEGMENTS = [
   { key: "cdi", label: "CDI", color: "var(--chart-1)" },
-  { key: "free", label: "Freelance", color: "var(--chart-2)" },
+  { key: "free", label: t("Freelance"), color: "var(--chart-2)" },
   // Hollow: drawn as an outline so it never reads as a third shade of grey.
-  { key: "none", label: "No consultant", color: "var(--chart-2)" },
+  { key: "none", label: t("No consultant"), color: "var(--chart-2)" },
 ] as const;
 
 function TurnoverMonthly({
@@ -1121,7 +1125,7 @@ function TurnoverMonthly({
                 {
                   key: "proj",
                   swatch: hatchSwatch("var(--muted-foreground)"),
-                  label: "Projected",
+                  label: t("Projected"),
                 },
               ]
             : []),
@@ -1134,7 +1138,7 @@ function TurnoverMonthly({
                     borderTop: "2px dashed var(--muted-foreground)",
                     borderRadius: 0,
                   },
-                  label: `Monthly average ${kEur(avg)}`,
+                  label: t("Monthly average {amount}", { amount: kEur(avg) }),
                 },
               ]
             : []),
@@ -1151,7 +1155,7 @@ function TurnoverMonthly({
             width={width}
             height={CUM_H}
             role="img"
-            aria-label={`Turnover per month in ${year}`}
+            aria-label={t("Turnover per month in {year}", { year })}
             className="block overflow-visible"
           >
             <defs>
@@ -1159,23 +1163,23 @@ function TurnoverMonthly({
                 <Hatch key={s.key} id={s.hatch} color={s.color} />
               ))}
             </defs>
-            {ticks.map((t) => (
-              <g key={t}>
+            {ticks.map((tick) => (
+              <g key={tick}>
                 <line
                   x1={M.left}
                   x2={width - M.right}
-                  y1={y(t)}
-                  y2={y(t)}
+                  y1={y(tick)}
+                  y2={y(tick)}
                   stroke="var(--chart-3)"
-                  strokeDasharray={t ? "3 4" : undefined}
+                  strokeDasharray={tick ? "3 4" : undefined}
                 />
                 <text
                   x={M.left - 8}
-                  y={y(t) + 3}
+                  y={y(tick) + 3}
                   textAnchor="end"
                   className="num fill-muted-foreground text-[10px]"
                 >
-                  {t ? kEur(t) : "0"}
+                  {tick ? kEur(tick) : "0"}
                 </text>
               </g>
             ))}
@@ -1194,7 +1198,7 @@ function TurnoverMonthly({
                   y={M.top - 6}
                   className="label-mono fill-muted-foreground text-[9px]"
                 >
-                  FORECAST
+                  {t("FORECAST")}
                 </text>
               </g>
             )}
@@ -1221,7 +1225,7 @@ function TurnoverMonthly({
             )}
             {monthly.map((v, m) => {
               const projected = mixed && !actual[m];
-              const topSeg = segs.reduce((t, s, k) => (s.values[m] > 0 ? k : t), -1);
+              const topSeg = segs.reduce((top, s, k) => (s.values[m] > 0 ? k : top), -1);
               let base = 0;
               return (
                 <g key={m}>
@@ -1252,7 +1256,7 @@ function TurnoverMonthly({
                 </g>
               );
             })}
-            {MONTHS_EN.map((n, m) => (
+            {MONTHS.map((n, m) => (
               <text
                 key={n}
                 x={xc(m)}
@@ -1265,10 +1269,10 @@ function TurnoverMonthly({
                     : "fill-muted-foreground",
                 )}
               >
-                {n[0]}
+                {n[0].toUpperCase()}
               </text>
             ))}
-            {MONTHS_EN.map((n, m) => (
+            {MONTHS.map((n, m) => (
               <rect
                 key={n}
                 x={xb(m)}
@@ -1277,7 +1281,7 @@ function TurnoverMonthly({
                 height={CUM_H}
                 fill="transparent"
                 tabIndex={0}
-                aria-label={`${MONTH_NAMES[m]}: ${kEur(monthly[m])} ${actual[m] ? "invoiced" : "projected"}${onOpenMonth ? ", show details" : ""}`}
+                aria-label={`${t("{month}: {amount} {basis}", { month: MONTH_NAMES[m], amount: kEur(monthly[m]), basis: actual[m] ? t("invoiced") : t("projected") })}${onOpenMonth ? t(", show details") : ""}`}
                 role={onOpenMonth ? "button" : undefined}
                 className={cn("outline-none", onOpenMonth && "cursor-pointer")}
                 onClick={onOpenMonth ? () => onOpenMonth(m) : undefined}
@@ -1305,8 +1309,8 @@ function TurnoverMonthly({
             month={hover}
           >
             <div className="font-medium">
-              {MONTH_NAMES[hover]} {year} ·{" "}
-              {actual[hover] ? "invoiced" : "projected"}
+              {cap(MONTH_NAMES[hover])} {year} ·{" "}
+              {actual[hover] ? t("invoiced") : t("projected")}
             </div>
             <div className="num">{kEur(monthly[hover])}</div>
             {segs.filter((s) => s.values[hover] > 0).map((s) => (
@@ -1329,23 +1333,23 @@ function TurnoverMonthly({
                       100,
                   ),
                 )}{" "}
-                % vs {MONTHS_EN[hover - 1]}
+                {t("% vs {month}", { month: MONTHS[hover - 1] })}
               </div>
             )}
             {onOpenMonth && (
-              <div className="text-muted-foreground">Click for details</div>
+              <div className="text-muted-foreground">{t("Click for details")}</div>
             )}
           </ChartTip>
         )}
       </div>
       <SrTable
-        caption={`Turnover per month, ${year}`}
-        head={["Month", "Turnover", ...segs.map((s) => s.label), "Basis"]}
+        caption={t("Turnover per month, {year}", { year })}
+        head={[t("Month"), t("Turnover"), ...segs.map((s) => s.label), t("Basis")]}
         rows={monthly.map((v, m) => [
-          MONTHS_EN[m],
+          MONTHS[m],
           kEur(v),
           ...segs.map((s) => kEur(s.values[m])),
-          actual[m] ? "Invoiced" : "Projected",
+          actual[m] ? t("Invoiced") : t("Projected"),
         ])}
       />
     </div>
@@ -1359,7 +1363,7 @@ type Mover = { name: string; cdi: boolean };
 /** Who arrived and who left in each month of `year`: same rules as teamMoves, with names. */
 function teamMovers(hr: Workspace, year: number) {
   const names = new Map(
-    hr.people.map((p) => [p.id, displayName(p.full_name || "Unknown person")]),
+    hr.people.map((p) => [p.id, displayName(p.full_name || t("Unknown person"))]),
   );
   const months = Array.from({ length: 12 }, () => ({
     in: [] as Mover[],
@@ -1370,7 +1374,7 @@ function teamMovers(hr: Workspace, year: number) {
   for (const e of hr.employees) {
     const cdi = e.contract_type === "CDI";
     if (!cdi && e.contract_type !== "Freelance") continue;
-    const who = { name: names.get(e.person_id) ?? "Unknown person", cdi };
+    const who = { name: names.get(e.person_id) ?? t("Unknown person"), cdi };
     const start = monthOf(e.start_date);
     if (start >= 0) months[start].in.push(who);
     const end = monthOf(e.end_date || e.planned_exit_date);
@@ -1470,7 +1474,7 @@ function TeamPeopleDots({
           {
             key: "cdi",
             swatch: { background: "var(--success)", borderRadius: "50%" },
-            label: "Arrival, CDI",
+            label: t("Arrival, CDI"),
           },
           {
             key: "free",
@@ -1478,12 +1482,12 @@ function TeamPeopleDots({
               boxShadow: "inset 0 0 0 2px var(--success)",
               borderRadius: "50%",
             },
-            label: "Arrival, freelancer",
+            label: t("Arrival, freelancer"),
           },
           {
             key: "out",
             swatch: { background: "var(--destructive)", borderRadius: "50%" },
-            label: "Departure",
+            label: t("Departure"),
           },
         ]}
         aside={<TeamSummary hr={hr} year={year} now={now} />}
@@ -1499,7 +1503,7 @@ function TeamPeopleDots({
             width={width}
             height={CUM_H}
             role="img"
-            aria-label={`One dot per person: ${totalIn} arrivals and ${totalOut} departures in ${year}`}
+            aria-label={t("One dot per person: {arrivals} arrivals and {departures} departures in {year}", { arrivals: totalIn, departures: totalOut, year })}
             className="block overflow-visible"
           >
             {now < 11 && (
@@ -1517,7 +1521,7 @@ function TeamPeopleDots({
                   y={M.top - 6}
                   className="label-mono fill-muted-foreground text-[9px]"
                 >
-                  PLANNED
+                  {t("PLANNED")}
                 </text>
               </g>
             )}
@@ -1544,7 +1548,7 @@ function TeamPeopleDots({
               textAnchor="end"
               className="label-mono fill-muted-foreground text-[9px]"
             >
-              IN
+              {t("IN")}
             </text>
             <text
               x={M.left - 8}
@@ -1552,7 +1556,7 @@ function TeamPeopleDots({
               textAnchor="end"
               className="label-mono fill-muted-foreground text-[9px]"
             >
-              OUT
+              {t("OUT")}
             </text>
             {months.map((mo, m) => (
               <g key={m} className={m > now ? "opacity-60" : undefined}>
@@ -1564,7 +1568,7 @@ function TeamPeopleDots({
                 )}
               </g>
             ))}
-            {MONTHS_EN.map((n, m) => (
+            {MONTHS.map((n, m) => (
               <text
                 key={n}
                 x={xc(m)}
@@ -1577,10 +1581,10 @@ function TeamPeopleDots({
                     : "fill-muted-foreground",
                 )}
               >
-                {n[0]}
+                {n[0].toUpperCase()}
               </text>
             ))}
-            {MONTHS_EN.map((n, m) => (
+            {MONTHS.map((n, m) => (
               <rect
                 key={n}
                 x={xb(m)}
@@ -1589,7 +1593,7 @@ function TeamPeopleDots({
                 height={CUM_H}
                 fill="transparent"
                 tabIndex={0}
-                aria-label={`${MONTH_NAMES[m]}: ${months[m].in.length} in, ${months[m].out.length} out`}
+                aria-label={t("{month}: {arrivals} in, {departures} out", { month: MONTH_NAMES[m], arrivals: months[m].in.length, departures: months[m].out.length })}
                 className="outline-none"
                 onMouseEnter={() => setHover(m)}
                 onFocus={() => setHover(m)}
@@ -1601,17 +1605,17 @@ function TeamPeopleDots({
         {hover !== null && (
           <ChartTip x={xc(hover)} bottom={CUM_H - tipTop + 10} month={hover}>
             <div className="font-medium">
-              {MONTH_NAMES[hover]} {year}
-              {hover > now ? " · planned" : ""}
+              {cap(MONTH_NAMES[hover])} {year}
+              {hover > now ? ` · ${t("planned")}` : ""}
             </div>
             {!months[hover].in.length && !months[hover].out.length && (
-              <div className="text-muted-foreground">No moves</div>
+              <div className="text-muted-foreground">{t("No moves")}</div>
             )}
             {months[hover].in.map((w) => (
               <div key={`i${w.name}`}>
                 <span className="text-success">+</span> {w.name}{" "}
                 <span className="text-muted-foreground">
-                  · {w.cdi ? "CDI" : "freelancer"}
+                  · {w.cdi ? "CDI" : t("freelancer")}
                 </span>
               </div>
             ))}
@@ -1619,7 +1623,7 @@ function TeamPeopleDots({
               <div key={`o${w.name}`}>
                 <span className="text-destructive">−</span> {w.name}{" "}
                 <span className="text-muted-foreground">
-                  · {w.cdi ? "CDI" : "freelancer"}
+                  · {w.cdi ? "CDI" : t("freelancer")}
                 </span>
               </div>
             ))}
@@ -1627,15 +1631,15 @@ function TeamPeopleDots({
         )}
       </div>
       <SrTable
-        caption={`Arrivals and departures by person, ${year}`}
-        head={["Month", "Arrivals", "Departures"]}
+        caption={t("Arrivals and departures by person, {year}", { year })}
+        head={[t("Month"), t("Arrivals"), t("Departures")]}
         rows={months.map((mo, m) => [
-          MONTHS_EN[m],
+          MONTHS[m],
           mo.in
-            .map((w) => `${w.name} (${w.cdi ? "CDI" : "freelancer"})`)
+            .map((w) => `${w.name} (${w.cdi ? "CDI" : t("freelancer")})`)
             .join(", ") || "—",
           mo.out
-            .map((w) => `${w.name} (${w.cdi ? "CDI" : "freelancer"})`)
+            .map((w) => `${w.name} (${w.cdi ? "CDI" : t("freelancer")})`)
             .join(", ") || "—",
         ])}
       />
@@ -1670,7 +1674,7 @@ function PaceMeter({
       <span className="text-muted-foreground">{label}</span>
       <div
         role="meter"
-        aria-label={`${label}: ${done} of ${target} planned for the year`}
+        aria-label={t("{label}: {done} of {target} planned for the year", { label, done, target })}
         aria-valuemin={0}
         aria-valuemax={Math.max(target, done)}
         aria-valuenow={done}
@@ -1737,35 +1741,35 @@ export function SalesChurnStat({
       className={cn("stat", Tag === "button" && "stat-button")}
       title={
         turnover
-          ? `Mission starts and exits on the ${closed} closed months of ${turnover.year}. Tick: where the plan expects you to be by now.`
+          ? t("Mission starts and exits on the {closed} closed months of {year}. Tick: where the plan expects you to be by now.", { closed, year: turnover.year })
           : undefined
       }
     >
       <div className="stat-top">
-        Sales vs churn
+        {t("Sales vs churn")}
         {icon}
       </div>
       {!turnover || !mv ? (
         <>
           <strong>—</strong>
-          <small>{error || "Loading…"}</small>
+          <small>{error || t("Loading…")}</small>
         </>
       ) : (
         <>
           <strong>{signed(net)}</strong>
           <small>
-            Net to date · plan {signed(netTarget)} for {turnover.year}
+            {t("Net to date · plan {target} for {year}", { target: signed(netTarget), year: turnover.year })}
           </small>
           <div className="mt-3 flex flex-col gap-1.5">
             <PaceMeter
-              label="Sales"
+              label={t("Sales")}
               done={mv.sales}
               target={mv.salesTarget}
               pace={pace}
               kind="sales"
             />
             <PaceMeter
-              label="Churn"
+              label={t("Churn")}
               done={mv.churn}
               target={mv.churnTarget}
               pace={pace}

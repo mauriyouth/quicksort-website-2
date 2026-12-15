@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSession } from "@clerk/react";
+import { t } from "@quicksort/i18n";
 
 const PATH = "/api/invoicing";
 
@@ -18,7 +19,7 @@ export class InvoicingError extends Error {
   }
 }
 
-export function errorText(error: unknown, fallback = "The invoicing request failed. Please try again."): string {
+export function errorText(error: unknown, fallback = t("The invoicing request failed. Please try again.")): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
@@ -36,18 +37,18 @@ export function useInvoicingApi() {
   const sessionId = session?.id;
   const request = useCallback(async <T,>(method: "GET" | "POST", query: string, body?: object): Promise<T> => {
     const token = await sessionRef.current?.getToken({ template: "supabase" });
-    if (!token) throw new Error("Sign in again to manage invoicing.");
+    if (!token) throw new Error(t("Sign in again to manage invoicing."));
     const response = await fetch(`${PATH}${query}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.headers.get("content-type")?.includes("application/json")) {
-      throw new Error("Invoicing is unavailable. Deploy the updated admin app first.");
+      throw new Error(t("Invoicing is unavailable. Deploy the updated admin app first."));
     }
     const result = (await response.json()) as Record<string, unknown>;
     if (!response.ok) {
-      throw new InvoicingError(typeof result.error === "string" && result.error ? result.error : "The invoicing request failed.", response.status, result);
+      throw new InvoicingError(typeof result.error === "string" && result.error ? result.error : t("The invoicing request failed."), response.status, result);
     }
     return result as T;
     // eslint-disable-next-line react-hooks/exhaustive-deps

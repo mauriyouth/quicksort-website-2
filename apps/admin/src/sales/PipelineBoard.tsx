@@ -27,7 +27,9 @@ import {
   StatValue,
   Textarea,
 } from "@quicksort-sas/ui";
+import { formatMoney, formatNumber, t, tn } from "@quicksort/i18n";
 import { EmptyState, PageAlerts } from "../ui";
+import { HEALTH_META, INFLUENCE_META, STAGES } from "./data";
 
 /**
  * Sales pipeline board (sales.md §8.2). Columns are the seven stages; each
@@ -100,14 +102,14 @@ const MODEL_LABEL: Record<BoardItem["pricingModel"], string> = {
 };
 
 function money(value: number, currency: string) {
-  return new Intl.NumberFormat("fr-FR", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
-  }).format(value);
+  return formatMoney(value, { currency, maximumFractionDigits: 0 });
 }
 /** KPI figure without the currency sign — StatUnit sets the € apart. */
-const figure = (value: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(value || 0);
+const figure = (value: number) => formatNumber(value || 0, { maximumFractionDigits: 0 });
+
+/** The stage's label in the page language; the server sends English. */
+const stageName = (stage: { key: string; label: string }) =>
+  STAGES.find((s) => s.key === stage.key)?.label ?? stage.label;
 
 function amountLabel(item: BoardItem): string {
   if (item.pricingModel === "regie")
@@ -132,7 +134,7 @@ export function PipelineBoard() {
     setError("");
     try {
       const token = await session?.getToken({ template: "supabase" });
-      if (!token) throw new Error("Sign in again before continuing.");
+      if (!token) throw new Error(t("Sign in again before continuing."));
       const params = new URLSearchParams();
       if (search.trim()) params.set("q", search.trim());
       if (model) params.set("pricingModel", model);
@@ -140,21 +142,21 @@ export function PipelineBoard() {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!response.headers.get("content-type")?.includes("application/json"))
-        throw new Error("The sales API is unavailable in this environment. Use the preview deployment or add a dev proxy.");
+        throw new Error(t("The sales API is unavailable in this environment. Use the preview deployment or add a dev proxy."));
       const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error || "The pipeline could not be loaded.");
+      if (!response.ok) throw new Error(result?.error || t("The pipeline could not be loaded."));
       if (!result || !Array.isArray(result.stages))
-        throw new Error("The pipeline returned an unexpected response.");
+        throw new Error(t("The pipeline returned an unexpected response."));
       setBoard(result);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The pipeline could not be loaded.");
+      setError(e instanceof Error ? e.message : t("The pipeline could not be loaded."));
     } finally {
       setLoading(false);
     }
   }, [session, search, model]);
 
   useEffect(() => {
-    document.title = "Sales pipeline · Quicksort Admin";
+    document.title = t("Sales pipeline · Quicksort Admin");
     void load();
   }, [load]);
 
@@ -174,18 +176,18 @@ export function PipelineBoard() {
     setMessage("");
     try {
       const token = await session?.getToken({ template: "supabase" });
-      if (!token) throw new Error("Sign in again before continuing.");
+      if (!token) throw new Error(t("Sign in again before continuing."));
       const response = await fetch("/api/sales-pipeline", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ id: item.id, stage, lostReason }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "The stage could not be updated.");
-      setMessage(`"${item.title}" moved to ${board?.stages.find((s) => s.key === stage)?.label || stage}.`);
+      if (!response.ok) throw new Error(result.error || t("The stage could not be updated."));
+      setMessage(t("\"{title}\" moved to {stage}.", { title: item.title, stage: stageName(board?.stages.find((s) => s.key === stage) ?? { key: stage, label: stage }) }));
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The stage could not be updated.");
+      setError(e instanceof Error ? e.message : t("The stage could not be updated."));
     } finally {
       setBusyId("");
     }
@@ -209,16 +211,16 @@ export function PipelineBoard() {
             }}
           >
             <DialogHeader>
-              <DialogTitle>Mark as lost</DialogTitle>
-              <DialogDescription>Why was "{losing?.title}" lost? A reason is required and goes on the activity timeline.</DialogDescription>
+              <DialogTitle>{t("Mark as lost")}</DialogTitle>
+              <DialogDescription>{t("Why was \"{title}\" lost? A reason is required and goes on the activity timeline.", { title: losing?.title })}</DialogDescription>
             </DialogHeader>
             <Field>
-              <FieldLabel htmlFor="lost-reason">Reason</FieldLabel>
-              <Textarea id="lost-reason" required autoFocus value={lostReason} onChange={(e) => setLostReason(e.target.value)} placeholder="e.g. Budget frozen, went with an in-house team…" />
+              <FieldLabel htmlFor="lost-reason">{t("Reason")}</FieldLabel>
+              <Textarea id="lost-reason" required autoFocus value={lostReason} onChange={(e) => setLostReason(e.target.value)} placeholder={t("e.g. Budget frozen, went with an in-house team…")} />
             </Field>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setLosing(null)}>Cancel</Button>
-              <Button type="submit" variant="destructive" disabled={!lostReason.trim()}>Mark as lost</Button>
+              <Button type="button" variant="outline" onClick={() => setLosing(null)}>{t("Cancel")}</Button>
+              <Button type="submit" variant="destructive" disabled={!lostReason.trim()}>{t("Mark as lost")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -230,23 +232,23 @@ export function PipelineBoard() {
             <StatGroup>
               <Stat size="sm">
                 <StatValue>{figure(summary.openTotal)}<StatUnit>€</StatUnit></StatValue>
-                <StatLabel>Open pipeline</StatLabel>
-                <StatSource>{summary.openCount} open opportunities</StatSource>
+                <StatLabel>{t("Open pipeline")}</StatLabel>
+                <StatSource>{tn(summary.openCount, "{count} open opportunity", "{count} open opportunities")}</StatSource>
               </Stat>
               <Stat size="sm" pivot>
                 <StatValue>{figure(summary.weightedTotal)}<StatUnit>€</StatUnit></StatValue>
-                <StatLabel>Weighted forecast</StatLabel>
-                <StatSource>Amount × probability</StatSource>
+                <StatLabel>{t("Weighted forecast")}</StatLabel>
+                <StatSource>{t("Amount × probability")}</StatSource>
               </Stat>
               <Stat size="sm">
                 <StatValue>{figure(summary.regie.total)}<StatUnit>€</StatUnit></StatValue>
                 <StatLabel>Régie</StatLabel>
-                <StatSource>{summary.regie.count} deals</StatSource>
+                <StatSource>{tn(summary.regie.count, "{count} deal", "{count} deals")}</StatSource>
               </Stat>
               <Stat size="sm">
                 <StatValue>{figure(summary.forfait.total)}<StatUnit>€</StatUnit></StatValue>
                 <StatLabel>Forfait</StatLabel>
-                <StatSource>{summary.forfait.count} deals</StatSource>
+                <StatSource>{tn(summary.forfait.count, "{count} deal", "{count} deals")}</StatSource>
               </Stat>
             </StatGroup>
           </CardContent>
@@ -256,36 +258,36 @@ export function PipelineBoard() {
       <div className="flex flex-wrap items-center gap-2">
         <InputGroup className="min-w-56 flex-1">
           <InputGroupAddon><Search /></InputGroupAddon>
-          <InputGroupInput aria-label="Search the pipeline" placeholder="Search deals, clients, sponsors…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <InputGroupInput aria-label={t("Search the pipeline")} placeholder={t("Search deals, clients, sponsors…")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </InputGroup>
-        <NativeSelect aria-label="Pricing model" value={model} onChange={(e) => setModel(e.target.value)}>
+        <NativeSelect aria-label={t("Pricing model")} value={model} onChange={(e) => setModel(e.target.value)}>
           <NativeSelectOption value="">Régie + Forfait</NativeSelectOption>
-          <NativeSelectOption value="regie">Régie only</NativeSelectOption>
-          <NativeSelectOption value="forfait">Forfait only</NativeSelectOption>
+          <NativeSelectOption value="regie">{t("Régie only")}</NativeSelectOption>
+          <NativeSelectOption value="forfait">{t("Forfait only")}</NativeSelectOption>
         </NativeSelect>
         <Button variant="outline" disabled={loading} onClick={() => void load()}>
           <RefreshCw data-icon="inline-start" />
-          Refresh
+          {t("Refresh")}
         </Button>
       </div>
 
       {!board && !loading && (
-        <EmptyState title="The pipeline is not reachable">
-          The sales tables may not be migrated yet. Apply the sales pipeline migration, then refresh.
+        <EmptyState title={t("The pipeline is not reachable")}>
+          {t("The sales tables may not be migrated yet. Apply the sales pipeline migration, then refresh.")}
         </EmptyState>
       )}
       {board?.stages && !board.stages.some((s) => s.count) && !loading && (
-        <EmptyState title="No opportunities on the board">
-          Add opportunities to see the funnel fill up.
+        <EmptyState title={t("No opportunities on the board")}>
+          {t("Add opportunities to see the funnel fill up.")}
         </EmptyState>
       )}
 
       {board?.stages && (
-        <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-3" role="list" aria-label="Opportunities by stage">
+        <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-3" role="list" aria-label={t("Opportunities by stage")}>
           {board.stages.map((stage) => (
-            <section key={stage.key} aria-label={`${stage.label} column`} className="flex w-72 shrink-0 snap-start flex-col gap-2 rounded-lg bg-muted/60 p-2">
+            <section key={stage.key} aria-label={t("{stage} column", { stage: stageName(stage) })} className="flex w-72 shrink-0 snap-start flex-col gap-2 rounded-lg bg-muted/60 p-2">
               <header className="flex items-baseline justify-between gap-2 border-b border-border px-1.5 pt-1 pb-2">
-                <h2 className="label-mono m-0 text-foreground">{stage.label}</h2>
+                <h2 className="label-mono m-0 text-foreground">{stageName(stage)}</h2>
                 <span className="num text-xs text-muted-foreground">{stage.count} · {money(stage.total, "EUR")}</span>
               </header>
               {stage.items.map((item) => (
@@ -298,7 +300,7 @@ export function PipelineBoard() {
                     <p className="m-0 text-xs text-muted-foreground">
                       {item.clientName}
                       {item.clientHealth !== "good" && (
-                        <> · <span className={item.clientHealth === "risk" ? "text-destructive" : "text-warning"}>client {item.clientHealth}</span></>
+                        <> · <span className={item.clientHealth === "risk" ? "text-destructive" : "text-warning"}>{t("client {health}", { health: (HEALTH_META[item.clientHealth]?.label ?? item.clientHealth).toLowerCase() })}</span></>
                       )}
                     </p>
                     <div>
@@ -306,30 +308,30 @@ export function PipelineBoard() {
                       <p className="m-0 text-xs text-muted-foreground">{amountLabel(item)}</p>
                     </div>
                     <p className="m-0 text-xs text-muted-foreground">
-                      weighted {money(item.weighted, item.currency)} · {item.probability}%
-                      {item.expectedClose ? ` · closes ${item.expectedClose}` : ""}
+                      {t("weighted {amount} · {probability}%", { amount: money(item.weighted, item.currency), probability: item.probability })}
+                      {item.expectedClose ? ` · ${t("closes {date}", { date: item.expectedClose })}` : ""}
                     </p>
                     {!!item.sponsors.length && (
                       <div className="flex flex-wrap gap-1">
                         {item.sponsors.map((s) => (
-                          <Badge key={s.personId} variant={INFLUENCE_BADGE[s.influence]} title={`${s.name} · ${s.influence}`} className="normal-case">
+                          <Badge key={s.personId} variant={INFLUENCE_BADGE[s.influence]} title={`${s.name} · ${INFLUENCE_META[s.influence]?.label ?? s.influence}`} className="normal-case">
                             {s.isPrimary ? "★ " : ""}
                             {s.name}
                           </Badge>
                         ))}
                       </div>
                     )}
-                    {item.lostReason && <p className="m-0 text-xs text-muted-foreground">Lost: {item.lostReason}</p>}
+                    {item.lostReason && <p className="m-0 text-xs text-muted-foreground">{t("Lost: {reason}", { reason: item.lostReason })}</p>}
                     <NativeSelect
                       size="sm"
-                      aria-label={`Move "${item.title}" to stage`}
+                      aria-label={t("Move \"{title}\" to stage", { title: item.title })}
                       value={item.stage}
                       disabled={busyId === item.id}
                       onChange={(e) => move(item, e.target.value)}
                     >
                       {board.stages.map((s) => (
                         <NativeSelectOption key={s.key} value={s.key}>
-                          {s.key === item.stage ? s.label : `Move to ${s.label}`}
+                          {s.key === item.stage ? stageName(s) : t("Move to {stage}", { stage: stageName(s) })}
                         </NativeSelectOption>
                       ))}
                     </NativeSelect>

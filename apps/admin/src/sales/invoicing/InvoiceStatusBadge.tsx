@@ -1,6 +1,6 @@
 import { AlertCircle, Check, Clock } from "lucide-react";
 import { Badge } from "@quicksort-sas/ui";
-import { providerName } from "./format";
+import { providerName, statusText } from "./format";
 
 type Variant = "outline" | "secondary" | "success" | "warning" | "destructive";
 
@@ -24,7 +24,7 @@ export function InvoiceStatusBadge({ label }: { label: string }) {
         : key === "overdue" ? <AlertCircle data-icon="inline-start" aria-hidden="true" />
         : key === "to" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
         : null}
-      {label}
+      {statusText(label)}
     </Badge>
   );
 }

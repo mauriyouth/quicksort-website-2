@@ -26,6 +26,8 @@ const requestSchema = z.object({
     record: z.object({ type: z.enum(["employee", "project"]), id: z.string().max(100), label: z.string().max(200) }).optional(),
     /** The user has connected Gmail in the panel. */
     gmail: z.boolean().optional(),
+    /** The app's language: the reply follows it. Anything else falls back to English. */
+    lang: z.enum(["en", "fr"]).catch("en"),
   }),
 });
 const actionResultSchema = z.object({ id: z.string(), outcome: z.string(), detail: z.string().default("") });

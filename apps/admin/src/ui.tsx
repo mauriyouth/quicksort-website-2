@@ -16,6 +16,8 @@ import {
   buttonVariants,
 } from "@quicksort-sas/ui";
 import { cn } from "cn";
+import { t } from "@quicksort/i18n";
+import { statusLabel } from "@quicksort/hr-ui";
 
 /** Page-level error and success messages (replaces hr-ui <Notice>). */
 export function PageAlerts({ error, message }: { error?: string; message?: string }) {
@@ -67,7 +69,7 @@ const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" | "succ
 
 /** Record status chip (replaces hr-ui <Pill>). */
 export function StatusBadge({ status }: { status: string }) {
-  return <Badge variant={STATUS_VARIANT[status] ?? "secondary"}>{status}</Badge>;
+  return <Badge variant={STATUS_VARIANT[status] ?? "secondary"}>{statusLabel(status)}</Badge>;
 }
 
 /** Page title block with an optional eyebrow, intro and primary action
@@ -169,8 +171,8 @@ export function SaveBar({
   status,
   idleStatus,
   onCancel,
-  cancelLabel = "Cancel",
-  saveLabel = "Save changes",
+  cancelLabel = t("Cancel"),
+  saveLabel = t("Save changes"),
   saving = false,
   disabled = false,
   form,
@@ -198,14 +200,14 @@ export function SaveBar({
       )}
     >
       <span className="mr-auto min-w-0 flex-1 basis-48 text-sm text-muted-foreground" role="status">
-        {status || (dirty ? idleStatus ?? "Unsaved changes" : null)}
+        {status || (dirty ? idleStatus ?? t("Unsaved changes") : null)}
       </span>
       <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:*:flex-1">
         <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
           {cancelLabel}
         </Button>
         <Button type="submit" form={form} variant="pivot" data-save-shortcut disabled={disabled || saving || !visible}>
-          {saving ? "Saving…" : saveLabel}
+          {saving ? t("Saving…") : saveLabel}
         </Button>
       </div>
     </div>

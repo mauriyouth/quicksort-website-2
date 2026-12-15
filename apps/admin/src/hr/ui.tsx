@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { X, ArrowUpRight } from 'lucide-react';
 import { errorMessage } from '@quicksort/hr-db';
+import { formatDate, t } from '@quicksort/i18n';
 import { z } from 'zod';
 import { cn } from 'cn';
 import {
@@ -43,12 +44,80 @@ export const nullable = (data: FormData, key: string) => text(data, key) || null
 export const number = (data: FormData, key: string) => Number(text(data, key));
 export const checked = (data: FormData, key: string) => data.get(key) === 'on';
 export const today = () => new Date().toISOString().slice(0, 10);
-export const label = (value: string) => value.replace(/_/g, ' ').replace(/^./, s => s.toUpperCase());
-export const date = (value: string | null | undefined) => value ? new Date(value.length === 10 ? `${value}T12:00:00` : value).toLocaleDateString(undefined, {
+/** Display labels of the HR enum values (stages, statuses, kinds, sources…). */
+const LABELS: Record<string, string> = {
+  // Application stages
+  application: t('Application||hr stage'),
+  screening: t('Screening||hr stage'),
+  hr_interview: t('HR interview||hr stage'),
+  technical_interview: t('Technical interview||hr stage'),
+  client_presentation: t('Client presentation||hr stage'),
+  decision: t('Decision||hr stage'),
+  offer: t('Offer||hr stage'),
+  contract: t('Contract||hr stage'),
+  // Statuses
+  active: t('Active||hr status'),
+  hired: t('Hired||hr status'),
+  rejected: t('Rejected||hr status'),
+  withdrawn: t('Withdrawn||hr status'),
+  preboarding: t('Preboarding||hr status'),
+  onboarding: t('Onboarding||hr status'),
+  offboarding: t('Offboarding||hr status'),
+  ended: t('Ended||hr status'),
+  proposed: t('Proposed||hr status'),
+  reserved: t('Reserved||hr status'),
+  confirmed: t('Confirmed||hr status'),
+  completed: t('Completed||hr status'),
+  cancelled: t('Cancelled||hr status'),
+  scheduled: t('Scheduled||hr status'),
+  held: t('Held||hr status'),
+  no_show: t('No show||hr status'),
+  manual: t('Manual||hr status'),
+  pending: t('Pending||hr status'),
+  delivered: t('Delivered||hr status'),
+  failed: t('Failed||hr status'),
+  draft: t('Draft||hr status'),
+  pending_approval: t('Pending approval||hr status'),
+  pending_direction: t('Pending direction||hr status'),
+  approved: t('Approved||hr status'),
+  published: t('Published||hr status'),
+  shared: t('Shared||hr status'),
+  accepted: t('Accepted||hr status'),
+  declined: t('Declined||hr status'),
+  expired: t('Expired||hr status'),
+  extended: t('Extended||hr status'),
+  filled: t('Filled||hr status'),
+  closed: t('Closed||hr status'),
+  open: t('Open||hr status'),
+  answered: t('Answered||hr status'),
+  // Interview and review kinds, journey phases
+  hr: t('HR||hr kind'),
+  technical: t('Technical||hr kind'),
+  client: t('Client||hr kind'),
+  probation: t('Probation||hr kind'),
+  annual: t('Annual||hr kind'),
+  // Sources
+  career_site: t('Career site||hr source'),
+  linkedin: 'LinkedIn',
+  referral: t('Referral||hr source'),
+  job_board: t('Job board||hr source'),
+  spontaneous: t('Spontaneous||hr source'),
+  rediscovery: t('Rediscovery||hr source'),
+  resume: t('Resume||hr source'),
+  other: t('Other||hr source'),
+  // Contract types and people groups
+  Internship: t('Internship||hr contract'),
+  Apprenticeship: t('Apprenticeship||hr contract'),
+  alumni: t('Alumni||hr group'),
+  talent: t('Talent pool||hr group'),
+  candidates: t('Candidates||hr group'),
+};
+export const label = (value: string) => LABELS[value] ?? value.replace(/_/g, ' ').replace(/^./, s => s.toUpperCase());
+export const date = (value: string | null | undefined) => value ? formatDate(new Date(value.length === 10 ? `${value}T12:00:00` : value), {
   day: 'numeric',
   month: 'short',
   year: 'numeric'
-}) : 'Not set';
+}) : t('Not set');
 export const initials = (name: string) => name.trim().split(/\s+/).map(s => s[0]).join('').slice(0, 2).toUpperCase();
 export function useRetryCommand() {
   const pending = useRef<{ payload: string; requestId: string } | null>(null);
@@ -132,8 +201,8 @@ export function Field({
       {required && <span aria-hidden="true" className="text-muted-foreground">*</span>}
     </FieldLabel>
     {options ? <NativeSelect className="w-full" id={id} name={name} required={required} defaultValue={value ?? ''} aria-describedby={hintId} onChange={onChange ? event => onChange(event.target.value) : undefined}>
-      {!required && <NativeSelectOption value="">Not set</NativeSelectOption>}
-      {required && !value && <NativeSelectOption value="" disabled>Select…</NativeSelectOption>}
+      {!required && <NativeSelectOption value="">{t('Not set')}</NativeSelectOption>}
+      {required && !value && <NativeSelectOption value="" disabled>{t('Select…')}</NativeSelectOption>}
       {options.map(option => <NativeSelectOption key={option.value} value={option.value}>
         {option.label}
       </NativeSelectOption>)}
@@ -151,7 +220,7 @@ export function SearchField({
   label: title,
   value,
   options,
-  placeholder = 'Search…',
+  placeholder = t('Search…'),
   hint
 }: {
   name: string;
@@ -225,7 +294,7 @@ export function SearchField({
         pick(option.value);
       }} onMouseEnter={() => setHighlight(index)}>
         {option.label}
-      </li>) : <li className="cursor-default px-2.5 py-1.5 text-[13px] text-muted-foreground">No match for "{query.trim()}".</li>}
+      </li>) : <li className="cursor-default px-2.5 py-1.5 text-[13px] text-muted-foreground">{t('No match for "{query}".', { query: query.trim() })}</li>}
     </ul>}
     </div>
     {hint && <FieldDescription className="text-xs">
@@ -238,7 +307,7 @@ export function SearchMultiField({
   label: title,
   values = [],
   options,
-  placeholder = 'Search…',
+  placeholder = t('Search…'),
   hint
 }: {
   name: string;
@@ -267,18 +336,18 @@ export function SearchMultiField({
     {selected.length ? <div className="flex flex-wrap gap-2">
       {selected.map(value => {
         const option = options.find(item => item.value === value);
-        return <Chip key={value} label={`Remove ${option?.label ?? value}`} remove={() => drop(value)}>
-          {option?.label ?? 'Unknown record'}
+        return <Chip key={value} label={t('Remove {name}', { name: option?.label ?? value })} remove={() => drop(value)}>
+          {option?.label ?? t('Unknown record')}
           <input type="hidden" name={name} value={value} />
         </Chip>;
       })}
-    </div> : <p className="m-0 text-xs text-muted-foreground">Nothing linked yet.</p>}
-    <Input id={id} value={query} onChange={event => setQuery(event.target.value)} placeholder={options.length ? placeholder : 'No records available yet'} aria-label={`Search ${title}`} />
+    </div> : <p className="m-0 text-xs text-muted-foreground">{t('Nothing linked yet.')}</p>}
+    <Input id={id} value={query} onChange={event => setQuery(event.target.value)} placeholder={options.length ? placeholder : t('No records available yet')} aria-label={t('Search {field}', { field: title })} />
     {query.trim() && <div className="flex flex-wrap gap-2 rounded-lg border border-border bg-muted/40 p-2">
       {matches.map(option => <Button type="button" variant="outline" size="xs" className="rounded-full" key={option.value} onClick={() => pick(option.value)}>
         {option.label}
       </Button>)}
-      {!matches.length && <p className="m-0 px-1 text-xs text-muted-foreground">No record matches "{query.trim()}".</p>}
+      {!matches.length && <p className="m-0 px-1 text-xs text-muted-foreground">{t('No record matches "{query}".', { query: query.trim() })}</p>}
     </div>}
     {hint && <FieldDescription className="text-xs">
       {hint}
@@ -290,7 +359,7 @@ export function SkillListField({
   label: title,
   value = '',
   hideLabel = false,
-  placeholder = 'Type a skill or certification, then press Enter'
+  placeholder = t('Type a skill or certification, then press Enter')
 }: {
   name: string;
   label: string;
@@ -316,7 +385,7 @@ export function SkillListField({
     <div className="flex min-h-24 cursor-text flex-wrap content-start items-center gap-2 rounded-lg border border-dashed border-input p-2.5 transition-[border-color,box-shadow] duration-150 focus-within:border-solid focus-within:border-foreground focus-within:ring-2 focus-within:ring-ring/15" onClick={event => {
       if (event.target === event.currentTarget) event.currentTarget.querySelector('input')?.focus();
     }}>
-      {skills.map(skill => <Chip key={skill} label={`Remove ${skill}`} remove={() => drop(skill)}>
+      {skills.map(skill => <Chip key={skill} label={t('Remove {name}', { name: skill })} remove={() => drop(skill)}>
         {skill}
       </Chip>)}
       <input id={id} className="min-w-40 flex-[1_1_220px] border-0 bg-transparent px-1 py-1 text-[15px] text-foreground outline-none placeholder:text-faint" value={draft} placeholder={skills.length ? '' : placeholder} aria-label={title} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
@@ -329,7 +398,7 @@ export function SkillListField({
     </div>
     <input type="hidden" name={name} value={skills.join(', ')} />
     <FieldDescription className="text-xs">
-      Press Enter to add · Backspace removes the last entry.
+      {t('Press Enter to add · Backspace removes the last entry.')}
     </FieldDescription>
   </UiField>;
 }
@@ -339,7 +408,7 @@ export function SkillListField({
  * another family. Submits the flat skills list (`skillsName`) and HR's
  * family choices as JSON (`familiesName`).
  */
-export function SkillFamilyField({ skillsName, familiesName, skills: initialSkills = '', choices: initialChoices = {}, placeholder = 'Type a skill, then press Enter' }: {
+export function SkillFamilyField({ skillsName, familiesName, skills: initialSkills = '', choices: initialChoices = {}, placeholder = t('Type a skill, then press Enter') }: {
   skillsName: string;
   familiesName: string;
   skills?: string;
@@ -357,7 +426,7 @@ export function SkillFamilyField({ skillsName, familiesName, skills: initialSkil
   };
   const move = (skill: string, family: string) => setChoices(current => ({ ...current, [skillKey(skill)]: family }));
   return <UiField className="@container col-span-full min-w-0 gap-3">
-    <FieldLabel htmlFor={id} className="sr-only">Add a skill</FieldLabel>
+    <FieldLabel htmlFor={id} className="sr-only">{t('Add a skill')}</FieldLabel>
     <Input id={id} value={draft} placeholder={placeholder} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
       if (event.key === 'Enter' || event.key === ',') {
         event.preventDefault();
@@ -369,25 +438,25 @@ export function SkillFamilyField({ skillsName, familiesName, skills: initialSkil
       <div className="flex min-w-0 flex-wrap gap-1.5">
         {group.skills.map(skill => <span key={skill} className="inline-flex max-w-full items-center rounded-full border border-border bg-secondary text-[13px] font-medium text-secondary-foreground">
           <DropdownMenu>
-            <DropdownMenuTrigger render={<button type="button" aria-label={`${skill}: ${group.label}. Change family`} className="truncate rounded-l-full py-0.5 pr-1 pl-2.5 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" />}>
+            <DropdownMenuTrigger render={<button type="button" aria-label={t('{skill}: {family}. Change family', { skill, family: group.label })} className="truncate rounded-l-full py-0.5 pr-1 pl-2.5 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" />}>
               {skill}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
               <DropdownMenuGroup>
-                <DropdownMenuLabel>Family of {skill}</DropdownMenuLabel>
+                <DropdownMenuLabel>{t('Family of {skill}', { skill })}</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={group.key} onValueChange={value => move(skill, String(value))}>
                   {SKILL_FAMILIES.map(family => <DropdownMenuRadioItem key={family.key} value={family.key}>{family.label}</DropdownMenuRadioItem>)}
                 </DropdownMenuRadioGroup>
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <button type="button" aria-label={`Remove ${skill}`} onClick={() => setSkills(current => current.filter(item => item !== skill))} className="mr-0.5 grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <button type="button" aria-label={t('Remove {name}', { name: skill })} onClick={() => setSkills(current => current.filter(item => item !== skill))} className="mr-0.5 grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             <X className="size-3" aria-hidden="true" />
           </button>
         </span>)}
       </div>
     </div>)}
-    {!skills.length && <p className="m-0 text-sm text-muted-foreground">No skill recorded.</p>}
+    {!skills.length && <p className="m-0 text-sm text-muted-foreground">{t('No skill recorded.')}</p>}
     <input type="hidden" name={skillsName} value={skills.join(', ')} />
     <input type="hidden" name={familiesName} value={JSON.stringify(keptChoices(skills, choices))} />
   </UiField>;
@@ -397,21 +466,21 @@ type CredentialField = { key: string; label: string; placeholder: string; year?:
 /** The fields each credential list edits, in stored order, and how its rows are named. */
 export const CREDENTIAL_FORMS: Record<CredentialKind, { fields: CredentialField[]; columns: string; noun: string; add: string; empty: string; read: (raw: string) => Record<string, string>[]; write: (entry: Record<string, string>) => string }> = {
   degrees: {
-    fields: [{ key: 'degree', label: 'Degree', placeholder: 'Degree, e.g. Master MIAGE' }, { key: 'school', label: 'School', placeholder: 'School, e.g. Dauphine' }, { key: 'year', label: 'Year', placeholder: '2016–2018', year: true }],
+    fields: [{ key: 'degree', label: t('Degree'), placeholder: t('Degree, e.g. Master MIAGE') }, { key: 'school', label: t('School'), placeholder: t('School, e.g. Dauphine') }, { key: 'year', label: t('Year'), placeholder: '2016–2018', year: true }],
     columns: '@xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_7rem_2rem]',
-    noun: 'Degree', add: 'Add a degree', empty: 'No degree recorded.',
+    noun: t('Degree'), add: t('Add a degree'), empty: t('No degree recorded.'),
     read: educationEntries, write: entry => educationLine(entry as EducationEntry)
   },
   certifications: {
-    fields: [{ key: 'name', label: 'Certification', placeholder: 'Certification, e.g. PSM I' }, { key: 'issuer', label: 'Issuer', placeholder: 'Issuer, e.g. Scrum.org' }, { key: 'year', label: 'Year', placeholder: '2023', year: true }],
+    fields: [{ key: 'name', label: t('Certification'), placeholder: t('Certification, e.g. PSM I') }, { key: 'issuer', label: t('Issuer'), placeholder: t('Issuer, e.g. Scrum.org') }, { key: 'year', label: t('Year'), placeholder: '2023', year: true }],
     columns: '@xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_7rem_2rem]',
-    noun: 'Certification', add: 'Add a certification', empty: 'No certification recorded.',
+    noun: t('Certification'), add: t('Add a certification'), empty: t('No certification recorded.'),
     read: certificationEntries, write: entry => certificationLine(entry as CertificationEntry)
   },
   languages: {
-    fields: [{ key: 'language', label: 'Language', placeholder: 'Language, e.g. English' }, { key: 'level', label: 'Level', placeholder: 'Level, e.g. C1 or native' }],
+    fields: [{ key: 'language', label: t('Language'), placeholder: t('Language, e.g. English') }, { key: 'level', label: t('Level'), placeholder: t('Level, e.g. C1 or native') }],
     columns: '@xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_2rem]',
-    noun: 'Language', add: 'Add a language', empty: 'No language recorded.',
+    noun: t('Language'), add: t('Add a language'), empty: t('No language recorded.'),
     read: languageEntries, write: entry => languageLine(entry as LanguageEntry)
   }
 };
@@ -443,7 +512,7 @@ export function CredentialListField({ name, kind, value = '' }: { name: string; 
     {rows.map((row, index) => <fieldset key={row.key} className={cn('m-0 grid min-w-0 gap-2 border-0 p-0 max-@xl:rounded-lg max-@xl:border max-@xl:border-border max-@xl:p-2.5', form.columns)}>
       <legend className="sr-only">{form.noun} {index + 1}</legend>
       {form.fields.map((field, column) => <Input key={field.key} id={`${id}-${row.key}-${column}`} aria-label={field.label} placeholder={field.placeholder} inputMode={field.year ? 'numeric' : undefined} className={field.year ? 'num' : undefined} value={row.entry[field.key] ?? ''} onChange={event => set(row.key, field.key, event.target.value)} />)}
-      <Button type="button" variant="ghost" size="icon-sm" className="justify-self-end self-center" aria-label={`Remove ${row.entry[form.fields[0].key] || `this ${form.noun.toLowerCase()}`}`} onClick={() => setRows(current => current.filter(item => item.key !== row.key))}>
+      <Button type="button" variant="ghost" size="icon-sm" className="justify-self-end self-center" aria-label={t('Remove {name}', { name: row.entry[form.fields[0].key] || t('this entry') })} onClick={() => setRows(current => current.filter(item => item.key !== row.key))}>
         <X aria-hidden="true" />
       </Button>
     </fieldset>)}
@@ -460,7 +529,7 @@ export function Form({
   run,
   title,
   success,
-  button = 'Save',
+  button = t('Save'),
   busy = false,
   reset = false
 }: {
@@ -488,7 +557,7 @@ export function Form({
     try {
       await run(retry.prepare(submit(new FormData(form))), success);
       retry.complete();
-      setMessage(success ?? 'Saved.');
+      setMessage(success ?? t('Saved.'));
       if (reset) {
         form.reset();
         // State-driven fields (e.g. DateField) ignore form.reset(); remount
@@ -515,7 +584,7 @@ export function Form({
     {message && <p role="status" className="m-0 text-[13px] text-muted-foreground">{message}</p>}
     <div className="flex justify-end">
       <Button disabled={busy || saving} type="submit">
-        {saving ? 'Saving…' : button}
+        {saving ? t('Saving…') : button}
       </Button>
     </div>
   </form>;
@@ -542,9 +611,9 @@ export function Action({
   return <div className="flex flex-col items-start gap-1.5"><Button type="button" size="sm" variant={secondary ? 'outline' : 'default'} disabled={disabled || saving} onClick={() => {
     setSaving(true);
     setError(''); setMessage('');
-    void run(retry.prepare(input), success).then(() => { retry.complete(); setMessage(success ?? 'Saved.'); }).catch((failure) => setError(errorMessage(failure))).finally(() => setSaving(false));
+    void run(retry.prepare(input), success).then(() => { retry.complete(); setMessage(success ?? t('Saved.')); }).catch((failure) => setError(errorMessage(failure))).finally(() => setSaving(false));
   }}>
-    {saving ? 'Saving…' : children}
+    {saving ? t('Saving…') : children}
   </Button>{error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}{message && <p role="status" className="m-0 text-xs text-muted-foreground">{message}</p>}</div>;
 }
 export function Section({
@@ -645,7 +714,7 @@ export function Dialog({
             {title}
           </DialogTitle>
           {meta}
-          <Button variant="ghost" size="icon" aria-label="Close record" onClick={close}>
+          <Button variant="ghost" size="icon" aria-label={t('Close record')} onClick={close}>
             <X aria-hidden="true" />
           </Button>
         </div>

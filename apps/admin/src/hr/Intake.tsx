@@ -3,9 +3,10 @@ import { useSession } from '@clerk/react';
 import { Upload, Sparkles } from 'lucide-react';
 import { z } from 'zod';
 import { db, errorMessage } from '@quicksort/hr-db';
+import { t } from '@quicksort/i18n';
 import { MAX_INTAKE_PDF_BYTES, certificationLines, educationLines, languageLines, parsedProfileSchema, type ParsedProfile } from '../candidate-intake';
 import { Button, Card, CardContent, Checkbox, Field as UiField, FieldLabel } from '@quicksort-sas/ui';
-import { CredentialListField, Field, Form, Tag, checked, text, type RunCommand } from './ui';
+import { CredentialListField, Field, Form, Tag, checked, label, text, type RunCommand } from './ui';
 import type { Opportunity } from './domain';
 import { fileCv } from './recruitmentCv';
 /** Positions a new candidate can be filed against (closed ones are hidden). */
@@ -45,7 +46,7 @@ export function Intake({
   async function parse(file: File | undefined) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.pdf') || !file.size || file.size > MAX_INTAKE_PDF_BYTES) {
-      setError('Choose a non-empty PDF up to 10 MB.');
+      setError(t('Choose a non-empty PDF up to 10 MB.'));
       return;
     }
     setParsing(true);
@@ -57,7 +58,7 @@ export function Intake({
       const token = await session?.getToken({
         template: 'supabase'
       });
-      if (!token || !session?.user.id) throw new Error('Your session expired. Sign in again.');
+      if (!token || !session?.user.id) throw new Error(t('Your session expired. Sign in again.'));
       uploadedPath = `${session.user.id}/${crypto.randomUUID()}.pdf`;
       if (storagePath.current) removeTransferCopy(storagePath.current);
       storagePath.current = '';
@@ -65,7 +66,7 @@ export function Intake({
         upsert: false,
         contentType: 'application/pdf'
       });
-      if (uploaded.error) throw new Error('The PDF could not be uploaded. Please try again.');
+      if (uploaded.error) throw new Error(t('The PDF could not be uploaded. Please try again.'));
       const response = await fetch('/api/parse-candidate', {
         method: 'POST',
         headers: {
@@ -86,7 +87,7 @@ export function Intake({
         const failure = z.object({
           error: z.string()
         }).safeParse(result);
-        throw new Error(failure.success ? failure.data.error : `Resume extraction failed (${response.status}).`);
+        throw new Error(failure.success ? failure.data.error : t('Resume extraction failed ({status}).', { status: response.status }));
       }
       const parsed = z.object({
         profile: parsedProfileSchema
@@ -114,9 +115,9 @@ export function Intake({
     const warnings: string[] = [];
     if (position) {
       try {
-        await run({ kind: 'create_application', person_id: personId, opportunity_id: position.id }, `Person added and linked to "${position.title}".`);
+        await run({ kind: 'create_application', person_id: personId, opportunity_id: position.id }, t('Person added and linked to "{title}".', { title: position.title }));
       } catch (failure) {
-        warnings.push(`The person was saved, but the application to "${position.title}" failed: ${errorMessage(failure)}`);
+        warnings.push(t('The person was saved, but the application to "{title}" failed: {error}', { title: position.title, error: errorMessage(failure) }));
       }
     }
     const path = storagePath.current;
@@ -140,19 +141,19 @@ export function Intake({
           <div className="flex max-w-prose min-w-0 flex-1 flex-col gap-1">
             <div className="flex items-center gap-2">
               <Sparkles className="size-4" aria-hidden="true" />
-              <h3 className="m-0 text-[15px] font-medium">Start with a resume</h3>
+              <h3 className="m-0 text-[15px] font-medium">{t('Start with a resume')}</h3>
             </div>
-            <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">Extract a profile from a PDF, then review and edit every field before saving. You can also enter the person manually.</p>
+            <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">{t('Extract a profile from a PDF, then review and edit every field before saving. You can also enter the person manually.')}</p>
           </div>
           <Button variant="outline" disabled={parsing || busy} onClick={() => fileRef.current?.click()}>
             <Upload aria-hidden="true" />
-            {parsing ? 'Extracting…' : 'Choose PDF'}
+            {parsing ? t('Extracting…') : t('Choose PDF')}
           </Button>
         </div>
-        <input ref={fileRef} hidden type="file" accept="application/pdf,.pdf" aria-label="Resume PDF" onChange={event => void parse(event.target.files?.[0])} />
+        <input ref={fileRef} hidden type="file" accept="application/pdf,.pdf" aria-label={t('Resume PDF')} onChange={event => void parse(event.target.files?.[0])} />
         {profile && <div className="flex flex-col items-start gap-2">
-          <Tag tone="quiet">Extraction confidence: {profile.confidence}</Tag>
-          <p className="m-0 text-[13px] text-muted-foreground">Source: {fileName}. Extracted facts are suggestions until you save the reviewed profile.</p>
+          <Tag tone="quiet">{t('Extraction confidence: {confidence}', { confidence: profile.confidence })}</Tag>
+          <p className="m-0 text-[13px] text-muted-foreground">{t('Source: {file}. Extracted facts are suggestions until you save the reviewed profile.', { file: fileName })}</p>
         </div>}
         {error && <p role="alert" className="m-0 text-[13px] text-destructive">
           {error}
@@ -160,7 +161,7 @@ export function Intake({
       </CardContent>
     </Card>
     <div ref={formRef}>
-      <Form key={fileName || 'manual'} title={profile ? 'Review the extracted profile' : 'Person details'} run={reviewedRun} busy={busy || parsing} button="Save reviewed person" success="Person added to the talent pool. Open their record to create an application." submit={data => ({
+      <Form key={fileName || 'manual'} title={profile ? t('Review the extracted profile') : t('Person details')} run={reviewedRun} busy={busy || parsing} button={t('Save reviewed person')} success={t('Person added to the talent pool. Open their record to create an application.')} submit={data => ({
         kind: 'create_person',
         full_name: text(data, 'full_name'),
         email: text(data, 'email'),
@@ -181,43 +182,43 @@ export function Intake({
         contact_allowed: checked(data, 'contact_allowed'),
         position_id: text(data, 'position_id')
       })}>
-        <Field name="position_id" label="Position" options={openPositions.map(position => ({
+        <Field name="position_id" label={t('Position')} options={openPositions.map(position => ({
           value: position.id,
           label: position.title
-        }))} hint={profile ? 'The CV is filed on Google Drive under <year>/<position>, or "Candidatures spontanées" when no position is set.' : 'Creates the application to this position.'} />
-        <Field name="full_name" label="Full name" value={profile?.fullName} required />
-        <Field name="headline" label="Professional headline" value={profile?.headline} />
-        <Field name="summary" label="Profile description" type="textarea" value={profile?.summary} hint="The profile or “About me” paragraph of the resume." />
-        <Field name="email" label="Email" type="email" value={profile?.email} />
-        <Field name="phone" label="Phone" type="tel" value={profile?.phone} />
-        <Field name="location" label="Location" value={profile?.location} />
-        <Field name="linkedin_url" label="LinkedIn profile" type="url" value={profile?.linkedinUrl} />
-        <Field name="owner_email" label="Record owner" type="email" value={actorEmail} />
-        <Field name="source" label="Source" value={profile ? 'resume' : 'other'} options={['career_site', 'linkedin', 'referral', 'job_board', 'spontaneous', 'rediscovery', 'resume', 'other'].map(value => ({
+        }))} hint={profile ? t('The CV is filed on Google Drive under <year>/<position>, or "Candidatures spontanées" when no position is set.') : t('Creates the application to this position.')} />
+        <Field name="full_name" label={t('Full name')} value={profile?.fullName} required />
+        <Field name="headline" label={t('Professional headline')} value={profile?.headline} />
+        <Field name="summary" label={t('Profile description')} type="textarea" value={profile?.summary} hint={t('The profile or “About me” paragraph of the resume.')} />
+        <Field name="email" label={t('Email')} type="email" value={profile?.email} />
+        <Field name="phone" label={t('Phone')} type="tel" value={profile?.phone} />
+        <Field name="location" label={t('Location||hr')} value={profile?.location} />
+        <Field name="linkedin_url" label={t('LinkedIn profile')} type="url" value={profile?.linkedinUrl} />
+        <Field name="owner_email" label={t('Record owner')} type="email" value={actorEmail} />
+        <Field name="source" label={t('Source')} value={profile ? 'resume' : 'other'} options={['career_site', 'linkedin', 'referral', 'job_board', 'spontaneous', 'rediscovery', 'resume', 'other'].map(value => ({
           value,
-          label: value.replace(/_/g, ' ')
+          label: label(value)
         }))} required />
-        <Field name="skills" label="Skills" type="textarea" value={profile?.skills.join(', ')} />
+        <Field name="skills" label={t('Skills')} type="textarea" value={profile?.skills.join(', ')} />
         {[{
           kind: 'degrees' as const,
-          title: 'Education',
+          title: t('Education'),
           value: profile ? educationLines(profile.education) : ''
         }, {
           kind: 'certifications' as const,
-          title: 'Certifications',
+          title: t('Certifications'),
           value: profile ? certificationLines(profile.certifications) : ''
         }, {
           kind: 'languages' as const,
-          title: 'Languages',
+          title: t('Languages'),
           value: profile ? languageLines(profile.languages) : ''
         }].map(item => <UiField key={item.kind} className="col-span-full gap-1.5">
           <FieldLabel>{item.title}</FieldLabel>
           <CredentialListField name={item.kind} kind={item.kind} value={item.value} />
         </UiField>)}
-        <Field name="notes" label="Profile notes" type="textarea" value={profile ? `Resume source: ${fileName}` : ''} />
+        <Field name="notes" label={t('Profile notes')} type="textarea" value={profile ? t('Resume source: {file}', { file: fileName }) : ''} />
         <UiField orientation="horizontal" className="col-span-full gap-2">
           <Checkbox id="hr-intake-contact" name="contact_allowed" value="on" defaultChecked />
-          <FieldLabel htmlFor="hr-intake-contact" className="font-normal">Contact permitted for future opportunities</FieldLabel>
+          <FieldLabel htmlFor="hr-intake-contact" className="font-normal">{t('Contact permitted for future opportunities')}</FieldLabel>
         </UiField>
       </Form>
     </div>

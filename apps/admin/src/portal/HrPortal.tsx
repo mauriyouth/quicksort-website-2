@@ -51,6 +51,7 @@ import {
   Textarea,
 } from "@quicksort-sas/ui";
 import { cn } from "cn";
+import { locale, t } from "@quicksort/i18n";
 import { z } from "zod";
 import { AdminShell } from "../AdminShell";
 import { SectionHeader } from "../SectionHeader";
@@ -104,33 +105,33 @@ type MyTask = z.infer<typeof taskSchema>;
 type MyOffer = z.infer<typeof offerSchema>;
 
 const STAGE_LABELS: Record<string, string> = {
-  opportunity: "Job opportunity",
-  published: "Published / sourcing",
-  application: "Application received",
-  matching: "Review",
-  screening: "Pre-qualification",
-  hr_interview: "HR interview",
-  technical_interview: "Technical interview",
-  client_presentation: "Client presentation",
-  decision: "Decision",
-  offer: "Offer",
-  contract: "Contract signature",
-  preboarding: "Pre-boarding",
-  onboarding: "Onboarding",
-  probation: "Probation",
-  confirmed: "Confirmed",
-  offboarding: "Alumni",
+  opportunity: t("Job opportunity"),
+  published: t("Published / sourcing"),
+  application: t("Application received"),
+  matching: t("Review||stage"),
+  screening: t("Pre-qualification"),
+  hr_interview: t("HR interview"),
+  technical_interview: t("Technical interview"),
+  client_presentation: t("Client presentation"),
+  decision: t("Decision"),
+  offer: t("Offer"),
+  contract: t("Contract signature"),
+  preboarding: t("Pre-boarding"),
+  onboarding: t("Onboarding"),
+  probation: t("Probation"),
+  confirmed: t("Confirmed||stage"),
+  offboarding: t("Alumni||stage"),
 };
 const nav = [
-  { id: "overview", href: "/onboarding", label: "My onboarding", icon: LayoutDashboard },
-  { id: "application", href: "/application", label: "My application", icon: FileText },
-  { id: "documents", href: "/documents", label: "Documents", icon: Upload },
-  { id: "payslips", href: "/payslips", label: "Payslips", icon: Receipt },
-  { id: "cra", href: "/cra", label: "My CRA", icon: CalendarDays },
-  { id: "invoices", href: "/invoices", label: "My invoices", icon: Receipt },
-  { id: "board", href: "/operations/board", label: "Board", icon: KanbanSquare },
-  { id: "requests", href: "/tool-access", label: "Tool access", icon: KeyRound },
-  { id: "account", href: "/account", label: "Account", icon: Settings },
+  { id: "overview", href: "/onboarding", label: t("My onboarding"), icon: LayoutDashboard },
+  { id: "application", href: "/application", label: t("My application"), icon: FileText },
+  { id: "documents", href: "/documents", label: t("Documents"), icon: Upload },
+  { id: "payslips", href: "/payslips", label: t("Payslips"), icon: Receipt },
+  { id: "cra", href: "/cra", label: t("My CRA"), icon: CalendarDays },
+  { id: "invoices", href: "/invoices", label: t("My invoices"), icon: Receipt },
+  { id: "board", href: "/operations/board", label: t("Board"), icon: KanbanSquare },
+  { id: "requests", href: "/tool-access", label: t("Tool access"), icon: KeyRound },
+  { id: "account", href: "/account", label: t("Account"), icon: Settings },
 ];
 
 const GATED_TABS = ["overview", "requests", "board"];
@@ -240,7 +241,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
     document.title = "Quicksort HR";
     void load();
   }, [load]);
-  async function action(work: () => Promise<void>, success = "Saved.") {
+  async function action(work: () => Promise<void>, success = t("Saved.")) {
     setBusy(true);
     setError("");
     setMessage("");
@@ -287,7 +288,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
         await db().storage.from("candidate-documents").remove([path]);
         throw saved.error;
       }
-    }, "Document sent. HR will check it.");
+    }, t("Document sent. HR will check it."));
   }
   // Removing an own upload asks first (an AlertDialog, in place of confirm()).
   const [removing, setRemoving] = useState<Row<"candidate_documents"> | null>(null);
@@ -297,7 +298,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
       if (storage.error) throw storage.error;
       const result = await db().from("candidate_documents").delete().eq("id", upload.id).select("id").single();
       if (result.error) throw result.error;
-    }, "Document removed.");
+    }, t("Document removed."));
   }
   // One list: every HR-folder document, plus own uploads HR has not filed (not
   // linked yet, or a CV). An own upload rides on its registry row; a replaced
@@ -319,30 +320,29 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
       nav={visibleNav}
       current={tab}
       onNavigate={navigate}
-      header={<SectionHeader label={visibleNav.find((n) => n.id === tab)?.label ?? nav.find((n) => n.id === tab)?.label ?? "Page not found"} current={tab} onNavigate={navigate} />}
+      header={<SectionHeader label={visibleNav.find((n) => n.id === tab)?.label ?? nav.find((n) => n.id === tab)?.label ?? t("Page not found")} current={tab} onNavigate={navigate} />}
     >
       <div className="flex min-w-0 flex-col gap-6">
       <PageAlerts error={error} message={message} />
       {!onboardingOpen && GATED_TABS.includes(tab) && (
-        <EmptyState title="Opens when you join">
-          This section becomes available once your offer is accepted and your
-          onboarding begins. Follow your progress in My application.
+        <EmptyState title={t("Opens when you join")}>
+          {t("This section becomes available once your offer is accepted and your onboarding begins. Follow your progress in My application.")}
         </EmptyState>
       )}
       {tab === "board" && onboardingOpen && (
-        <Suspense fallback={<p className="muted" role="status">Opening your boards…</p>}>
+        <Suspense fallback={<p className="muted" role="status">{t("Opening your boards…")}</p>}>
           <OpsBoard actorEmail={email} actorId={userId} isAdmin={false} />
         </Suspense>
       )}
       {tab === "cra" && <>
-        <PageHeading title="Monthly CRA">
-          Fill your month day by day, or paint whole ranges, then save. Mornings and afternoons can be filled separately.
+        <PageHeading title={t("Monthly CRA")}>
+          {t("Fill your month day by day, or paint whole ranges, then save. Mornings and afternoons can be filled separately.")}
         </PageHeading>
         <CraScreen audience="employee" draftOwner={email} basePath="/cra" />
       </>}
       {tab === "invoices" && freelance && <MyInvoices busy={busy} action={action} />}
       {tab === "invoices" && !freelance && !loading && (
-        <EmptyState title="For freelancers">Freelancers send their monthly invoices here.</EmptyState>
+        <EmptyState title={t("For freelancers")}>{t("Freelancers send their monthly invoices here.")}</EmptyState>
       )}
       {tab === "application" && !onboardingOpen && <MyApplicationTab email={email} busy={busy} action={action} applications={applications} events={applicationEvents} offers={offers} employments={employments} journeyError={journeyError} loading={loading} />}
       {tab === "overview" && onboardingOpen && (
@@ -350,55 +350,54 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
           <Card>
             <CardContent className="flex flex-col items-start gap-3 py-2">
               <p className="m-0 max-w-xl text-sm text-muted-foreground">
-                Keep your documents, agreements and access requests together. Your
-                Quicksort team is here to help along the way.
+                {t("Keep your documents, agreements and access requests together. Your Quicksort team is here to help along the way.")}
               </p>
               <Button className="mt-2" onClick={() => navigate("documents")}>
-                Upload your documents
+                {t("Upload your documents")}
                 <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
               </Button>
             </CardContent>
           </Card>
           <StatGroup>
-            <PortalStat label="Documents" value={folderRows.length} detail="Securely shared with your team" icon={Upload} />
-            <PortalStat label="Tool requests" value={requests.filter((r) => r.status === "pending").length} detail="Awaiting a team response" icon={KeyRound} />
+            <PortalStat label={t("Documents")} value={folderRows.length} detail={t("Securely shared with your team")} icon={Upload} />
+            <PortalStat label={t("Tool requests")} value={requests.filter((r) => r.status === "pending").length} detail={t("Awaiting a team response")} icon={KeyRound} />
           </StatGroup>
           <div className="@container grid items-start gap-6 lg:grid-cols-2">
             <Card>
               <CardHeader>
-                <PortalCardTitle>Your onboarding checklist</PortalCardTitle>
+                <PortalCardTitle>{t("Your onboarding checklist")}</PortalCardTitle>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
               <PageAlerts error={journeyError} />
               {employments.filter(e => e.status !== "ended").map(employment => (
                 <div key={employment.id} className="flex flex-col gap-1">
                   <h3 className="m-0 text-[15px] font-medium">{employment.role}</h3>
-                  <p className={QUIET}>Starting {formatDate(employment.start_date)} · {employment.status}</p>
+                  <p className={QUIET}>{t("Starting {date}", { date: formatDate(employment.start_date) })} · {employment.status}</p>
                   <ul className={cn(LIST, "mt-2")}>
-                  {tasks.filter(t => t.employee_id === employment.id).map(task => {
-                    const dependency = task.dependency_id ? tasks.find(t => t.id === task.dependency_id) : null;
+                  {tasks.filter(item => item.employee_id === employment.id).map(task => {
+                    const dependency = task.dependency_id ? tasks.find(item => item.id === task.dependency_id) : null;
                     const waiting = Boolean(dependency && !dependency.completed_at);
                     return <li className={cn(ROW, "flex-col items-stretch")} key={task.id}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <h4 className="m-0 text-sm font-medium">{task.title}</h4>
-                          <p className={QUIET}>{task.phase} · {task.required ? "Required" : "Optional"}{task.due_date ? ` · Due ${formatDate(task.due_date)}` : ""}</p>
-                          {task.assignee && <p className="m-0 text-xs text-muted-foreground">Owner: {task.assignee}</p>}
-                          {waiting && <p className="m-0 text-xs text-muted-foreground">Waiting for {dependency?.title}</p>}
+                          <p className={QUIET}>{task.phase} · {task.required ? t("Required") : t("Optional")}{task.due_date ? ` · ${t("Due {date}", { date: formatDate(task.due_date) })}` : ""}</p>
+                          {task.assignee && <p className="m-0 text-xs text-muted-foreground">{t("Owner: {name}", { name: task.assignee })}</p>}
+                          {waiting && <p className="m-0 text-xs text-muted-foreground">{t("Waiting for {task}", { task: dependency?.title })}</p>}
                         </div>
-                        {task.completed_at && <Check className="mt-0.5 size-4 shrink-0" aria-label="Completed" />}
+                        {task.completed_at && <Check className="mt-0.5 size-4 shrink-0" aria-label={t("Completed")} />}
                       </div>
                       {!task.completed_at && <form className="flex flex-wrap gap-2" onSubmit={e => {
                         e.preventDefault(); const fields = new FormData(e.currentTarget);
-                        void action(async () => { await executeCommand({ kind: "complete_task", task_id: task.id, expected_version: task.version, evidence: String(fields.get("evidence") || "").trim() }); }, "Task completed.");
+                        void action(async () => { await executeCommand({ kind: "complete_task", task_id: task.id, expected_version: task.version, evidence: String(fields.get("evidence") || "").trim() }); }, t("Task completed."));
                       }}>
-                        <Input name="evidence" placeholder="Completion evidence" required aria-label={`Evidence for ${task.title}`} className="min-w-0 flex-[1_1_12rem]" />
-                        <Button type="submit" variant="outline" disabled={busy || waiting || ![email.toLowerCase(), "employee", "candidate"].includes(task.assignee.toLowerCase())}>Complete</Button>
+                        <Input name="evidence" placeholder={t("Completion evidence")} required aria-label={t("Evidence for {task}", { task: task.title })} className="min-w-0 flex-[1_1_12rem]" />
+                        <Button type="submit" variant="outline" disabled={busy || waiting || ![email.toLowerCase(), "employee", "candidate"].includes(task.assignee.toLowerCase())}>{t("Complete||verb")}</Button>
                       </form>}
                     </li>;
                   })}
                   </ul>
-                  {!tasks.some(t => t.employee_id === employment.id) && <p className={QUIET}>Your team is preparing your onboarding plan.</p>}
+                  {!tasks.some(item => item.employee_id === employment.id) && <p className={QUIET}>{t("Your team is preparing your onboarding plan.")}</p>}
                 </div>
               ))}
               </CardContent>
@@ -408,7 +407,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
       )}
       {tab === "documents" && (
         <>
-          <PageHeading title="Documents" />
+          <PageHeading title={t("Documents")} />
           <MyDocuments
             folder={folder}
             uploads={documents}
@@ -416,11 +415,11 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
             busy={busy}
             loading={loading}
             onUpload={(file, typeCode, category) => void upload(file, typeCode, category)}
-            onOpen={(doc) => void action(() => previewOwnDocument(doc), "Document opened.")}
+            onOpen={(doc) => void action(() => previewOwnDocument(doc), t("Document opened."))}
             onDownload={(row) =>
               void action(
                 () => (row.filed ? downloadOwnDocument(row.filed) : downloadFile("candidate-documents", row.upload!.storage_path, row.upload!.name)),
-                "Document downloaded.",
+                t("Document downloaded."),
               )
             }
             onRemove={(u) => setRemoving(documents.find((d) => d.id === u.id) ?? null)}
@@ -428,11 +427,11 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
           <AlertDialog open={!!removing} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
             <AlertDialogContent size="sm">
               <AlertDialogHeader>
-                <AlertDialogTitle>Remove "{removing?.name}"?</AlertDialogTitle>
-                <AlertDialogDescription>HR will no longer see this file. You can send it again later.</AlertDialogDescription>
+                <AlertDialogTitle>{t("Remove \"{name}\"?", { name: removing?.name })}</AlertDialogTitle>
+                <AlertDialogDescription>{t("HR will no longer see this file. You can send it again later.")}</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
                 <AlertDialogAction
                   variant="destructive"
                   onClick={() => {
@@ -441,7 +440,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
                     if (target) removeUpload(target);
                   }}
                 >
-                  Remove
+                  {t("Remove")}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -450,27 +449,27 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
       )}
       {tab === "payslips" && (
         <>
-          <PageHeading title="Payslips" />
+          <PageHeading title={t("Payslips")} />
           {!payslips.length && !loading && (
-            <EmptyState title="No payslips yet">
-              Your payslips appear here once HR has filed them.
+            <EmptyState title={t("No payslips yet")}>
+              {t("Your payslips appear here once HR has filed them.")}
             </EmptyState>
           )}
           <MyPayslips
             rows={payslips}
             busy={busy}
-            onOpen={(p) => void action(() => previewOwnPayslip(p), "Payslip opened.")}
-            onDownload={(p) => void action(() => downloadOwnPayslip(p), "Payslip downloaded.")}
-            onDownloadAll={(rows) => void action(async () => { for (const p of rows) await downloadOwnPayslip(p); }, rows.length === 1 ? "Payslip downloaded." : "Payslips downloaded.")}
+            onOpen={(p) => void action(() => previewOwnPayslip(p), t("Payslip opened."))}
+            onDownload={(p) => void action(() => downloadOwnPayslip(p), t("Payslip downloaded."))}
+            onDownloadAll={(rows) => void action(async () => { for (const p of rows) await downloadOwnPayslip(p); }, rows.length === 1 ? t("Payslip downloaded.") : t("Payslips downloaded."))}
           />
         </>
       )}
       {tab === "requests" && onboardingOpen && (
         <>
-          <PageHeading title="Tool access" />
+          <PageHeading title={t("Tool access")} />
           <Card>
             <CardHeader>
-              <PortalCardTitle>Request a tool</PortalCardTitle>
+              <PortalCardTitle>{t("Request a tool")}</PortalCardTitle>
             </CardHeader>
             <CardContent>
             <form
@@ -488,31 +487,31 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
                     });
                   if (error) throw error;
                   form.reset();
-                }, "Request sent to your Quicksort team.");
+                }, t("Request sent to your Quicksort team."));
               }}
             >
-              <LabelledField label="Tool or service">
+              <LabelledField label={t("Tool or service")}>
                 {(id) => <Input
                   id={id}
                   name="tool"
                   required
                   maxLength={100}
-                  placeholder="e.g. GitHub, Notion, Figma"
+                  placeholder={t("e.g. GitHub, Notion, Figma")}
                 />}
               </LabelledField>
-              <LabelledField label="What do you need it for?">
+              <LabelledField label={t("What do you need it for?")}>
                 {(id) => <Textarea
                   id={id}
                   name="reason"
                   required
                   maxLength={2000}
                   className="min-h-24 resize-y"
-                  placeholder="Tell us about the project and access you need…"
+                  placeholder={t("Tell us about the project and access you need…")}
                 />}
               </LabelledField>
               <div>
                 <Button type="submit" disabled={busy}>
-                  Send request
+                  {t("Send request")}
                 </Button>
               </div>
             </form>
@@ -520,12 +519,12 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
           </Card>
           <Card>
             <CardHeader>
-              <PortalCardTitle>Your requests</PortalCardTitle>
+              <PortalCardTitle>{t("Your requests")}</PortalCardTitle>
             </CardHeader>
             <CardContent>
             {!requests.length && !loading && (
-              <EmptyState title="No requests yet">
-                Need a tool to get started? Let your team know above.
+              <EmptyState title={t("No requests yet")}>
+                {t("Need a tool to get started? Let your team know above.")}
               </EmptyState>
             )}
             <ul className={LIST}>
@@ -535,7 +534,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
                   <h3 className="m-0 text-[15px] font-medium">{r.tool_name}</h3>
                   <p className={cn(QUIET, "whitespace-pre-wrap [overflow-wrap:anywhere]")}>{r.reason}</p>
                   {r.admin_note && (
-                    <p className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">Team response: {r.admin_note}</p>
+                    <p className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{t("Team response: {note}", { note: r.admin_note })}</p>
                   )}
                   <span className="text-xs text-muted-foreground">
                     {formatDate(r.created_at)}
@@ -551,16 +550,16 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
       )}
       {tab === "account" && (
         <>
-          <PageHeading title="Account" />
+          <PageHeading title={t("Account")} />
           <div className="grid items-start gap-6 lg:grid-cols-2">
             <Card>
               <CardHeader>
-                <PortalCardTitle>Your profile</PortalCardTitle>
+                <PortalCardTitle>{t("Your profile")}</PortalCardTitle>
                 <CardDescription>{email}</CardDescription>
               </CardHeader>
               <CardContent>
               {nameFromHr ? (
-                <LabelledField label="Full name" hint="Managed by HR from your employee record. Ask HR if it needs correcting." hintId="name-from-hr">
+                <LabelledField label={t("Full name")} hint={t("Managed by HR from your employee record. Ask HR if it needs correcting.")} hintId="name-from-hr">
                   {(id) => <Input id={id} value={profile?.full_name ?? ""} readOnly disabled aria-describedby="name-from-hr" />}
                 </LabelledField>
               ) : (
@@ -578,10 +577,10 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
                       .select("id")
                       .single();
                     if (error) throw error;
-                  }, "Profile updated.");
+                  }, t("Profile updated."));
                 }}
               >
-                <LabelledField label="Full name">
+                <LabelledField label={t("Full name")}>
                   {(id) => <Input
                     id={id}
                     name="name"
@@ -592,7 +591,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
                 </LabelledField>
                 <div>
                   <Button type="submit" disabled={busy}>
-                    Save profile
+                    {t("Save profile")}
                   </Button>
                 </div>
               </form>
@@ -605,7 +604,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
       )}
       {loading && (
         <p className={QUIET} role="status">
-          Refreshing your workspace…
+          {t("Refreshing your workspace…")}
         </p>
       )}
       </div>
@@ -655,11 +654,11 @@ function AccountCard() {
   return (
     <Card>
       <CardHeader>
-        <PortalCardTitle>Your account</PortalCardTitle>
-        <CardDescription>Manage your Google connection and active sessions.</CardDescription>
+        <PortalCardTitle>{t("Your account")}</PortalCardTitle>
+        <CardDescription>{t("Manage your Google connection and active sessions.")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <Button onClick={() => clerk.openUserProfile()}>Manage account</Button>
+        <Button onClick={() => clerk.openUserProfile()}>{t("Manage account")}</Button>
       </CardContent>
     </Card>
   );
@@ -682,23 +681,23 @@ function MyApplicationTab({
   const application = applications.find(a => a.id === selectedId) || applications.find(a => a.status === "active") || applications[0];
   return (
     <>
-      <PageHeading title="My application" />
+      <PageHeading title={t("My application")} />
       <PageAlerts error={journeyError} />
-      {loading && <p className={QUIET} role="status">Loading your applications…</p>}
-      {!loading && !journeyError && !application && <EmptyState title="No application linked yet">Your HR team can link your account to your person record. Your documents are already available.</EmptyState>}
+      {loading && <p className={QUIET} role="status">{t("Loading your applications…")}</p>}
+      {!loading && !journeyError && !application && <EmptyState title={t("No application linked yet")}>{t("Your HR team can link your account to your person record. Your documents are already available.")}</EmptyState>}
       {application && <>
         <Card>
           <CardContent className="flex flex-col items-start gap-5">
-          <LabelledField label="Application" className="w-full max-w-md">
+          <LabelledField label={t("Application")} className="w-full max-w-md">
             {(id) => <NativeSelect id={id} className="w-full" value={application.id} onChange={e => setSelectedId(e.target.value)}>{applications.map(a => <NativeSelectOption value={a.id} key={a.id}>{a.title} · {a.status}</NativeSelectOption>)}</NativeSelect>}
           </LabelledField>
           <div className="flex flex-col items-start gap-2">
             <h2 className="m-0 text-xl font-medium tracking-tight">{application.title}</h2>
             <StatusBadge status={application.status === "active" ? application.stage : application.status} />
           </div>
-          <h3 className="m-0 text-sm font-medium">Your journey so far</h3>
+          <h3 className="m-0 text-sm font-medium">{t("Your journey so far")}</h3>
           <ol className="m-0 flex list-none flex-col p-0">
-            <TimelineItem title="Application received" at={application.created_at} />
+            <TimelineItem title={t("Application received")} at={application.created_at} />
             {events.filter(e => e.application_id === application.id).map(event => <TimelineItem key={event.id} title={STAGE_LABELS[event.to_stage] || event.to_stage || event.kind.replaceAll("_", " ")} at={event.created_at} />)}
           </ol>
           </CardContent>
@@ -706,47 +705,44 @@ function MyApplicationTab({
         {offers.filter(o => o.application_id === application.id).map(offer => <Card key={offer.id}>
           <CardHeader>
             <PortalCardTitle>{offer.title}</PortalCardTitle>
-            <CardDescription>{offer.contract_type} · {new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(offer.salary_monthly)} gross per month</CardDescription>
+            <CardDescription>{offer.contract_type} · {t("{amount} gross per month", { amount: new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" }).format(offer.salary_monthly) })}</CardDescription>
             <CardAction><StatusBadge status={offer.status} /></CardAction>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
-          {offer.valid_until && <p className={QUIET}>Valid until {formatDate(offer.valid_until)}</p>}
+          {offer.valid_until && <p className={QUIET}>{t("Valid until {date}", { date: formatDate(offer.valid_until) })}</p>}
           {offer.status === "shared" && <form className="flex max-w-xl flex-col gap-4" onSubmit={e => {
             e.preventDefault(); const fields = new FormData(e.currentTarget); const response = fields.get("response");
             if (response !== "accepted" && response !== "declined") return;
-            void action(async () => { await executeCommand({ kind: "respond_offer", offer_id: offer.id, expected_version: offer.version, response, rationale: String(fields.get("rationale") || "Offer response recorded by recipient.").trim() }); }, "Your offer response has been recorded.");
+            void action(async () => { await executeCommand({ kind: "respond_offer", offer_id: offer.id, expected_version: offer.version, response, rationale: String(fields.get("rationale") || "Offer response recorded by recipient.").trim() }); }, t("Your offer response has been recorded."));
           }}>
-            <LabelledField label="Your response">
-              {(id) => <NativeSelect id={id} className="w-full" name="response" required defaultValue=""><NativeSelectOption value="" disabled>Choose a response</NativeSelectOption><NativeSelectOption value="accepted">Accept offer</NativeSelectOption><NativeSelectOption value="declined">Decline offer</NativeSelectOption></NativeSelect>}
+            <LabelledField label={t("Your response")}>
+              {(id) => <NativeSelect id={id} className="w-full" name="response" required defaultValue=""><NativeSelectOption value="" disabled>{t("Choose a response")}</NativeSelectOption><NativeSelectOption value="accepted">{t("Accept offer")}</NativeSelectOption><NativeSelectOption value="declined">{t("Decline offer")}</NativeSelectOption></NativeSelect>}
             </LabelledField>
-            <LabelledField label="Message to HR">
+            <LabelledField label={t("Message to HR")}>
               {(id) => <Textarea id={id} name="rationale" maxLength={2000} className="min-h-24 resize-y" />}
             </LabelledField>
-            <div><Button type="submit" disabled={busy}>Confirm response</Button></div>
+            <div><Button type="submit" disabled={busy}>{t("Confirm response")}</Button></div>
           </form>}
           </CardContent>
         </Card>)}
         <Card>
           <CardHeader>
-            <PortalCardTitle>About AI in our process</PortalCardTitle>
-            <CardDescription>AI helps prepare profile summaries and interview questions. HR reviews suggestions and makes recruitment decisions. You can request human review below.</CardDescription>
+            <PortalCardTitle>{t("About AI in our process")}</PortalCardTitle>
+            <CardDescription>{t("AI helps prepare profile summaries and interview questions. HR reviews suggestions and makes recruitment decisions. You can request human review below.")}</CardDescription>
           </CardHeader>
         </Card>
       </>}
       {employments.length > 0 && <Card>
-        <CardHeader><PortalCardTitle>Your employment history</PortalCardTitle></CardHeader>
+        <CardHeader><PortalCardTitle>{t("Your employment history")}</PortalCardTitle></CardHeader>
         <CardContent>
-          <ul className={LIST}>{employments.map(period => <li className={ROW} key={period.id}><div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-[15px] font-medium">{period.role}</h3><p className={QUIET}>{period.matricule} · {formatDate(period.start_date)}{period.end_date ? ` to ${formatDate(period.end_date)}` : " onwards"}</p></div><StatusBadge status={period.status} /></li>)}</ul>
+          <ul className={LIST}>{employments.map(period => <li className={ROW} key={period.id}><div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-[15px] font-medium">{period.role}</h3><p className={QUIET}>{period.matricule} · {period.end_date ? t("{start} to {end}", { start: formatDate(period.start_date), end: formatDate(period.end_date) }) : t("{start} onwards", { start: formatDate(period.start_date) })}</p></div><StatusBadge status={period.status} /></li>)}</ul>
         </CardContent>
       </Card>}
       <Card>
         <CardHeader>
-          <PortalCardTitle>Your rights</PortalCardTitle>
+          <PortalCardTitle>{t("Your rights")}</PortalCardTitle>
           <CardDescription>
-            Request human re-review of any AI-assisted step, or exercise your
-            GDPR rights: access, rectification, erasure, portability, and the
-            right to express your point of view (Art. 22(3)). We respond without
-            detriment to your application.
+            {t("Request human re-review of any AI-assisted step, or exercise your GDPR rights: access, rectification, erasure, portability, and the right to express your point of view (Art. 22(3)). We respond without detriment to your application.")}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -766,32 +762,32 @@ function MyApplicationTab({
                 });
               if (error) throw error;
               form.reset();
-            }, "Request sent. Our HR team will review it.");
+            }, t("Request sent. Our HR team will review it."));
           }}
         >
           <div className="grid gap-4 @xl:grid-cols-2">
-            <LabelledField label="Request type">
+            <LabelledField label={t("Request type")}>
               {(id) => <NativeSelect id={id} className="w-full" name="kind" defaultValue="human_review">
-                <NativeSelectOption value="human_review">Human re-review of an AI-assisted step</NativeSelectOption>
-                <NativeSelectOption value="viewpoint">Express my point of view</NativeSelectOption>
-                <NativeSelectOption value="rectification">Rectify my data</NativeSelectOption>
-                <NativeSelectOption value="portability">Portability of my data</NativeSelectOption>
-                <NativeSelectOption value="erasure">Erase my data</NativeSelectOption>
+                <NativeSelectOption value="human_review">{t("Human re-review of an AI-assisted step")}</NativeSelectOption>
+                <NativeSelectOption value="viewpoint">{t("Express my point of view")}</NativeSelectOption>
+                <NativeSelectOption value="rectification">{t("Rectify my data")}</NativeSelectOption>
+                <NativeSelectOption value="portability">{t("Portability of my data")}</NativeSelectOption>
+                <NativeSelectOption value="erasure">{t("Erase my data")}</NativeSelectOption>
               </NativeSelect>}
             </LabelledField>
-            <LabelledField label="Message">
+            <LabelledField label={t("Message")}>
               {(id) => <Textarea
                 id={id}
                 name="message"
                 maxLength={3000}
                 className="min-h-24 resize-y"
-                placeholder="Tell us what you'd like reviewed or corrected…"
+                placeholder={t("Tell us what you'd like reviewed or corrected…")}
               />}
             </LabelledField>
           </div>
           <div>
             <Button type="submit" disabled={busy}>
-              Send request to HR
+              {t("Send request to HR")}
             </Button>
           </div>
         </form>

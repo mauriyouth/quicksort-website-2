@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime, formatNumber, locale, t } from "@quicksort/i18n";
 import type { Blocker, Invoice, InvoiceStatus, ProviderId, RowWarning } from "./types";
 
 export type StatusLabel = "Draft" | "Validated" | "Overdue" | "Paid" | "Canceled";
@@ -14,6 +15,21 @@ export function invoiceStatusLabel(status: InvoiceStatus, dueDate: string | null
   return dueDate && dueDate.slice(0, 10) < parisToday() ? "Overdue" : "Validated";
 }
 
+const STATUS_TEXT: Record<string, () => string> = {
+  Draft: () => t("Draft||invoice"),
+  Validated: () => t("Validated||invoice"),
+  Overdue: () => t("Overdue||invoice"),
+  Paid: () => t("Paid||invoice"),
+  Canceled: () => t("Canceled||invoice"),
+  "To invoice": () => t("To invoice||status"),
+};
+/** The words shown for a status label (labels stay English: they are compared in code). */
+export function statusText(label: string): string {
+  const notIn = label.match(/^Draft \(not in (.+)\)$/);
+  if (notIn) return t("Draft (not in {provider})", { provider: notIn[1] });
+  return STATUS_TEXT[label]?.() ?? label;
+}
+
 export const PROVIDER_NAMES: Record<ProviderId, string> = { qonto: "Qonto", pennylane: "Pennylane" };
 export const providerName = (id: string | null | undefined): string => PROVIDER_NAMES[id as ProviderId] ?? PROVIDER_NAMES.qonto;
 
@@ -24,18 +40,18 @@ export function invoiceRowLabel(inv: Pick<Invoice, "status" | "due_date" | "prov
 }
 
 export function sourceLabel(source: Invoice["source"], provider?: string): string {
-  return source === "cra" ? "CRA" : `${providerName(provider)} import`;
+  return source === "cra" ? t("CRA") : t("{provider} import", { provider: providerName(provider) });
 }
 
 const BLOCKERS: Record<Blocker | RowWarning, (provider: string) => string> = {
-  client_not_linked: (p) => `Link this client to ${p}`,
-  no_pricing_line: () => "Pick a pricing line on the staffing",
-  no_rate: () => "No TJM for these dates",
-  product_not_linked: (p) => `Link this pricing line to a ${p} service`,
-  cra_incomplete: () => "CRA has unfilled working days",
+  client_not_linked: (p) => t("Link this client to {provider}", { provider: p }),
+  no_pricing_line: () => t("Pick a pricing line on the staffing"),
+  no_rate: () => t("No TJM for these dates"),
+  product_not_linked: (p) => t("Link this pricing line to a {provider} service", { provider: p }),
+  cra_incomplete: () => t("CRA has unfilled working days"),
 };
 export function blockerLabel(blocker: Blocker | RowWarning | string, provider?: string): string {
-  return BLOCKERS[blocker as Blocker]?.(providerName(provider)) ?? "This draft cannot be created yet";
+  return BLOCKERS[blocker as Blocker]?.(providerName(provider)) ?? t("This draft cannot be created yet");
 }
 
 // fr-FR groups thousands with a narrow no-break space (U+202F), which reads
@@ -44,41 +60,41 @@ const widen = (s: string) => s.replace(/ /g, " ");
 
 export function money(value: number | string | null | undefined, currency = "EUR"): string {
   const n = Number(value ?? 0);
-  return widen(new Intl.NumberFormat("fr-FR", { style: "currency", currency: currency || "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return widen(new Intl.NumberFormat(locale, { style: "currency", currency: currency || "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 })
     .format(Number.isFinite(n) ? n : 0));
 }
 
 /** Daily rates read in whole euros (650 €); cents only when there are any. */
 export function rate(value: number): string {
-  return widen(new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 })
+  return widen(new Intl.NumberFormat(locale, { style: "currency", currency: "EUR", minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 })
     .format(value));
 }
 
 export function days(n: number): string {
-  return `${Number.isInteger(n) ? n : n.toFixed(1)} j`;
+  return t("{days} j||days", { days: formatNumber(n, { minimumFractionDigits: Number.isInteger(n) ? 0 : 1, maximumFractionDigits: 1 }) });
 }
 
 export function shortDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "—" : formatDate(d);
 }
 
 export function dateTime(iso: string | null | undefined): string {
-  if (!iso) return "never";
+  if (!iso) return t("never");
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? "—" : formatDateTime(d, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 export function monthLabel(month: string | null | undefined): string {
   if (!month) return "—";
   const d = new Date(`${month.slice(0, 7)}-01T12:00:00`);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "—" : formatDate(d, { month: "long", year: "numeric" });
 }
 
 // Row click/Enter opens the invoice; clicks on the row's own links and controls keep their action.
 export function rowOpener(open: () => void, disabled = false) {
-  const inControl = (t: EventTarget) => t instanceof Element && !!t.closest("a, button, input, select, textarea, label");
+  const inControl = (el: EventTarget) => el instanceof Element && !!el.closest("a, button, input, select, textarea, label");
   return {
     tabIndex: 0,
     onClick: (e: { target: EventTarget }) => { if (!disabled && !inControl(e.target)) open(); },

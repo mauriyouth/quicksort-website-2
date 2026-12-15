@@ -1,3 +1,4 @@
+import { t } from "@quicksort/i18n";
 import { unzipSync } from "fflate";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { parsePayslipText, type ParsedPayslip, type UnreadablePayslip } from "./parse.ts";
@@ -30,10 +31,10 @@ async function pageOneText(bytes: Uint8Array): Promise<string[]> {
 }
 
 async function readPdf(fileName: string, bytes: Uint8Array): Promise<ParsedPayslip | UnreadablePayslip> {
-  if (!isPdf(bytes)) return { fileName, error: "Not a PDF" };
-  if (bytes.length > MAX_PDF_BYTES) return { fileName, error: "PDF is larger than the 10 MB limit." };
+  if (!isPdf(bytes)) return { fileName, error: t("Not a PDF") };
+  if (bytes.length > MAX_PDF_BYTES) return { fileName, error: t("PDF is larger than the 10 MB limit.") };
   let items: string[];
-  try { items = await pageOneText(bytes); } catch { return { fileName, error: "The PDF could not be read." }; }
+  try { items = await pageOneText(bytes); } catch { return { fileName, error: t("The PDF could not be read.") }; }
   const parsed = parsePayslipText(items, fileName);
   if ("error" in parsed) return { fileName, error: parsed.error };
   return { ...parsed, sha256: await sha256(bytes), bytes };
@@ -50,25 +51,25 @@ function unpack(file: { name: string; bytes: Uint8Array }): { name: string; byte
         if (entry.name.endsWith("/") || entry.name.split(/[\\/]/).includes("..") || /^([\\/]|[a-zA-Z]:)/.test(entry.name)) return false;
         if (entry.originalSize > MAX_PDF_BYTES) { tooBig.add(entry.name); return false; }
         total += entry.originalSize;
-        if (total > MAX_ZIP_BYTES) throw new Error("The zip expands to more than the 100 MB limit.");
+        if (total > MAX_ZIP_BYTES) throw new Error(t("The zip expands to more than the 100 MB limit."));
         return true;
       },
     });
   } catch (error) {
-    if (error instanceof Error && error.message.includes("100 MB")) throw error;
-    return [{ name: file.name, bytes: file.bytes, error: "The zip could not be opened." }];
+    if (error instanceof Error && error.message.includes("100 M")) throw error;
+    return [{ name: file.name, bytes: file.bytes, error: t("The zip could not be opened.") }];
   }
   return [
     ...Object.entries(unzipped).map(([name, bytes]) => ({ name: baseName(name), bytes })),
-    ...[...tooBig].map((name) => ({ name: baseName(name), bytes: new Uint8Array(), error: "PDF is larger than the 10 MB limit." })),
+    ...[...tooBig].map((name) => ({ name: baseName(name), bytes: new Uint8Array(), error: t("PDF is larger than the 10 MB limit.") })),
   ];
 }
 
 /** Reads uploaded PDFs and zips of PDFs. Per-file problems come back as rows; whole-drop limits throw. */
 export async function readPayslipDrop(files: { name: string; bytes: Uint8Array }[]): Promise<(ParsedPayslip | UnreadablePayslip)[]> {
-  if (files.length > MAX_FILES) throw new Error(`Too many files: a drop is limited to ${MAX_FILES} files.`);
+  if (files.length > MAX_FILES) throw new Error(t("Too many files: a drop is limited to {max} files.", { max: MAX_FILES }));
   const entries = files.flatMap(unpack);
-  if (entries.length > MAX_FILES) throw new Error(`Too many files: a drop is limited to ${MAX_FILES} files.`);
+  if (entries.length > MAX_FILES) throw new Error(t("Too many files: a drop is limited to {max} files.", { max: MAX_FILES }));
   const rows: (ParsedPayslip | UnreadablePayslip)[] = [];
   for (const entry of entries) {
     rows.push(entry.error ? { fileName: entry.name, error: entry.error } : await readPdf(entry.name, entry.bytes));

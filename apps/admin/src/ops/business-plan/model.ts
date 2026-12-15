@@ -13,6 +13,7 @@
  * months, come from the hypotheses: there is no ledger to read them from.
  */
 
+import { formatNumber, t, tn } from "@quicksort/i18n";
 import { workingCalendar, type WorkingCalendar } from "./calendar.ts";
 
 export type Hypotheses = {
@@ -366,93 +367,95 @@ export function planRows(r: PlanResult): PlanRow[] {
     ({ kind, label, values, total: total === undefined ? sum(values) : total });
   const sec = (label: string): PlanRow => ({ kind: "section", label, values: [], total: null });
   return [
-    line("line", "Nb de consultants staffés", S.cons, S.cons[last] ?? 0),
-    sec("Revenus"),
-    { ...line("key", "Chiffre d’affaires", S.ca), key: "ca" },
-    sec("Coûts de production"),
-    { ...line("line", "Freelances", S.free), key: "free" },
-    line("line", "Salaires chargés consultants", S.sal.map((v, i) => v + S.cotc[i])),
-    { ...line("sub", "— dont salaires bruts consultants", S.sal), key: "sal" },
-    { ...line("sub", "— dont inter-contrats", S.inter), key: "inter" },
-    { ...line("sub", "— dont cotisations sociales consultants", S.cotc), key: "cotc" },
-    line("line", "Provision congés payés consultants", S.cpc),
-    line("total", "Total coûts de production", S.prod),
-    sec("Charges variables"),
-    line("line", "Commission factor", S.fac),
-    line("line", "Primes IC", S.pic),
-    line("line", "Primes chasseurs", S.ch),
-    line("total", "Total charges variables", S.varr),
-    line("key", "Gross margin (marge brute)", S.mb),
-    line("pct", "Taux de marge brute", S.mbp, T.mbPct),
-    sec("Charges fixes"),
-    line("line", "Salaires chargés structure", S.fs.map((v, i) => v + S.cots[i])),
-    { ...line("sub", "— dont salaires bruts structure", S.fs), key: "fs" },
-    { ...line("sub", "— dont cotisations sociales structure", S.cots), key: "cots" },
-    line("line", "Provision congés payés structure", S.cps),
-    line("line", "Salaire chargé président", S.fpr),
-    { ...line("line", "Loyer et locaux", S.fl), key: "loyer" },
-    { ...line("line", "Outils, cloud et licences IA", S.fo), key: "outils" },
-    { ...line("line", "Marketing, événements et réceptions", S.fm), key: "marketing" },
-    { ...line("line", "Honoraires (comptable, juridique)", S.fh), key: "honoraires" },
-    { ...line("line", "Frais de déplacement", S.fdp), key: "deplacements" },
-    { ...line("line", "Divers", S.fd), key: "divers" },
-    line("total", "Total charges fixes", S.fix),
-    line("key", "EBITDA (EBE)", S.eb),
-    line("pct", "Taux d’EBITDA (EBE / CA)", S.ebp, T.ebPct),
-    line("line", "Dotations aux amortissements et provisions", S.da),
-    line("key", "EBIT (résultat d’exploitation)", S.ex),
-    line("pct", "Marge d’exploitation (EBIT / CA)", S.exp, T.exPct),
-    sec("Indicateurs ESN"),
-    { ...line("pct", "TACI (taux d’activité congés inclus)", S.taci, T.taci), indicator: true },
-    { ...line("pct", "TACE (taux d’activité congés exclus)", S.tace, T.tace), indicator: true },
-    { ...line("pct", "Taux d’intercontrat", S.itc, T.itc), indicator: true },
-    { ...line("line", "TJM moyen réalisé", S.tjmR, T.tjmR), indicator: true },
-    { ...line("line", "CJM (coût journalier moyen)", S.cjm, T.cjm), indicator: true },
-    { ...line("line", "Marge par jour facturé", S.mj, T.mj), indicator: true },
-    { ...line("pct", "Taux de structure", S.ts, T.ts), indicator: true },
-    { ...line("line", "CA par consultant", S.cac, T.cac), indicator: true },
+    line("line", t("Staffed consultants"), S.cons, S.cons[last] ?? 0),
+    sec(t("Income")),
+    { ...line("key", t("Revenue"), S.ca), key: "ca" },
+    sec(t("Production costs")),
+    { ...line("line", t("Freelancers"), S.free), key: "free" },
+    line("line", t("Consultants' loaded salaries"), S.sal.map((v, i) => v + S.cotc[i])),
+    { ...line("sub", t("— of which consultants' gross salaries"), S.sal), key: "sal" },
+    { ...line("sub", t("— of which inter-contract"), S.inter), key: "inter" },
+    { ...line("sub", t("— of which consultants' social charges"), S.cotc), key: "cotc" },
+    line("line", t("Consultants' paid-leave provision"), S.cpc),
+    line("total", t("Total production costs"), S.prod),
+    sec(t("Variable costs")),
+    line("line", t("Factoring commission"), S.fac),
+    line("line", t("Sales rep bonuses"), S.pic),
+    line("line", t("Recruiter bonuses"), S.ch),
+    line("total", t("Total variable costs"), S.varr),
+    line("key", t("Gross margin"), S.mb),
+    line("pct", t("Gross margin rate"), S.mbp, T.mbPct),
+    sec(t("Fixed costs")),
+    line("line", t("Overhead loaded salaries"), S.fs.map((v, i) => v + S.cots[i])),
+    { ...line("sub", t("— of which overhead gross salaries"), S.fs), key: "fs" },
+    { ...line("sub", t("— of which overhead social charges"), S.cots), key: "cots" },
+    line("line", t("Overhead paid-leave provision"), S.cps),
+    line("line", t("President's loaded salary"), S.fpr),
+    { ...line("line", t("Rent and premises"), S.fl), key: "loyer" },
+    { ...line("line", t("Tools, cloud and AI licences"), S.fo), key: "outils" },
+    { ...line("line", t("Marketing, events and hospitality"), S.fm), key: "marketing" },
+    { ...line("line", t("Fees (accounting, legal)"), S.fh), key: "honoraires" },
+    { ...line("line", t("Travel expenses"), S.fdp), key: "deplacements" },
+    { ...line("line", t("Miscellaneous"), S.fd), key: "divers" },
+    line("total", t("Total fixed costs"), S.fix),
+    line("key", t("EBITDA"), S.eb),
+    line("pct", t("EBITDA margin (EBITDA / revenue)"), S.ebp, T.ebPct),
+    line("line", t("Depreciation, amortisation and provisions"), S.da),
+    line("key", t("EBIT"), S.ex),
+    line("pct", t("Operating margin (EBIT / revenue)"), S.exp, T.exPct),
+    sec(t("Consulting KPIs")),
+    { ...line("pct", t("TACI (utilisation incl. leave)"), S.taci, T.taci), indicator: true },
+    { ...line("pct", t("TACE (utilisation excl. leave)"), S.tace, T.tace), indicator: true },
+    { ...line("pct", t("Bench rate"), S.itc, T.itc), indicator: true },
+    { ...line("line", t("Average realised daily rate"), S.tjmR, T.tjmR), indicator: true },
+    { ...line("line", t("CJM (average daily cost)"), S.cjm, T.cjm), indicator: true },
+    { ...line("line", t("Margin per billed day"), S.mj, T.mj), indicator: true },
+    { ...line("pct", t("Overhead rate"), S.ts, T.ts), indicator: true },
+    { ...line("line", t("Revenue per consultant"), S.cac, T.cac), indicator: true },
     // Memo: the same charges as the two "dont cotisations" rows above, by item. Not added again.
-    sec("Détail des cotisations sociales (déjà incluses ci-dessus)"),
-    { ...line("line", "URSSAF et retraite", S.cu), key: "cu" },
-    { ...line("line", "Mutuelle", S.cmu), key: "cmu" },
-    { ...line("line", "Tickets restaurant", S.ctr), key: "ctr" },
-    { ...line("line", "Médecine du travail", S.cme), key: "cme" },
-    line("total", "Total cotisations sociales (pour info)", S.cot),
-    sec("Trésorerie"),
-    { ...line("line", "Encaissements clients", S.enc), key: "enc" },
-    { ...line("line", "TVA (effet trésorerie)", S.tva), key: "tva" },
-    line("total", "Trésorerie fin de mois", S.treso, S.treso[last] ?? 0),
+    sec(t("Social charges breakdown (already included above)")),
+    { ...line("line", t("URSSAF and pension"), S.cu), key: "cu" },
+    { ...line("line", t("Health insurance"), S.cmu), key: "cmu" },
+    { ...line("line", t("Meal vouchers"), S.ctr), key: "ctr" },
+    { ...line("line", t("Occupational health"), S.cme), key: "cme" },
+    line("total", t("Total social charges (memo)"), S.cot),
+    sec(t("Cash")),
+    { ...line("line", t("Client collections"), S.enc), key: "enc" },
+    { ...line("line", t("VAT (cash effect)"), S.tva), key: "tva" },
+    line("total", t("Month-end cash"), S.treso, S.treso[last] ?? 0),
   ];
 }
 
 /** Mention for yearly figures built on closed months whose CRA is incomplete ("" when none). */
 export function craIncompleteNote(r: PlanResult): string {
   const n = r.craIncomplete.filter(Boolean).length;
-  return n ? `CRA incomplet sur ${n} mois` : "";
+  return n ? tn(n, "Incomplete CRA for {count} month", "Incomplete CRA for {count} months") : "";
 }
 
-/* ── Formatting (fr-FR, ported from the mockup) ─────────────────────── */
+/* ── Formatting (in the page's language, ported from the mockup) ────── */
 
 const minus = (s: string) => s.replace("-", "−");
 
 /** Whole euros, no unit: "12 345". */
 export function fmt(v: number): string {
-  return minus(Math.round(v).toLocaleString("fr-FR"));
+  return minus(formatNumber(Math.round(v)));
 }
 
 /** Compact euros: "123 k€" or "1,23 M€". */
 export function kEur(v: number): string {
   return Math.abs(v) >= 1e6
-    ? minus((v / 1e6).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })) + " M€"
-    : minus(Math.round(v / 1000).toLocaleString("fr-FR")) + " k€";
+    ? minus(formatNumber(v / 1e6, { minimumFractionDigits: 2, maximumFractionDigits: 2 })) + " M€"
+    : minus(formatNumber(Math.round(v / 1000))) + " k€";
 }
 
-/** Ratio as a percentage: 0.123 → "12,3 %". */
+/** Ratio as a percentage: 0.123 → "12.3%" / "12,3 %". */
 export function pct(v: number): string {
-  return (Number.isFinite(v) ? (v * 100).toFixed(1).replace(".", ",") : "0,0") + " %";
+  const value = formatNumber(Number.isFinite(v) ? v * 100 : 0, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return t("{value}%||percent", { value });
 }
 
-export const MONTH_NAMES = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
+/** Short month names, capitalised (the French dictionary has them lower-case). */
+export const MONTH_NAMES = [t("Jan"), t("Feb"), t("Mar"), t("Apr"), t("May"), t("Jun"), t("Jul"), t("Aug"), t("Sep"), t("Oct"), t("Nov"), t("Dec")].map((s) => s.charAt(0).toUpperCase() + s.slice(1));
 
 /** Parse a stored / typed value ("12,5", 12.5, null) to a number. */
 export function num(value: unknown, fallback = 0): number {

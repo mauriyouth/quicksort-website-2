@@ -4,6 +4,7 @@ import { useSession } from '@clerk/react';
 import { CalendarDays, Clock3, Plus, RefreshCw, Search, Users, MapPin, ArrowUpRight, ArrowLeft, BriefcaseBusiness } from 'lucide-react';
 import { db, errorMessage } from '@quicksort/hr-db';
 import { cn } from 'cn';
+import { formatDate, formatDateTime, formatMoney, formatNumber, t, tn } from '@quicksort/i18n';
 import {
   Button,
   Card,
@@ -50,10 +51,10 @@ import { PaidLeaveAdjust } from './PaidLeaveAdjust';
 import { HiringNeedPage, NEEDS_LIST, needRoute, needUrl } from './HiringNeed';
 export type HrView = 'overview' | 'recruiting' | 'people' | 'journeys';
 const viewTitles: Record<HrView, string> = {
-  overview: 'Overview',
-  recruiting: 'Recruiting',
-  people: 'People',
-  journeys: 'Journeys'
+  overview: t('Overview||hr'),
+  recruiting: t('Recruiting'),
+  people: t('People||hr'),
+  journeys: t('Journeys')
 };
 type OpenPerson = (personId: string, applicationId?: string, employeeId?: string) => void;
 type PageContext = RecordContext & {
@@ -118,11 +119,11 @@ function defaultPersonTab(workspace: Workspace, personId: string): PersonTab {
   return 'profile';
 }
 const CONTRACT_KIND: Record<string, { title: string; group: string; list: string }> = {
-  CDI: { title: 'Employee · CDI', group: 'cdi', list: 'CDI' },
-  CDD: { title: 'Employee · CDD', group: 'cdd', list: 'CDD' },
+  CDI: { title: t('Employee · CDI'), group: 'cdi', list: 'CDI' },
+  CDD: { title: t('Employee · CDD'), group: 'cdd', list: 'CDD' },
   Freelance: { title: 'Freelance', group: 'freelance', list: 'Freelance' },
-  Internship: { title: 'Intern', group: 'interns', list: 'Interns' },
-  Apprenticeship: { title: 'Apprentice', group: 'alternants', list: 'Alternants' }
+  Internship: { title: t('Intern'), group: 'interns', list: t('Interns') },
+  Apprenticeship: { title: t('Apprentice'), group: 'alternants', list: t('Alternants') }
 };
 /**
  * What this person is to Quicksort right now, and the list they belong to:
@@ -133,16 +134,16 @@ export function personKind(workspace: Workspace, personId: string) {
   const employees = workspace.employees.filter(employee => employee.person_id === personId);
   const live = employees.find(employee => employee.status !== 'ended');
   if (live) {
-    const kind = CONTRACT_KIND[live.contract_type] ?? { title: 'Employee', group: 'no_contract', list: 'No contract' };
-    return { title: live.status === 'active' ? kind.title : `${kind.title} · ${label(live.status)}`, live: true, back: { href: `/hr/people?group=${kind.group}`, label: `People · ${kind.list}` } };
+    const kind = CONTRACT_KIND[live.contract_type] ?? { title: t('Employee'), group: 'no_contract', list: t('No contract') };
+    return { title: live.status === 'active' ? kind.title : `${kind.title} · ${label(live.status)}`, live: true, back: { href: `/hr/people?group=${kind.group}`, label: t('People · {group}', { group: kind.list }) } };
   }
-  if (employees.length) return { title: 'Alumni', live: false, back: { href: '/hr/people?group=alumni', label: 'People · Alumni' } };
+  if (employees.length) return { title: t('Alumni'), live: false, back: { href: '/hr/people?group=alumni', label: t('People · Alumni') } };
   const active = workspace.applications.filter(application => application.person_id === personId && application.status === 'active');
   if (active.length) {
     const need = active.length === 1 ? workspace.opportunities.find(opportunity => opportunity.id === active[0].opportunity_id)?.title : '';
-    return { title: active.length > 1 ? `Candidate · ${active.length} applications` : need ? `Candidate · ${need}` : 'Candidate', live: false, back: { href: '/hr/recruiting', label: 'Recruiting · Applications' } };
+    return { title: active.length > 1 ? t('Candidate · {count} applications', { count: active.length }) : need ? t('Candidate · {need}', { need }) : t('Candidate'), live: false, back: { href: '/hr/recruiting', label: t('Recruiting · Applications') } };
   }
-  return { title: 'Talent pool', live: false, back: { href: '/hr/recruiting?recruiting=talent', label: 'Recruiting · Talent pool' } };
+  return { title: t('Talent pool'), live: false, back: { href: '/hr/recruiting?recruiting=talent', label: t('Recruiting · Talent pool') } };
 }
 export function HrWorkspace({
   view,
@@ -219,7 +220,7 @@ export function HrWorkspace({
     if (!personId) return;
     navigate(personUrl(personId, tab, listFilters()));
   };
-  const run: RunCommand = async (input, success = 'Saved.') => {
+  const run: RunCommand = async (input, success = t('Saved.')) => {
     setBusy(true);
     setError('');
     setMessage('');
@@ -236,7 +237,7 @@ export function HrWorkspace({
     try {
       await reload();
     } catch (failure) {
-      setError(`The action was saved, but refreshing failed. ${errorMessage(failure)}`);
+      setError(t('The action was saved, but refreshing failed. {error}', { error: errorMessage(failure) }));
     } finally {
       setBusy(false);
     }
@@ -260,35 +261,35 @@ export function HrWorkspace({
     openProject
   } : null;
   return <div className="flex min-w-0 flex-col gap-6" aria-busy={loading}>
-    {!(selectedPerson && canRecruit) && !(needId && canRecruit) && <PageHeading eyebrow="People operations" title={viewTitles[view]} action={<div className="flex flex-wrap gap-2">
+    {!(selectedPerson && canRecruit) && !(needId && canRecruit) && <PageHeading eyebrow={t('People operations')} title={viewTitles[view]} action={<div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={loading || busy} onClick={() => {
           setLoading(true);
           setError('');
           void reload().catch(failure => setError(errorMessage(failure))).finally(() => setLoading(false));
-        }}><RefreshCw aria-hidden="true" /> Refresh</Button>
-        {canRecruit && <Button variant="pivot" onClick={() => setIntake(true)}><Plus aria-hidden="true" /> Add person</Button>}
-        {!canRecruit && view === 'people' && <Button variant="outline" onClick={() => setMyCra(true)}><CalendarDays aria-hidden="true" /> My CRA</Button>}
+        }}><RefreshCw aria-hidden="true" /> {t('Refresh')}</Button>
+        {canRecruit && <Button variant="pivot" onClick={() => setIntake(true)}><Plus aria-hidden="true" /> {t('Add person||hr')}</Button>}
+        {!canRecruit && view === 'people' && <Button variant="outline" onClick={() => setMyCra(true)}><CalendarDays aria-hidden="true" /> {t('My CRA')}</Button>}
       </div>}>
     </PageHeading>}
     <PageAlerts error={error} message={message} />
     {loading && !workspace ? <Empty>
-      <span role="status">Loading the HR workspace…</span>
+      <span role="status">{t('Loading the HR workspace…')}</span>
     </Empty> : context && (canRecruit || canStaff) ? <>
       {view === 'overview' && !selectedPerson && <Overview context={context} />}
       {view === 'recruiting' && !selectedPerson && (needId && canRecruit ? <HiringNeedPage needId={needId} context={context} /> : <Recruiting context={context} />)}
       {view === 'people' && !selectedPerson && <People context={context} />}
       {view === 'journeys' && !selectedPerson && <Journeys context={context} />}
-      {intake && canRecruit && <Dialog title="Add a person" close={() => setIntake(false)}>
+      {intake && canRecruit && <Dialog title={t('Add a person||hr')} close={() => setIntake(false)}>
         <Intake actorEmail={actorEmail} run={run} busy={busy} positions={context.workspace.opportunities.filter(opportunity => !opportunity.archived_at)} onAdded={warning => {
           setIntake(false);
           if (warning) setError(warning);
         }} />
       </Dialog>}
-      {myCra && <Dialog title="My CRA" className="sm:max-w-5xl" close={() => setMyCra(false)}>
+      {myCra && <Dialog title={t('My CRA')} className="sm:max-w-5xl" close={() => setMyCra(false)}>
         <CraScreen audience="employee" draftOwner={actorEmail} />
       </Dialog>}
       {selectedPerson && canRecruit && <PersonPage person={selectedPerson} context={context} live={selectedLive} alumni={selectedAlumni} applicationCount={selectedApplicationCount} tab={personTab ?? defaultPersonTab(context.workspace, selectedPerson.id)} onNavigate={navigatePersonTab} initialApplication={applicationId} initialEmployment={employeeId} />}
-    </> : !loading && !error && <Empty>This workspace is available to HR and authorized staffing managers.</Empty>}
+    </> : !loading && !error && <Empty>{t('This workspace is available to HR and authorized staffing managers.')}</Empty>}
   </div>;
 }
 function useLastCra(employees: Employee[]) {
@@ -379,12 +380,12 @@ function PersonPage({
   const currentAssignment = context.workspace.assignments.filter(assignment => employees.some(employee => employee.id === assignment.employee_id) && ['reserved', 'confirmed', 'active'].includes(assignment.status) && assignment.start_date <= day && (!assignment.end_date || assignment.end_date >= day)).sort((a, b) => b.allocation_pct - a.allocation_pct)[0];
   const assignmentProject = currentAssignment ? context.workspace.projects.find(project => project.id === currentAssignment.project_id) : undefined;
   const assignmentClient = assignmentProject?.client_id ? context.workspace.clients.find(client => client.id === assignmentProject.client_id) : undefined;
-  const defaultAssignment = assignmentProject ? `${assignmentClient ? `${assignmentClient.name} · ` : ''}${assignmentProject.title}` : 'None';
-  const craTally = lastCra && lastCra.filled > 0 && lastCra.workdays > 0 && lastCra.filled < lastCra.workdays ? `${lastCra.filled % 1 ? lastCra.filled.toFixed(1) : lastCra.filled} / ${lastCra.workdays} days` : '';
-  const craLabel = !lastCra ? '—' : `${new Date(`${lastCra.month}-01T12:00:00`).toLocaleDateString('en-GB', {
+  const defaultAssignment = assignmentProject ? `${assignmentClient ? `${assignmentClient.name} · ` : ''}${assignmentProject.title}` : t('None||hr');
+  const craTally = lastCra && lastCra.filled > 0 && lastCra.workdays > 0 && lastCra.filled < lastCra.workdays ? t('{filled} / {workdays} days', { filled: lastCra.filled % 1 ? formatNumber(lastCra.filled, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : lastCra.filled, workdays: lastCra.workdays }) : '';
+  const craLabel = !lastCra ? '—' : `${formatDate(`${lastCra.month}-01T12:00:00`, {
     month: 'short',
     year: 'numeric'
-  })}${craTally ? ` · ${craTally}` : lastCra.filled > 0 && lastCra.workdays > 0 ? ' · Complete' : ''}`;
+  })}${craTally ? ` · ${craTally}` : lastCra.filled > 0 && lastCra.workdays > 0 ? ` · ${t('Complete')}` : ''}`;
   const stat = 'flex min-w-0 flex-col gap-1';
   return <div className="flex min-w-0 flex-col">
     <header className="mx-auto flex w-full max-w-[1120px] flex-col gap-4 border-b border-border pb-5">
@@ -401,32 +402,32 @@ function PersonPage({
                 <span className={cn('size-1.5 rounded-full', kind.live ? 'bg-success' : 'bg-faint')} aria-hidden="true" />
                 {kind.title}
               </span>
-              {availability !== null && <span>{availability}% available today</span>}
+              {availability !== null && <span>{t('{percent}% available today', { percent: availability })}</span>}
               {person.location && <span className="inline-flex items-center gap-1"><MapPin className="size-3.5" aria-hidden="true" />{person.location}</span>}
-              {person.linkedin_url && <a className="inline-flex items-center gap-1 font-medium text-foreground" href={person.linkedin_url} target="_blank" rel="noopener noreferrer">LinkedIn profile<ArrowUpRight className="size-3" aria-hidden="true" /></a>}
+              {person.linkedin_url && <a className="inline-flex items-center gap-1 font-medium text-foreground" href={person.linkedin_url} target="_blank" rel="noopener noreferrer">{t('LinkedIn profile')}<ArrowUpRight className="size-3" aria-hidden="true" /></a>}
             </div>
           </div>
         </div>
         {/* Candidates and talent pool have no employment yet: no assignment, CRA or leave to show. */}
         {employees.length > 0 && <dl className="m-0 flex flex-wrap gap-x-8 gap-y-3 text-sm">
           <div className={stat}>
-            <dt className="label-mono">Default assignment</dt>
+            <dt className="label-mono">{t('Default assignment')}</dt>
             <dd className="m-0 font-medium">{defaultAssignment}</dd>
           </div>
           <div className={stat}>
-            <dt className="label-mono">Last CRA</dt>
+            <dt className="label-mono">{t('Last CRA')}</dt>
             <dd className="m-0 font-medium">{craLabel}</dd>
           </div>
           {leaveEmployees.length > 0 && <div className={stat}>
-            <dt className="label-mono">CP balance</dt>
+            <dt className="label-mono">{t('CP balance')}</dt>
             <dd className="m-0 flex items-baseline gap-2 font-medium">
-              {balanceError ? 'unavailable' : `${fmtDays(cpLeft)} days`}
-              {leaveEmployee && <Button type="button" variant="link" size="xs" className="text-muted-foreground" onClick={() => setAdjustingLeave(true)}>Adjust</Button>}
+              {balanceError ? t('unavailable') : t('{days} days', { days: fmtDays(cpLeft) })}
+              {leaveEmployee && <Button type="button" variant="link" size="xs" className="text-muted-foreground" onClick={() => setAdjustingLeave(true)}>{t('Adjust')}</Button>}
             </dd>
           </div>}
           {leaveEmployees.length > 0 && <div className={stat}>
-            <dt className="label-mono">RTT balance</dt>
-            <dd className="m-0 font-medium">{balanceError ? 'unavailable' : `${fmtDays(rttLeft)} days`}</dd>
+            <dt className="label-mono">{t('RTT balance')}</dt>
+            <dd className="m-0 font-medium">{balanceError ? t('unavailable') : t('{days} days', { days: fmtDays(rttLeft) })}</dd>
           </div>}
         </dl>}
       </section>
@@ -497,48 +498,48 @@ function Overview({
   const exits = workspace.exits.filter(exit => exit.status === 'open');
   return <>
     <Metrics>
-      <Metric value={active.length} title="Active applications" />
-      <Metric value={arrivals.length} title="Arrivals in the next 30 days" />
-      <Metric value={overdue.length} title="Overdue journey tasks" urgent={overdue.length > 0} />
-      <Metric value={exits.length} title="Open departures" />
+      <Metric value={active.length} title={t('Active applications')} />
+      <Metric value={arrivals.length} title={t('Arrivals in the next 30 days')} />
+      <Metric value={overdue.length} title={t('Overdue journey tasks')} urgent={overdue.length > 0} />
+      <Metric value={exits.length} title={t('Open departures')} />
     </Metrics>
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(260px,1fr)]">
       <div className="flex min-w-0 flex-col gap-6">
-        <Section title="Your action queue" detail="Assigned work, ordered by due date.">
+        <Section title={t('Your action queue')} detail={t('Assigned work, ordered by due date.')}>
           {myTasks.length ? <Queue>
             {myTasks.slice(0, 10).map(task => {
               const employee = workspace.employees.find(item => item.id === task.employee_id);
-              return <QueueRow key={task.id} title={task.title} detail={<>{employee ? personName(workspace, employee.person_id) : 'Employment'} · {label(task.phase)} · Due {date(task.due_date)}</>} action={employee && <Button variant="outline" size="sm" onClick={() => open(employee.person_id, undefined, employee.id)}>Open plan</Button>} />;
+              return <QueueRow key={task.id} title={task.title} detail={<>{employee ? personName(workspace, employee.person_id) : t('Employment')} · {label(task.phase)} · {t('Due {date}', { date: date(task.due_date) })}</>} action={employee && <Button variant="outline" size="sm" onClick={() => open(employee.person_id, undefined, employee.id)}>{t('Open plan')}</Button>} />;
             })}
-          </Queue> : <Empty><CheckMessage />No pending tasks assigned to you.</Empty>}
+          </Queue> : <Empty><CheckMessage />{t('No pending tasks assigned to you.')}</Empty>}
         </Section>
-        <Section title="Offer approvals" detail="Review compensation and the commercial justification before approval.">
+        <Section title={t('Offer approvals')} detail={t('Review compensation and the commercial justification before approval.')}>
           {offers.length ? <Queue>
             {offers.slice(0, 6).map(offer => {
               const application = workspace.applications.find(item => item.id === offer.application_id);
-              return <QueueRow key={offer.id} title={offer.title} detail={<>{application ? personName(workspace, application.person_id) : 'Application'} · {offer.margin_pct.toFixed(1)}% margin · {label(offer.status)}</>} action={application && <Button variant="outline" size="sm" onClick={() => open(application.person_id, application.id)}>Review</Button>} />;
+              return <QueueRow key={offer.id} title={offer.title} detail={<>{application ? personName(workspace, application.person_id) : t('Application')} · {t('{margin}% margin', { margin: formatNumber(offer.margin_pct, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })} · {label(offer.status)}</>} action={application && <Button variant="outline" size="sm" onClick={() => open(application.person_id, application.id)}>{t('Review')}</Button>} />;
             })}
-          </Queue> : <Empty>No offers waiting for approval.</Empty>}
+          </Queue> : <Empty>{t('No offers waiting for approval.')}</Empty>}
         </Section>
       </div>
       <div className="flex min-w-0 flex-col gap-6">
-        <Section title="Upcoming interviews" detail="Send calendar invitations manually after scheduling.">
+        <Section title={t('Upcoming interviews')} detail={t('Send calendar invitations manually after scheduling.')}>
           {interviews.length ? <Queue>
             {interviews.slice(0, 5).map(interview => {
               const application = workspace.applications.find(item => item.id === interview.application_id);
-              return <QueueRow key={interview.id} title={application ? personName(workspace, application.person_id) : 'Application'} detail={<><CalendarDays className="size-3" aria-hidden="true" /> {label(interview.kind)} · {new Date(interview.scheduled_at).toLocaleString()}</>} action={application && <Button variant="outline" size="sm" onClick={() => open(application.person_id, application.id)}>Open</Button>} />;
+              return <QueueRow key={interview.id} title={application ? personName(workspace, application.person_id) : t('Application')} detail={<><CalendarDays className="size-3" aria-hidden="true" /> {label(interview.kind)} · {formatDateTime(interview.scheduled_at)}</>} action={application && <Button variant="outline" size="sm" onClick={() => open(application.person_id, application.id)}>{t('Open')}</Button>} />;
             })}
-          </Queue> : <Empty>No upcoming interviews.</Empty>}
+          </Queue> : <Empty>{t('No upcoming interviews.')}</Empty>}
         </Section>
-        <Section title="Probation and review decisions">
+        <Section title={t('Probation and review decisions')}>
           {reviews.length ? <Queue>
             {reviews.slice(0, 5).map(review => {
               const employee = workspace.employees.find(item => item.id === review.employee_id);
-              return <QueueRow key={review.id} title={employee ? personName(workspace, employee.person_id) : 'Employment'} detail={<>{label(review.kind)} · Due {date(review.due_date)}</>} action={employee && <Button variant="outline" size="sm" onClick={() => open(employee.person_id, undefined, employee.id)}>Review</Button>} />;
+              return <QueueRow key={review.id} title={employee ? personName(workspace, employee.person_id) : t('Employment')} detail={<>{label(review.kind)} · {t('Due {date}', { date: date(review.due_date) })}</>} action={employee && <Button variant="outline" size="sm" onClick={() => open(employee.person_id, undefined, employee.id)}>{t('Review')}</Button>} />;
             })}
-          </Queue> : <Empty>No pending review decisions.</Empty>}
+          </Queue> : <Empty>{t('No pending review decisions.')}</Empty>}
         </Section>
-        <Section title="Documents to renew" detail="Expired, expiring or missing employee documents.">
+        <Section title={t('Documents to renew')} detail={t('Expired, expiring or missing employee documents.')}>
           <DocumentAlertsQueue onOpenPerson={personId => {
             const employee = workspace.employees.find(item => item.person_id === personId && item.status !== 'ended');
             open(personId, undefined, employee?.id);
@@ -558,7 +559,7 @@ function CheckMessage() {
 function SearchField({
   value,
   change,
-  placeholder = 'Search people, skills or roles'
+  placeholder = t('Search people, skills or roles')
 }: {
   value: string;
   change: (value: string) => void;
@@ -628,7 +629,7 @@ function People({
   const groupCount = (value: string) => listed.filter(person => inGroup(person, value)).length;
   const groups = [{
     value: 'all',
-    label: 'Everyone'
+    label: t('Everyone')
   }, {
     value: 'cdi',
     label: 'CDI'
@@ -637,19 +638,19 @@ function People({
     label: 'CDD'
   }, {
     value: 'freelance',
-    label: 'Freelancers'
+    label: t('Freelancers')
   }, {
     value: 'interns',
-    label: 'Interns'
+    label: t('Interns')
   }, {
     value: 'alternants',
-    label: 'Alternants'
+    label: t('Alternants')
   }, {
     value: 'no_contract',
-    label: 'Contract not set'
+    label: t('Contract not set')
   }, {
     value: 'alumni',
-    label: 'Alumni'
+    label: t('Alumni')
   }].filter(group => ['all', 'cdi', 'freelance', 'interns', 'alternants', 'alumni'].includes(group.value) || group.value === filter || groupCount(group.value) > 0);
   const commits = workspace.assignments.filter(assignment => ['reserved', 'confirmed', 'active', 'completed'].includes(assignment.status) && assignment.start_date <= day && (!assignment.end_date || assignment.end_date >= day));
   const employeesOnDate = workspace.employees.filter(activeOn);
@@ -666,10 +667,10 @@ function People({
   const assigningEmployee = workspace.employees.find(employee => employee.id === assigning);
   return <>
     <Metrics>
-      <Metric value={employeesOnDate.length} title="Employed consultants on selected date" />
-      <Metric value={(currentCapacity / 100).toFixed(1)} title="Available full-time capacity" />
-      <Metric value={commits.length} title="Committed project periods" />
-      <Metric value={rolloffs.length} title="Missions ending in the next 30 days" />
+      <Metric value={employeesOnDate.length} title={t('Employed consultants on selected date')} />
+      <Metric value={formatNumber(currentCapacity / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} title={t('Available full-time capacity')} />
+      <Metric value={commits.length} title={t('Committed project periods')} />
+      <Metric value={rolloffs.length} title={t('Missions ending in the next 30 days')} />
     </Metrics>
     <div className="flex flex-wrap items-end justify-between gap-3">
       <SearchField value={query} change={value => {
@@ -678,19 +679,19 @@ function People({
       }} />
       <div className="flex flex-wrap items-end gap-3">
         <UiField className="w-auto gap-1.5">
-          <FieldLabel className="text-xs">Availability date</FieldLabel>
-          <DateField value={day} onChange={setDay} required aria-label="Availability date" />
+          <FieldLabel className="text-xs">{t('Availability date')}</FieldLabel>
+          <DateField value={day} onChange={setDay} required aria-label={t('Availability date')} />
         </UiField>
         <UiField className="w-auto gap-1.5">
-          <FieldLabel htmlFor="hr-capacity-filter" className="text-xs">Capacity</FieldLabel>
+          <FieldLabel htmlFor="hr-capacity-filter" className="text-xs">{t('Capacity')}</FieldLabel>
           <NativeSelect id="hr-capacity-filter" value={capacityFilter} onChange={event => setCapacityFilter(event.target.value)}>
-            <NativeSelectOption value="all">Everyone</NativeSelectOption>
-            <NativeSelectOption value="available">Available capacity</NativeSelectOption>
+            <NativeSelectOption value="all">{t('Everyone')}</NativeSelectOption>
+            <NativeSelectOption value="available">{t('Available capacity')}</NativeSelectOption>
           </NativeSelect>
         </UiField>
       </div>
     </div>
-    <ViewTabs label="People relationship" value={filter} onChange={value => {
+    <ViewTabs label={t('People relationship')} value={filter} onChange={value => {
       setFilter(value);
       update('group', value);
     }} items={groups.map(group => ({ value: group.value, title: group.label, count: groupCount(group.value) }))} />
@@ -698,13 +699,13 @@ function People({
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Person</TableHead>
-            <TableHead>Relationship</TableHead>
-            <TableHead>Available on {date(day)}</TableHead>
-            <TableHead>Commitments</TableHead>
-            <TableHead>Skills</TableHead>
-            <TableHead>Owner</TableHead>
-            {!canRecruit && <TableHead>Staffing</TableHead>}
+            <TableHead>{t('Person')}</TableHead>
+            <TableHead>{t('Relationship')}</TableHead>
+            <TableHead>{t('Available on {date}', { date: date(day) })}</TableHead>
+            <TableHead>{t('Commitments')}</TableHead>
+            <TableHead>{t('Skills')}</TableHead>
+            <TableHead>{t('Owner')}</TableHead>
+            {!canRecruit && <TableHead>{t('Staffing')}</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -727,9 +728,9 @@ function People({
               </TableCell>
               <TableCell>
                 <Tag tone={employee ? 'good' : 'quiet'}>
-                  {({ cdi: 'CDI', cdd: 'CDD', freelance: 'Freelancer', interns: 'Intern', alternants: 'Alternant', no_contract: 'Contract not set' } as Record<string, string>)[stateOf(person)] ?? label(stateOf(person))}
+                  {({ cdi: 'CDI', cdd: 'CDD', freelance: t('Freelancer'), interns: t('Intern'), alternants: t('Alternant'), no_contract: t('Contract not set') } as Record<string, string>)[stateOf(person)] ?? label(stateOf(person))}
                 </Tag>
-                {employee && <Detail>{employee.planned_exit_date ? `Planned exit ${date(employee.planned_exit_date)}` : `Since ${date(employee.start_date)}`}</Detail>}
+                {employee && <Detail>{employee.planned_exit_date ? t('Planned exit {date}', { date: date(employee.planned_exit_date) }) : t('Since {date}', { date: date(employee.start_date) })}</Detail>}
               </TableCell>
               <TableCell className="num">
                 {capacity === null ? '—' : <>{capacity}%<div className="mt-2 h-1.5 w-32 overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -739,27 +740,27 @@ function People({
                   </div></>}
               </TableCell>
               <TableCell>
-                {employee ? periods.length ? periods.map(assignment => <div key={assignment.id}>{workspace.projects.find(project => project.id === assignment.project_id)?.title ?? 'Project'} · {assignment.allocation_pct}%<Detail>{label(assignment.status)} · Ends {assignment.end_date ? date(assignment.end_date) : 'open-ended'}</Detail></div>) : 'No committed project' : '—'}
+                {employee ? periods.length ? periods.map(assignment => <div key={assignment.id}>{workspace.projects.find(project => project.id === assignment.project_id)?.title ?? t('Project')} · {assignment.allocation_pct}%<Detail>{label(assignment.status)} · {t('Ends {date}', { date: assignment.end_date ? date(assignment.end_date) : t('open-ended') })}</Detail></div>) : t('No committed project') : '—'}
               </TableCell>
               <TableCell title={person.skills || undefined}>
-                <div className="max-w-[230px] truncate">{person.skills || 'Not recorded'}</div>
+                <div className="max-w-[230px] truncate">{person.skills || t('Not recorded')}</div>
               </TableCell>
               <TableCell>
-                {person.owner_email || 'Unassigned'}
+                {person.owner_email || t('Unassigned')}
               </TableCell>
               {!canRecruit && <TableCell>
-                {employee && canStaff ? <Button variant="outline" size="sm" onClick={() => setAssigning(employee.id)}>Assign project</Button> : ''}
+                {employee && canStaff ? <Button variant="outline" size="sm" onClick={() => setAssigning(employee.id)}>{t('Assign project')}</Button> : ''}
               </TableCell>}
             </TableRow>;
           })}
         </TableBody>
       </Table>
-    </Card> : <Empty>No people match these filters. Add a person or adjust the search.</Empty>}
-    {!!rolloffs.length && <Section title="Upcoming mission endings" detail="Plan the next assignment before the current commitment ends.">
+    </Card> : <Empty>{t('No people match these filters. Add a person or adjust the search.')}</Empty>}
+    {!!rolloffs.length && <Section title={t('Upcoming mission endings')} detail={t('Plan the next assignment before the current commitment ends.')}>
       <Queue>
         {rolloffs.map(assignment => {
           const employee = workspace.employees.find(item => item.id === assignment.employee_id);
-          return <QueueRow key={assignment.id} title={employee ? personName(workspace, employee.person_id) : 'Consultant'} detail={<>{workspace.projects.find(project => project.id === assignment.project_id)?.title} · {assignment.allocation_pct}% · Ends {date(assignment.end_date)}</>} action={employee && <Button variant="outline" size="sm" onClick={() => setAssigning(employee.id)}>Plan next</Button>} />;
+          return <QueueRow key={assignment.id} title={employee ? personName(workspace, employee.person_id) : t('Consultant')} detail={<>{workspace.projects.find(project => project.id === assignment.project_id)?.title} · {assignment.allocation_pct}% · {t('Ends {date}', { date: date(assignment.end_date) })}</>} action={employee && <Button variant="outline" size="sm" onClick={() => setAssigning(employee.id)}>{t('Plan next')}</Button>} />;
         })}
       </Queue>
     </Section>}
@@ -787,40 +788,40 @@ function Recruiting({
   const openNeeds = workspace.opportunities.filter(opportunity => !opportunity.archived_at);
   const applications = workspace.applications.filter(application => application.status === 'active' && (!opportunityId || application.opportunity_id === opportunityId) && `${personName(workspace, application.person_id)} ${workspace.people.find(person => person.id === application.person_id)?.skills ?? ''}`.toLowerCase().includes(query.toLowerCase()));
   return <>
-    <ViewTabs label="Recruiting views" value={tab} onChange={value => {
+    <ViewTabs label={t('Recruiting views')} value={tab} onChange={value => {
       navigate(value === 'needs' ? NEEDS_LIST : value === 'board' ? '/hr/recruiting' : `/hr/recruiting?recruiting=${value}`, { replace: true });
     }} items={[{
       value: 'board',
-      title: 'Applications',
+      title: t('Applications'),
       count: workspace.applications.filter(item => item.status === 'active').length
     }, {
       value: 'needs',
-      title: 'Hiring needs',
+      title: t('Hiring needs'),
       count: openNeeds.length
     }, {
       value: 'interviews',
-      title: 'Interviews',
+      title: t('Interviews'),
       count: workspace.interviews.filter(item => item.status === 'scheduled').length
     }, {
       value: 'offers',
-      title: 'Offers',
+      title: t('Offers'),
       count: workspace.offers.length
     }, {
       value: 'talent',
-      title: 'Talent pool',
+      title: t('Talent pool'),
       count: talentPool(workspace).length
     }]} />
     {tab === 'board' && <>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <SearchField value={query} change={setQuery} placeholder="Search applications by person or skill" />
-        <NativeSelect aria-label="Hiring need" className="w-full sm:w-64" value={opportunityId} onChange={event => setOpportunityId(event.target.value)}>
-          <NativeSelectOption value="">All hiring needs</NativeSelectOption>
+        <SearchField value={query} change={setQuery} placeholder={t('Search applications by person or skill')} />
+        <NativeSelect aria-label={t('Hiring need')} className="w-full sm:w-64" value={opportunityId} onChange={event => setOpportunityId(event.target.value)}>
+          <NativeSelectOption value="">{t('All hiring needs')}</NativeSelectOption>
           {openNeeds.map(opportunity => <NativeSelectOption key={opportunity.id} value={opportunity.id}>
             {opportunity.title}
           </NativeSelectOption>)}
         </NativeSelect>
       </div>
-      <div className="group/board flex items-stretch gap-2.5 overflow-x-auto pb-3" aria-label="Recruitment stage board" data-dragging={dragId ? '' : undefined}>
+      <div className="group/board flex items-stretch gap-2.5 overflow-x-auto pb-3" aria-label={t('Recruitment stage board')} data-dragging={dragId ? '' : undefined}>
         {stages.map(stage => {
           const stageApplications = applications.filter(application => application.stage === stage);
           const empty = stageApplications.length === 0;
@@ -845,7 +846,7 @@ function Recruiting({
               application_id: application.id,
               expected_version: application.version,
               to_stage: stage
-            }, `${personName(workspace, application.person_id)} moved to ${label(stage)}.`).catch(() => {});
+            }, t('{name} moved to {stage}.', { name: personName(workspace, application.person_id), stage: label(stage) })).catch(() => {});
           }}>
             <h3 className="m-0 flex min-h-11 items-start justify-between gap-2 px-1 pt-1 text-[13px] leading-snug font-medium">
               {label(stage)}
@@ -855,11 +856,11 @@ function Recruiting({
             </h3>
             {(opportunityId ? [{ key: opportunityId, title: '', items: stageApplications }] : [...openNeeds.map(opportunity => ({ key: opportunity.id, title: opportunity.title, items: stageApplications.filter(application => application.opportunity_id === opportunity.id) })), {
               key: '',
-              title: 'Hiring need',
+              title: t('Hiring need'),
               items: stageApplications.filter(application => !openNeeds.some(opportunity => opportunity.id === application.opportunity_id))
             }]).filter(group => group.items.length).map(group => <div key={group.key} className="flex flex-col gap-2.5" role="group" aria-label={group.title || undefined}>
               {group.title && <h4 className="m-0 flex items-baseline justify-between gap-2 px-1 pt-1 text-xs font-medium text-muted-foreground">
-                {group.key ? <button type="button" className="min-w-0 cursor-pointer truncate rounded-sm text-left underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={`Open hiring need · ${group.title}`} onClick={() => navigate(needUrl(group.key))}>{group.title}</button> : <span className="truncate">{group.title}</span>}
+                {group.key ? <button type="button" className="min-w-0 cursor-pointer truncate rounded-sm text-left underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={t('Open hiring need · {title}', { title: group.title })} onClick={() => navigate(needUrl(group.key))}>{group.title}</button> : <span className="truncate">{group.title}</span>}
                 <span className="num font-normal">{group.items.length}</span>
               </h4>}
               {group.items.map(application => {
@@ -882,14 +883,14 @@ function Recruiting({
               }}>
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className={cn(avatarClass, 'size-8')} aria-hidden="true">
-                    {initials(person?.full_name ?? 'Unknown person')}
+                    {initials(person?.full_name ?? t('Unknown person'))}
                   </span>
                   <span className="min-w-0 flex-1">
                     <strong className="block truncate text-sm font-medium">
-                      {person?.full_name ?? 'Unknown person'}
+                      {person?.full_name ?? t('Unknown person')}
                     </strong>
                     {opportunityId && <small className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      {opportunity?.title ?? 'Hiring need'}
+                      {opportunity?.title ?? t('Hiring need')}
                     </small>}
                   </span>
                 </div>
@@ -899,38 +900,38 @@ function Recruiting({
                   const role = position ? [position.title, position.company].filter(Boolean).join(' · ') : '';
                   return role ? <p className="m-0 flex min-w-0 items-center gap-1.5 text-xs text-foreground/80" title={role}>
                     <BriefcaseBusiness className="size-3 flex-none" aria-hidden="true" />
-                    <span className="truncate">{position?.end ? `Previously ${role}` : role}</span>
+                    <span className="truncate">{position?.end ? t('Previously {role}', { role }) : role}</span>
                   </p> : null;
                 })()}
                 {person?.headline && <p className="m-0 line-clamp-2 text-xs leading-normal text-muted-foreground" title={person.headline}>
                   {person.headline}
                 </p>}
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1"><Clock3 className="size-3" aria-hidden="true" />{age} {age === 1 ? 'day' : 'days'} in stage · {label(application.source)}</span>
+                  <span className="inline-flex items-center gap-1"><Clock3 className="size-3" aria-hidden="true" />{tn(age, '{count} day in stage', '{count} days in stage')} · {label(application.source)}</span>
                 </div>
               </div>;
             })}
             </div>)}
             {empty && <div className={cn('flex min-h-14 items-center justify-center rounded-lg border border-dashed border-border px-2 py-3.5 text-center text-xs text-muted-foreground group-data-dragging/board:border-faint', slim ? 'flex-none' : 'flex-1', over && 'text-foreground')}>
-              {dragId ? over ? 'Release to move here' : 'Drop here' : slim ? 'Empty' : 'No candidates'}
+              {dragId ? over ? t('Release to move here') : t('Drop here') : slim ? t('Empty') : t('No candidates')}
             </div>}
           </section>;
         })}
       </div>
-      <p className="m-0 text-xs text-muted-foreground">Drag a candidate onto another stage to move them, or click a card to open the full record.</p>
+      <p className="m-0 text-xs text-muted-foreground">{t('Drag a candidate onto another stage to move them, or click a card to open the full record.')}</p>
     </>}
     {tab === 'needs' && <Requisitions context={context} />}
     {tab === 'talent' && <TalentPool context={context} />}
-    {tab === 'interviews' && <Section title="Interview schedule" detail="Interview status and invitation status are separate facts.">
+    {tab === 'interviews' && <Section title={t('Interview schedule')} detail={t('Interview status and invitation status are separate facts.')}>
       {workspace.interviews.length ? <Card className="py-0">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Person</TableHead>
-              <TableHead>Interview</TableHead>
-              <TableHead>Scheduled</TableHead>
-              <TableHead>Panel</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead>{t('Person')}</TableHead>
+              <TableHead>{t('Interview')}</TableHead>
+              <TableHead>{t('Scheduled')}</TableHead>
+              <TableHead>{t('Panel')}</TableHead>
+              <TableHead>{t('Status')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -944,7 +945,7 @@ function Recruiting({
                   {label(interview.kind)}
                 </TableCell>
                 <TableCell className="num text-[13px]">
-                  {new Date(interview.scheduled_at).toLocaleString()}
+                  {formatDateTime(interview.scheduled_at)}
                 </TableCell>
                 <TableCell>
                   {interview.panel}
@@ -953,25 +954,25 @@ function Recruiting({
                   <Tag>
                     {label(interview.status)}
                   </Tag>
-                  <Detail>Invitation {label(interview.invitation_status)}</Detail>
+                  <Detail>{t('Invitation {status}', { status: label(interview.invitation_status) })}</Detail>
                 </TableCell>
               </TableRow>;
             })}
           </TableBody>
         </Table>
-      </Card> : <Empty>Open an application to schedule its first interview.</Empty>}
+      </Card> : <Empty>{t('Open an application to schedule its first interview.')}</Empty>}
     </Section>}
-    {tab === 'offers' && <Section title="Employment offers" detail="Open the application to draft, approve, share or record a candidate response.">
+    {tab === 'offers' && <Section title={t('Employment offers')} detail={t('Open the application to draft, approve, share or record a candidate response.')}>
       {workspace.offers.length ? <Card className="py-0">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Person</TableHead>
-              <TableHead>Offer</TableHead>
-              <TableHead data-numeric="true">Salary / month</TableHead>
-              <TableHead data-numeric="true">Daily cost / rate</TableHead>
-              <TableHead data-numeric="true">Margin</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead>{t('Person')}</TableHead>
+              <TableHead>{t('Offer')}</TableHead>
+              <TableHead data-numeric="true">{t('Salary / month')}</TableHead>
+              <TableHead data-numeric="true">{t('Daily cost / rate')}</TableHead>
+              <TableHead data-numeric="true">{t('Margin')}</TableHead>
+              <TableHead>{t('Status')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -987,20 +988,20 @@ function Recruiting({
                     {offer.contract_type}
                   </Detail>
                 </TableCell>
-                <TableCell data-numeric="true">€{offer.salary_monthly.toLocaleString()}</TableCell>
-                <TableCell data-numeric="true">€{offer.cjm} / €{offer.target_tjm}</TableCell>
-                <TableCell data-numeric="true">{offer.margin_pct.toFixed(1)}%</TableCell>
+                <TableCell data-numeric="true">{formatMoney(offer.salary_monthly, { maximumFractionDigits: 2, minimumFractionDigits: 0 })}</TableCell>
+                <TableCell data-numeric="true">{formatMoney(offer.cjm, { maximumFractionDigits: 2, minimumFractionDigits: 0 })} / {formatMoney(offer.target_tjm, { maximumFractionDigits: 2, minimumFractionDigits: 0 })}</TableCell>
+                <TableCell data-numeric="true">{formatNumber(offer.margin_pct, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</TableCell>
                 <TableCell>
                   <Tag tone={offer.status === 'accepted' ? 'good' : ''}>
                     {label(offer.status)}
                   </Tag>
-                  <Detail>Delivery {label(offer.delivery_status)}</Detail>
+                  <Detail>{t('Delivery {status}', { status: label(offer.delivery_status) })}</Detail>
                 </TableCell>
               </TableRow>;
             })}
           </TableBody>
         </Table>
-      </Card> : <Empty>No employment offers yet.</Empty>}
+      </Card> : <Empty>{t('No employment offers yet.')}</Empty>}
     </Section>}
   </>;
 }
@@ -1022,20 +1023,20 @@ function TalentPool({ context }: { context: PageContext }) {
   const needle = query.trim().toLowerCase();
   const people = talentPool(workspace).filter(person => !needle || `${person.full_name} ${person.headline} ${person.skills} ${person.location}`.toLowerCase().includes(needle)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const lastApplication = (person: Person) => workspace.applications.filter(application => application.person_id === person.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  return <Section title="Talent pool" detail="People you know who have no open application and were never employed: added without a position, or rejected or withdrawn earlier.">
+  return <Section title={t('Talent pool')} detail={t('People you know who have no open application and were never employed: added without a position, or rejected or withdrawn earlier.')}>
     <SearchField value={query} change={value => {
       setQuery(value);
       navigate(withParam('tq', value), { replace: true });
-    }} placeholder="Search by name, headline, skill or location" />
+    }} placeholder={t('Search by name, headline, skill or location')} />
     {people.length ? <Card className="py-0">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Person</TableHead>
-            <TableHead>Skills</TableHead>
-            <TableHead>Last application</TableHead>
-            <TableHead>Updated</TableHead>
-            <TableHead><span className="sr-only">Actions</span></TableHead>
+            <TableHead>{t('Person')}</TableHead>
+            <TableHead>{t('Skills')}</TableHead>
+            <TableHead>{t('Last application')}</TableHead>
+            <TableHead>{t('Updated')}</TableHead>
+            <TableHead><span className="sr-only">{t('Actions')}</span></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -1051,19 +1052,19 @@ function TalentPool({ context }: { context: PageContext }) {
               </TableCell>
               <TableCell className="text-[13px] whitespace-normal">
                 {last ? <>
-                  {workspace.opportunities.find(opportunity => opportunity.id === last.opportunity_id)?.title ?? 'Hiring need'}
-                  <span className="block text-muted-foreground">{label(last.status)} at {label(last.stage)}{last.reason ? ` · ${last.reason}` : ''}</span>
-                </> : <span className="text-muted-foreground">Never applied</span>}
+                  {workspace.opportunities.find(opportunity => opportunity.id === last.opportunity_id)?.title ?? t('Hiring need')}
+                  <span className="block text-muted-foreground">{t('{status} at {stage}', { status: label(last.status), stage: label(last.stage) })}{last.reason ? ` · ${last.reason}` : ''}</span>
+                </> : <span className="text-muted-foreground">{t('Never applied')}</span>}
               </TableCell>
               <TableCell className="num text-[13px] text-muted-foreground">{date(person.updated_at)}</TableCell>
               <TableCell className="text-right">
-                <Button variant="outline" size="sm" onClick={() => setAdding(person)}>Add to a hiring need</Button>
+                <Button variant="outline" size="sm" onClick={() => setAdding(person)}>{t('Add to a hiring need')}</Button>
               </TableCell>
             </TableRow>;
           })}
         </TableBody>
       </Table>
-    </Card> : <Empty>{needle ? 'Nobody in the talent pool matches this search.' : 'The talent pool is empty. People added without a position, and candidates who were rejected or withdrew, appear here.'}</Empty>}
+    </Card> : <Empty>{needle ? t('Nobody in the talent pool matches this search.') : t('The talent pool is empty. People added without a position, and candidates who were rejected or withdrew, appear here.')}</Empty>}
     {adding && <AddToHiringNeed person={adding} context={context} close={() => setAdding(null)} />}
   </Section>;
 }
@@ -1084,7 +1085,7 @@ function AddToHiringNeed({ person, context, close }: { person: Person; context: 
     setSaving(true);
     setError('');
     try {
-      const result = await run({ kind: 'create_application', person_id: person.id, opportunity_id: need.id, source }, `${person.full_name} added to "${need.title}".`);
+      const result = await run({ kind: 'create_application', person_id: person.id, opportunity_id: need.id, source }, t('{name} added to "{title}".', { name: person.full_name, title: need.title }));
       const applicationId = result?.application_id ?? '';
       // Best-effort: copy the person's filed CV into <year>/<position> on Drive.
       const copied = await copyCv(() => session?.getToken({ template: 'supabase' }) ?? Promise.resolve(null), { personId: person.id, personName: person.full_name, position: { title: need.title, openedAt: need.created_at } });
@@ -1099,38 +1100,38 @@ function AddToHiringNeed({ person, context, close }: { person: Person; context: 
       setSaving(false);
     }
   }
-  return <Dialog title={`Add ${person.full_name} to a hiring need`} close={close}>
+  return <Dialog title={t('Add {name} to a hiring need', { name: person.full_name })} close={close}>
     <div className="flex flex-col gap-4 p-5 sm:p-6">
       {warning ? <>
-        <p role="status" className="m-0 text-sm">The application was created. {warning.text}</p>
+        <p role="status" className="m-0 text-sm">{t('The application was created. {warning}', { warning: warning.text })}</p>
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={close}>Close</Button>
+          <Button variant="outline" onClick={close}>{t('Close')}</Button>
           <Button onClick={() => {
             close();
             open(person.id, warning.applicationId || undefined);
-          }}>Open the application</Button>
+          }}>{t('Open the application')}</Button>
         </div>
       </> : needs.length ? <>
         <UiField className="gap-1.5">
-          <FieldLabel htmlFor="talent-need">Hiring need</FieldLabel>
+          <FieldLabel htmlFor="talent-need">{t('Hiring need')}</FieldLabel>
           <NativeSelect id="talent-need" className="w-full" value={needId} onChange={event => setNeedId(event.target.value)}>
             {needs.map(opportunity => <NativeSelectOption key={opportunity.id} value={opportunity.id}>{opportunity.title}</NativeSelectOption>)}
           </NativeSelect>
         </UiField>
         <UiField className="gap-1.5">
-          <FieldLabel htmlFor="talent-source">Source</FieldLabel>
+          <FieldLabel htmlFor="talent-source">{t('Source')}</FieldLabel>
           <NativeSelect id="talent-source" className="w-full" value={source} onChange={event => setSource(event.target.value)}>
             {['rediscovery', 'referral', 'linkedin', 'career_site', 'job_board', 'spontaneous', 'other'].map(value => <NativeSelectOption key={value} value={value}>{label(value)}</NativeSelectOption>)}
           </NativeSelect>
         </UiField>
         {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" disabled={saving} onClick={close}>Cancel</Button>
-          <Button disabled={saving || busy || !needId} onClick={() => void add()}>{saving ? 'Adding…' : 'Create application'}</Button>
+          <Button variant="outline" disabled={saving} onClick={close}>{t('Cancel')}</Button>
+          <Button disabled={saving || busy || !needId} onClick={() => void add()}>{saving ? t('Adding…') : t('Create application')}</Button>
         </div>
       </> : <>
-        <Empty>No approved or published hiring need is open for this person. Create one under Hiring needs first.</Empty>
-        <div className="flex justify-end"><Button variant="outline" onClick={close}>Close</Button></div>
+        <Empty>{t('No approved or published hiring need is open for this person. Create one under Hiring needs first.')}</Empty>
+        <div className="flex justify-end"><Button variant="outline" onClick={close}>{t('Close')}</Button></div>
       </>}
     </div>
   </Dialog>;
@@ -1148,12 +1149,12 @@ function Requisitions({
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[13px] text-muted-foreground">{listed.length} {archivedView ? 'archived' : 'open'} hiring needs · linked to job posts and clients</span>
-        {(archivedCount > 0 || archivedView) && <Button variant="ghost" size="sm" onClick={() => setArchivedView(value => !value)}>{archivedView ? 'Show open needs' : `Show archived (${archivedCount})`}</Button>}
+        <span className="text-[13px] text-muted-foreground">{archivedView ? t('{count} archived hiring needs · linked to job posts and clients', { count: listed.length }) : t('{count} open hiring needs · linked to job posts and clients', { count: listed.length })}</span>
+        {(archivedCount > 0 || archivedView) && <Button variant="ghost" size="sm" onClick={() => setArchivedView(value => !value)}>{archivedView ? t('Show open needs') : t('Show archived ({count})', { count: archivedCount })}</Button>}
       </div>
-      <Button onClick={() => navigate(needUrl('new'))}><Plus aria-hidden="true" /> Create hiring need</Button>
+      <Button onClick={() => navigate(needUrl('new'))}><Plus aria-hidden="true" /> {t('Create hiring need')}</Button>
     </div>
-    {!listed.length && <Empty>{archivedView ? 'No archived hiring needs.' : 'Hiring starts with an approved need linked to a mission or a justified profile hire.'}</Empty>}
+    {!listed.length && <Empty>{archivedView ? t('No archived hiring needs.') : t('Hiring starts with an approved need linked to a mission or a justified profile hire.')}</Empty>}
     <div className="flex flex-col gap-3">
     {listed.map(opportunity => {
       const job = workspace.jobs.find(item => item.id === opportunity.job_id);
@@ -1168,9 +1169,9 @@ function Requisitions({
                 <h3 className="m-0 text-[15px] font-medium">
                   {opportunity.title}
                 </h3>
-                <small className="text-xs text-muted-foreground">{opportunity.hiring_mode === 'sur_mission' ? 'Client mission' : 'Ahead of demand'} · {opportunity.owner_email || 'Unassigned'} · {active} active of {applications.length} applications{job ? ` · Job post: ${job.title}${job.published ? ' (published)' : ' (draft)'}` : ''}{clients.length ? ` · ${clients.length === 1 ? 'Client' : 'Clients'}: ${clients.map(client => client.name).join(', ')}` : ''}</small>
+                <small className="text-xs text-muted-foreground">{opportunity.hiring_mode === 'sur_mission' ? t('Client mission') : t('Ahead of demand')} · {opportunity.owner_email || t('Unassigned')} · {tn(applications.length, '{active} active of {count} application', '{active} active of {count} applications', { active })}{job ? ` · ${t('Job post: {title}', { title: job.title })} (${job.published ? t('published') : t('draft')})` : ''}{clients.length ? ` · ${clients.length === 1 ? t('Client') : t('Clients')}: ${clients.map(client => client.name).join(', ')}` : ''}</small>
               </div>
-              {opportunity.archived_at ? <Tag tone="quiet">Archived {date(opportunity.archived_at)}</Tag> : <Tag tone={['approved', 'published'].includes(opportunity.status) ? 'good' : 'quiet'}>
+              {opportunity.archived_at ? <Tag tone="quiet">{t('Archived {date}', { date: date(opportunity.archived_at) })}</Tag> : <Tag tone={['approved', 'published'].includes(opportunity.status) ? 'good' : 'quiet'}>
                 {label(opportunity.status)}
               </Tag>}
             </div>
@@ -1196,33 +1197,33 @@ function Journeys({
   const [query, setQuery] = useState('');
   const people = workspace.employees.filter(employee => personName(workspace, employee.person_id).toLowerCase().includes(query.toLowerCase()) && (tab === 'arrivals' ? employee.status !== 'ended' && employee.status !== 'offboarding' && !employee.onboarding_completed_at : tab === 'probation' ? employee.status !== 'ended' && employee.probation_status !== 'confirmed' : tab === 'departures' ? employee.status === 'offboarding' : employee.status === 'ended'));
   return <>
-    <ViewTabs label="Journey phases" value={tab} onChange={setTab} items={[{
+    <ViewTabs label={t('Journey phases')} value={tab} onChange={setTab} items={[{
       value: 'arrivals',
-      title: 'Arrivals and onboarding'
+      title: t('Arrivals and onboarding')
     }, {
       value: 'probation',
-      title: 'Probation'
+      title: t('Probation')
     }, {
       value: 'departures',
-      title: 'Departures'
+      title: t('Departures')
     }, {
       value: 'completed',
-      title: 'Closed periods'
+      title: t('Closed periods')
     }]} />
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <SearchField value={query} change={setQuery} placeholder="Search employee journeys" />
-      <span className="text-[13px] text-muted-foreground">{people.length} employment periods</span>
+      <SearchField value={query} change={setQuery} placeholder={t('Search employee journeys')} />
+      <span className="text-[13px] text-muted-foreground">{tn(people.length, '{count} employment period', '{count} employment periods')}</span>
     </div>
     {people.length ? <Card className="py-0">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Person</TableHead>
-            <TableHead>Employment</TableHead>
-            <TableHead>Checklist</TableHead>
-            <TableHead>Probation</TableHead>
-            <TableHead>Next date</TableHead>
-            <TableHead>Journey</TableHead>
+            <TableHead>{t('Person')}</TableHead>
+            <TableHead>{t('Employment')}</TableHead>
+            <TableHead>{t('Checklist')}</TableHead>
+            <TableHead>{t('Probation')}</TableHead>
+            <TableHead>{t('Next date')}</TableHead>
+            <TableHead>{t('Journey')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -1238,9 +1239,9 @@ function Journeys({
                 <Tag tone={employee.status === 'ended' ? 'quiet' : 'good'}>
                   {label(employee.status)}
                 </Tag>
-                <Detail>Started {date(employee.start_date)}</Detail>
+                <Detail>{t('Started {date}', { date: date(employee.start_date) })}</Detail>
               </TableCell>
-              <TableCell>{tasks.filter(task => task.completed_at).length}/{tasks.length} tasks<Detail>{requiredOpen.length} required remaining</Detail></TableCell>
+              <TableCell>{t('{done}/{total} tasks', { done: tasks.filter(task => task.completed_at).length, total: tasks.length })}<Detail>{t('{count} required remaining', { count: requiredOpen.length })}</Detail></TableCell>
               <TableCell>
                 {label(employee.probation_status)}
                 <Detail>
@@ -1248,16 +1249,16 @@ function Journeys({
                 </Detail>
               </TableCell>
               <TableCell>
-                {exit ? `Exit ${date(exit.exit_date)}` : employee.status === 'preboarding' ? `Arrival ${date(employee.start_date)}` : `Review ${date(workspace.reviews.find(review => review.employee_id === employee.id && review.status === 'scheduled')?.due_date)}`}
+                {exit ? t('Exit {date}', { date: date(exit.exit_date) }) : employee.status === 'preboarding' ? t('Arrival {date}', { date: date(employee.start_date) }) : t('Review {date}', { date: date(workspace.reviews.find(review => review.employee_id === employee.id && review.status === 'scheduled')?.due_date) })}
               </TableCell>
               <TableCell>
-                <Button variant="outline" size="sm" onClick={() => open(employee.person_id, undefined, employee.id)}>Open plan</Button>
+                <Button variant="outline" size="sm" onClick={() => open(employee.person_id, undefined, employee.id)}>{t('Open plan')}</Button>
               </TableCell>
             </TableRow>;
           })}
         </TableBody>
       </Table>
-    </Card> : <Empty>No journeys in this view. New hires automatically start a preboarding plan.</Empty>}
+    </Card> : <Empty>{t('No journeys in this view. New hires automatically start a preboarding plan.')}</Empty>}
   </>;
 }
 function AssignmentDialog({
@@ -1275,9 +1276,9 @@ function AssignmentDialog({
   day: string;
   close: () => void;
 }) {
-  return <Dialog title={`Staff ${personName(workspace, employee.person_id)}`} className="sm:max-w-5xl" close={close}>
+  return <Dialog title={t('Staff {name}', { name: personName(workspace, employee.person_id) })} className="sm:max-w-5xl" close={close}>
     <AssignForm employee={employee} workspace={workspace} run={run} busy={busy} />
-    <Section title="Assignment history">
+    <Section title={t('Assignment history')}>
       <div className="flex flex-col gap-3">
       {workspace.assignments.filter(assignment => assignment.employee_id === employee.id).map(assignment => <Card size="sm" key={assignment.id}>
         <CardContent className="flex flex-col gap-4">
@@ -1286,13 +1287,13 @@ function AssignmentDialog({
             <h3 className="m-0 text-[15px] font-medium">
               {workspace.projects.find(project => project.id === assignment.project_id)?.title}
             </h3>
-            <small className="text-xs text-muted-foreground">{date(assignment.start_date)} to {date(assignment.end_date)} · {assignment.allocation_pct}%</small>
+            <small className="text-xs text-muted-foreground">{t('{start} to {end}', { start: date(assignment.start_date), end: date(assignment.end_date) })} · {assignment.allocation_pct}%</small>
           </div>
           <Tag>
             {label(assignment.status)}
           </Tag>
         </div>
-        {!['completed', 'cancelled'].includes(assignment.status) && <Form run={run} busy={busy} button="End assignment" success="Assignment ended, preserving its history." submit={data => ({
+        {!['completed', 'cancelled'].includes(assignment.status) && <Form run={run} busy={busy} button={t('End assignment')} success={t('Assignment ended, preserving its history.')} submit={data => ({
           kind: 'end_assignment',
           assignment_id: assignment.id,
           expected_version: assignment.version,
@@ -1300,11 +1301,11 @@ function AssignmentDialog({
           rationale: text(data, 'rationale'),
           cancel: checked(data, 'cancel')
         })}>
-          <Field name="end_date" label="Ends" type="date" value={day} min={assignment.start_date} required />
-          <Field name="rationale" label="Reason" required />
+          <Field name="end_date" label={t('Ends')} type="date" value={day} min={assignment.start_date} required />
+          <Field name="rationale" label={t('Reason')} required />
           <UiField orientation="horizontal" className="col-span-full gap-2">
             <Checkbox id={`hr-cancel-${assignment.id}`} name="cancel" value="on" />
-            <FieldLabel htmlFor={`hr-cancel-${assignment.id}`} className="font-normal">Cancel future or proposed period</FieldLabel>
+            <FieldLabel htmlFor={`hr-cancel-${assignment.id}`} className="font-normal">{t('Cancel future or proposed period')}</FieldLabel>
           </UiField>
         </Form>}
         </CardContent>

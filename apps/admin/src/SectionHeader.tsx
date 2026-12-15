@@ -5,35 +5,36 @@
  * active tab's 2px rule sits on the top bar's bottom hairline.
  */
 import { cn } from "cn";
+import { t } from "@quicksort/i18n";
 
 export type SectionTab = { id: string; href: string; label: string };
 
 export const SALES_TABS: SectionTab[] = [
-  { id: "sales-dashboard", href: "/sales", label: "Dashboard" },
-  { id: "sales-pipeline", href: "/sales/pipeline", label: "Pipeline" },
-  { id: "sales-clients", href: "/sales/clients", label: "Clients" },
-  { id: "sales-people", href: "/sales/people", label: "Contacts" },
-  { id: "sales-projects", href: "/sales/projects", label: "Projects" },
-  { id: "sales-invoicing", href: "/sales/invoicing", label: "Invoicing" },
-  { id: "sales-freelancer-invoices", href: "/sales/freelancer-invoices", label: "Freelancer invoices" },
+  { id: "sales-dashboard", href: "/sales", label: t("Dashboard") },
+  { id: "sales-pipeline", href: "/sales/pipeline", label: t("Pipeline") },
+  { id: "sales-clients", href: "/sales/clients", label: t("Clients") },
+  { id: "sales-people", href: "/sales/people", label: t("Contacts") },
+  { id: "sales-projects", href: "/sales/projects", label: t("Projects") },
+  { id: "sales-invoicing", href: "/sales/invoicing", label: t("Invoicing") },
+  { id: "sales-freelancer-invoices", href: "/sales/freelancer-invoices", label: t("Freelancer invoices") },
 ];
 
 export const HR_TABS: SectionTab[] = [
-  { id: "hr-overview", href: "/hr", label: "Overview" },
-  { id: "recruiting", href: "/hr/recruiting", label: "Recruiting" },
-  { id: "hr-opportunities", href: "/hr/recruiting/needs", label: "Opportunities" },
-  { id: "hr-people", href: "/hr/people", label: "People" },
-  { id: "journeys", href: "/hr/journeys", label: "Journeys" },
-  { id: "hr-documents", href: "/hr/documents", label: "Documents" },
-  { id: "hr-payslips", href: "/hr/payslips", label: "Payslips" },
-  { id: "jobs", href: "/hr/jobs", label: "Job posts" },
+  { id: "hr-overview", href: "/hr", label: t("Overview") },
+  { id: "recruiting", href: "/hr/recruiting", label: t("Recruiting") },
+  { id: "hr-opportunities", href: "/hr/recruiting/needs", label: t("Opportunities") },
+  { id: "hr-people", href: "/hr/people", label: t("People") },
+  { id: "journeys", href: "/hr/journeys", label: t("Journeys") },
+  { id: "hr-documents", href: "/hr/documents", label: t("Documents") },
+  { id: "hr-payslips", href: "/hr/payslips", label: t("Payslips") },
+  { id: "jobs", href: "/hr/jobs", label: t("Job posts") },
 ];
 
 export const OPS_TABS: SectionTab[] = [
-  { id: "operations", href: "/operations", label: "Board" },
-  { id: "ops-business-plan", href: "/operations/business-plan", label: "Business plan" },
-  { id: "ops-checks", href: "/operations/checks", label: "Checks" },
-  { id: "ops-admin", href: "/operations/admin", label: "Admin" },
+  { id: "operations", href: "/operations", label: t("Board") },
+  { id: "ops-business-plan", href: "/operations/business-plan", label: t("Business plan") },
+  { id: "ops-checks", href: "/operations/checks", label: t("Checks") },
+  { id: "ops-admin", href: "/operations/admin", label: t("Admin") },
 ];
 
 export function SectionHeader({
@@ -49,7 +50,7 @@ export function SectionHeader({
 }) {
   return (
     <nav
-      aria-label={`${label} sections`}
+      aria-label={t("{label} sections", { label })}
       className="-mb-px flex h-full items-stretch gap-6 overflow-x-auto [scrollbar-width:none]"
     >
       <span className="flex shrink-0 items-center text-sm font-medium text-foreground">{label}</span>

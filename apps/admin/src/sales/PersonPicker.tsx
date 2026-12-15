@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { t } from "@quicksort/i18n";
 import { SearchCombobox } from "../SearchCombobox";
 import type { Person } from "../hr/domain";
 
@@ -29,7 +30,7 @@ export function PersonPicker({
   // Hidden inputs are barred from constraint validation — report "select a
   // person" through the visible field instead.
   useEffect(() => {
-    inputRef.current?.setCustomValidity(value || !required ? "" : "Select a person.");
+    inputRef.current?.setCustomValidity(value || !required ? "" : t("Select a person."));
   }, [value, required]);
 
   return (
@@ -59,9 +60,9 @@ export function PersonPicker({
           onChange("");
           inputRef.current?.focus();
         }}
-        clearLabel="Clear person"
-        placeholder="Search the talent pool…"
-        emptyText={() => "No one in the talent pool matches"}
+        clearLabel={t("Clear person")}
+        placeholder={t("Search the talent pool…")}
+        emptyText={() => t("No one in the talent pool matches")}
         limit={8}
         inputRef={inputRef}
       />

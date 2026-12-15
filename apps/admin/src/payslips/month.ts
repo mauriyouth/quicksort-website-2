@@ -1,3 +1,4 @@
+import { t } from "@quicksort/i18n";
 /** One month of payroll: who was employed, and which payslips are filed for them. Pure, so it is unit-tested. */
 export type StaffEmployment = { person_id: string; full_name: string; matricule: string; start_date?: string | null; end_date: string | null };
 export type FiledPayslipDoc = { id: string; person_id: string; valid_from: string; title: string; file_name: string };
@@ -23,7 +24,7 @@ export function payrollMonth(period: string, staff: StaffEmployment[], payslips:
     const pick = [...during, ...rows].find((e) => realMatricule(e.matricule)) ?? during[0] ?? rows[0];
     return {
       personId,
-      name: pick?.full_name || "Unknown person",
+      name: pick?.full_name || t("Unknown person"),
       matricule: pick?.matricule ?? "",
       employed: during.length > 0,
       payslips: month.filter((p) => p.person_id === personId).sort((a, b) => a.title.localeCompare(b.title)),

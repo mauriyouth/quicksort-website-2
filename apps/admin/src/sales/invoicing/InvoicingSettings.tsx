@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { db, errorMessage } from "@quicksort/hr-db";
 import { cn } from "cn";
+import { t } from "@quicksort/i18n";
 import { Alert, AlertDescription, Field, FieldLabel, Input, NativeSelect, NativeSelectOption, Switch } from "@quicksort-sas/ui";
 import { PageAlerts, SaveBar } from "../../ui";
 import { ConnectionBadge, Hint, SettingsCard, SettingsRow } from "../../settings-ui";
@@ -14,7 +15,7 @@ import type { ClientLink, InvoicingSettings as Settings, PaymentAccount, Product
 type RegieProject = { id: string; title: string; client_id: string; intermediary_client_id: string | null; status: string; lines: string[] };
 
 // invoicing_product_links is not in the generated Database types yet; read it untyped.
-const untyped = () => db() as unknown as { from: (t: string) => { select: (c: string) => PromiseLike<{ data: unknown; error: unknown }> } };
+const untyped = () => db() as unknown as { from: (table: string) => { select: (c: string) => PromiseLike<{ data: unknown; error: unknown }> } };
 const OTHER: Record<ProviderId, ProviderId> = { qonto: "pennylane", pennylane: "qonto" };
 
 /**
@@ -123,14 +124,14 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
         await Promise.all([loadRemote(s), loadLocal()]);
         // Baseline the save bar on the loaded values, not the empty first render.
         setFormKey((k) => k + 1);
-      } catch (e) { setError(errorText(e, "Could not load invoicing settings.")); }
+      } catch (e) { setError(errorText(e, t("Could not load invoicing settings."))); }
     })();
   }, [loadSettings, loadRemote, loadLocal]);
 
   useEffect(() => {
     if (!focus) return;
-    const t = window.setTimeout(() => document.getElementById(focus)?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => document.getElementById(focus)?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    return () => window.clearTimeout(timer);
   }, [focus, projects.length, clients.length]);
 
   const due = Number(dueDays);
@@ -152,13 +153,13 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
         ...(stagingToken.trim() ? { stagingToken: stagingToken.trim() } : {}),
         ...(pennylaneToken.trim() ? { pennylaneToken: pennylaneToken.trim() } : {}),
       });
-      const connecting = [secret.trim() && "Qonto", pennylaneToken.trim() && "Pennylane"].filter(Boolean).join(" and ");
+      const connecting = [secret.trim() && "Qonto", pennylaneToken.trim() && "Pennylane"].filter(Boolean).join(t(" and "));
       const s = await loadSettings();
       await loadRemote(s);
       setFormKey((k) => k + 1);
-      setSaveMessage(connecting ? `${connecting} connected and settings saved.` : "Invoicing settings saved.");
+      setSaveMessage(connecting ? t("{providers} connected and settings saved.", { providers: connecting }) : t("Invoicing settings saved."));
       onSaved();
-    } catch (err) { setSaveError(errorText(err, "Could not save invoicing settings.")); }
+    } catch (err) { setSaveError(errorText(err, t("Could not save invoicing settings."))); }
     finally { setBusy(null); }
   }
 
@@ -177,9 +178,9 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
       const links = await untyped().from("invoicing_client_links").select("*");
       if (links.error) throw new Error(errorMessage(links.error));
       setClientLinks((links.data as ClientLink[] | null) ?? []);
-      setMessage(providerClientId ? `Client linked to ${issuingName}.` : "Client link removed.");
+      setMessage(providerClientId ? t("Client linked to {provider}.", { provider: issuingName }) : t("Client link removed."));
       onSaved();
-    } catch (err) { setError(errorText(err, "Could not save the client link.")); }
+    } catch (err) { setError(errorText(err, t("Could not save the client link."))); }
     finally { setBusy(null); }
   }
 
@@ -192,9 +193,9 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
       const links = await untyped().from("invoicing_product_links").select("*");
       if (links.error) throw new Error(errorMessage(links.error));
       setProductLinks((links.data as ProductLink[] | null) ?? []);
-      setMessage(p ? `Pricing line linked to a ${issuingName} service.` : "Service link removed.");
+      setMessage(p ? t("Pricing line linked to a {provider} service.", { provider: issuingName }) : t("Service link removed."));
       onSaved();
-    } catch (err) { setError(errorText(err, "Could not save the service link.")); }
+    } catch (err) { setError(errorText(err, t("Could not save the service link."))); }
     finally { setBusy(null); }
   }
 
@@ -221,58 +222,58 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
     <div className="flex flex-col gap-4">
       <PageAlerts error={error} message={message} />
 
-      <form onSubmit={save} aria-label="Invoicing settings" className="flex flex-col gap-4">
+      <form onSubmit={save} aria-label={t("Invoicing settings")} className="flex flex-col gap-4">
         <SettingsCard
-          title="Invoicing"
-          description="Which provider issues new invoices, and the defaults every draft starts from."
+          title={t("Invoicing")}
+          description={t("Which provider issues new invoices, and the defaults every draft starts from.")}
         >
-          <SettingsRow label="Issue new invoices with" hint={settings && !connected && !pennylaneConnected ? "Connect Qonto or Pennylane below first." : "Invoices already issued stay with the provider that issued them."}>
-            <NativeSelect name="issue_with" aria-label="Issue new invoices with" className="w-full md:w-64" value={issueWith} onChange={(e) => setIssueWith(e.target.value as ProviderId)} disabled={locked}>
-              <NativeSelectOption value="qonto" disabled={!connected}>Qonto{connected ? "" : " (not connected)"}</NativeSelectOption>
-              <NativeSelectOption value="pennylane" disabled={!pennylaneConnected && !pennylaneToken.trim()}>Pennylane{pennylaneConnected ? "" : " (not connected)"}</NativeSelectOption>
+          <SettingsRow label={t("Issue new invoices with")} hint={settings && !connected && !pennylaneConnected ? t("Connect Qonto or Pennylane below first.") : t("Invoices already issued stay with the provider that issued them.")}>
+            <NativeSelect name="issue_with" aria-label={t("Issue new invoices with")} className="w-full md:w-64" value={issueWith} onChange={(e) => setIssueWith(e.target.value as ProviderId)} disabled={locked}>
+              <NativeSelectOption value="qonto" disabled={!connected}>Qonto{connected ? "" : ` ${t("(not connected)")}`}</NativeSelectOption>
+              <NativeSelectOption value="pennylane" disabled={!pennylaneConnected && !pennylaneToken.trim()}>Pennylane{pennylaneConnected ? "" : ` ${t("(not connected)")}`}</NativeSelectOption>
             </NativeSelect>
           </SettingsRow>
-          <SettingsRow label="Payment terms (days)">
-            <Input name="due_days" aria-label="Payment terms (days)" className="num w-28" type="number" min={1} max={120} value={dueDays} onChange={(e) => setDueDays(e.target.value)} disabled={locked} />
+          <SettingsRow label={t("Payment terms (days)")}>
+            <Input name="due_days" aria-label={t("Payment terms (days)")} className="num w-28" type="number" min={1} max={120} value={dueDays} onChange={(e) => setDueDays(e.target.value)} disabled={locked} />
           </SettingsRow>
-          <SettingsRow label="Invoice CRA from" hint="Months before this one never show up in To invoice.">
-            <Input name="start_month" aria-label="Invoice CRA from" className="w-48" type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} disabled={locked} />
+          <SettingsRow label={t("Invoice CRA from")} hint={t("Months before this one never show up in To invoice.")}>
+            <Input name="start_month" aria-label={t("Invoice CRA from")} className="w-48" type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} disabled={locked} />
           </SettingsRow>
         </SettingsCard>
 
         <SettingsCard
           title="Qonto"
-          description="API credentials from Qonto → Settings → Integrations. The secret key is stored encrypted and never shown again."
-          action={<ConnectionBadge tone={connected ? "ok" : "neutral"}>{settings ? (connected ? "Connected" : "Not connected") : "Checking…"}</ConnectionBadge>}
+          description={t("API credentials from Qonto → Settings → Integrations. The secret key is stored encrypted and never shown again.")}
+          action={<ConnectionBadge tone={connected ? "ok" : "neutral"}>{settings ? (connected ? t("Connected") : t("Not connected")) : t("Checking…")}</ConnectionBadge>}
         >
-          <SettingsRow label="Login">
-            <Input name="login" aria-label="Login" value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="off" placeholder="organisation-slug-1234" disabled={locked} />
+          <SettingsRow label={t("Login")}>
+            <Input name="login" aria-label={t("Login")} value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="off" placeholder="organisation-slug-1234" disabled={locked} />
           </SettingsRow>
-          <SettingsRow label="Secret key" hint="Saving with a new secret key checks it with Qonto first.">
-            <Input name="secret" aria-label="Secret key" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password"
-              placeholder={connected ? "Saved. Type a new key to replace it" : "Paste the secret key"} disabled={locked} />
+          <SettingsRow label={t("Secret key")} hint={t("Saving with a new secret key checks it with Qonto first.")}>
+            <Input name="secret" aria-label={t("Secret key")} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password"
+              placeholder={connected ? t("Saved. Type a new key to replace it") : t("Paste the secret key")} disabled={locked} />
           </SettingsRow>
-          <SettingsRow label="Main account (IBAN)" hint={<span className={accountsError ? "text-destructive" : undefined}>{accountsError || (connected ? "Payments are expected on this account." : "Accounts are listed once Qonto is connected.")}</span>}>
+          <SettingsRow label={t("Main account (IBAN)")} hint={<span className={accountsError ? "text-destructive" : undefined}>{accountsError || (connected ? t("Payments are expected on this account.") : t("Accounts are listed once Qonto is connected."))}</span>}>
             {accounts && accounts.length > 0 ? (
-              <NativeSelect name="iban" aria-label="Main account (IBAN)" className="w-full" value={iban} onChange={(e) => setIban(e.target.value)} disabled={locked}>
-                <NativeSelectOption value="">Choose an account</NativeSelectOption>
+              <NativeSelect name="iban" aria-label={t("Main account (IBAN)")} className="w-full" value={iban} onChange={(e) => setIban(e.target.value)} disabled={locked}>
+                <NativeSelectOption value="">{t("Choose an account")}</NativeSelectOption>
                 {!accounts.some((a) => a.iban === iban) && iban && <NativeSelectOption value={iban}>{iban}</NativeSelectOption>}
                 {accounts.map((a) => <NativeSelectOption key={a.iban} value={a.iban}>{a.name} · {a.iban}</NativeSelectOption>)}
               </NativeSelect>
             ) : (
-              <Input name="iban" aria-label="Main account (IBAN)" className="num" value={iban} onChange={(e) => setIban(e.target.value)} placeholder="FR76…" disabled={locked} />
+              <Input name="iban" aria-label={t("Main account (IBAN)")} className="num" value={iban} onChange={(e) => setIban(e.target.value)} placeholder="FR76…" disabled={locked} />
             )}
           </SettingsRow>
-          <SettingsRow label="Environment">
+          <SettingsRow label={t("Environment")}>
             <label className="flex w-fit items-center gap-2.5 text-sm">
               <Switch name="staging" checked={staging} onCheckedChange={(v) => setStaging(v === true)} disabled={locked} />
-              Use the Qonto sandbox
+              {t("Use the Qonto sandbox")}
             </label>
             {staging && (
               <Field className="gap-1.5">
-                <FieldLabel htmlFor="inv-staging-token">Sandbox staging token</FieldLabel>
+                <FieldLabel htmlFor="inv-staging-token">{t("Sandbox staging token")}</FieldLabel>
                 <Input id="inv-staging-token" name="staging_token" type="password" value={stagingToken} onChange={(e) => setStagingToken(e.target.value)} autoComplete="new-password"
-                  placeholder={connected ? "Saved. Type a new token to replace it" : "Paste the staging token"} disabled={locked} />
+                  placeholder={connected ? t("Saved. Type a new token to replace it") : t("Paste the staging token")} disabled={locked} />
               </Field>
             )}
           </SettingsRow>
@@ -280,21 +281,21 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
 
         <SettingsCard
           title="Pennylane"
-          description="Company API token from Pennylane → Settings → Connectivity → Developers, with the customers, products and customer invoices scopes. It is stored encrypted and never shown again."
-          action={<ConnectionBadge tone={pennylaneConnected ? "ok" : "neutral"}>{settings ? (pennylaneConnected ? "Connected" : "Not connected") : "Checking…"}</ConnectionBadge>}
+          description={t("Company API token from Pennylane → Settings → Connectivity → Developers, with the customers, products and customer invoices scopes. It is stored encrypted and never shown again.")}
+          action={<ConnectionBadge tone={pennylaneConnected ? "ok" : "neutral"}>{settings ? (pennylaneConnected ? t("Connected") : t("Not connected")) : t("Checking…")}</ConnectionBadge>}
         >
-          <SettingsRow label="API token" hint="Saving with a new token checks it with Pennylane first.">
-            <Input name="pennylane_token" aria-label="Pennylane API token" type="password" value={pennylaneToken} onChange={(e) => onPennylaneToken(e.target.value)} autoComplete="new-password"
-              placeholder={pennylaneConnected ? "•••• connected. Type a new token to replace it" : "Paste the API token"} disabled={locked} />
+          <SettingsRow label={t("API token")} hint={t("Saving with a new token checks it with Pennylane first.")}>
+            <Input name="pennylane_token" aria-label={t("Pennylane API token")} type="password" value={pennylaneToken} onChange={(e) => onPennylaneToken(e.target.value)} autoComplete="new-password"
+              placeholder={pennylaneConnected ? t("•••• connected. Type a new token to replace it") : t("Paste the API token")} disabled={locked} />
           </SettingsRow>
         </SettingsCard>
         {saveError && <Alert variant="destructive" role="alert"><AlertDescription>{saveError}</AlertDescription></Alert>}
         <SaveBar
           status={busy === "settings" && (secret.trim() || pennylaneToken.trim())
-            ? `Checking the ${[secret.trim() && "Qonto secret key", pennylaneToken.trim() && "Pennylane token"].filter(Boolean).join(" and ")}…`
+            ? t("Checking the {what}…", { what: [secret.trim() && t("Qonto secret key"), pennylaneToken.trim() && t("Pennylane token")].filter(Boolean).join(t(" and ")) })
             : saveMessage}
-          idleStatus={formValid ? "Unsaved changes" : "Fill in the payment terms (1–120 days), a start month and, for Qonto, the login to save."}
-          saveLabel="Save settings"
+          idleStatus={formValid ? t("Unsaved changes") : t("Fill in the payment terms (1–120 days), a start month and, for Qonto, the login to save.")}
+          saveLabel={t("Save settings")}
           resetKey={formKey}
           saving={busy === "settings"}
           disabled={locked || !formValid}
@@ -308,13 +309,13 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
       </form>
 
       <div id="inv-client-links">
-        <SettingsCard title="Clients" description={`Each billed client (or intermediary) must match a client in ${issuingName}. Its invoice emails come from ${issuingName}.`}>
+        <SettingsCard title={t("Clients")} description={t("Each billed client (or intermediary) must match a client in {provider}. Its invoice emails come from {provider}.", { provider: issuingName })}>
           {!issuingConnected ? (
-            <Hint>Connect {issuingName} to link clients.</Hint>
+            <Hint>{t("Connect {provider} to link clients.", { provider: issuingName })}</Hint>
           ) : !providerClients ? (
-            <Hint>{linksError || `Loading ${issuingName} clients…`}</Hint>
+            <Hint>{linksError || t("Loading {provider} clients…", { provider: issuingName })}</Hint>
           ) : billedClients.length === 0 ? (
-            <Hint>No client is billed on a régie project yet.</Hint>
+            <Hint>{t("No client is billed on a régie project yet.")}</Hint>
           ) : (
             billedClients.map((c) => {
               const link = currentClientLinks.find((l) => l.client_id === c.id);
@@ -325,13 +326,13 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
                   <label htmlFor={`inv-client-${c.id}`} className="text-sm font-medium">{c.name}</label>
                   <div className="flex min-w-0 flex-col gap-1.5">
                     <NativeSelect id={`inv-client-${c.id}`} className="w-full" value={link?.provider_client_id ?? ""} disabled={locked} onChange={(e) => void linkClient(c.id, e.target.value)}>
-                      <NativeSelectOption value="">Not linked</NativeSelectOption>
-                      {missing && <NativeSelectOption value={link.provider_client_id}>{link.provider_client_name || link.provider_client_id} (not found in {issuingName})</NativeSelectOption>}
+                      <NativeSelectOption value="">{t("Not linked")}</NativeSelectOption>
+                      {missing && <NativeSelectOption value={link.provider_client_id}>{t("{service} (not found in {provider})", { service: link.provider_client_name || link.provider_client_id, provider: issuingName })}</NativeSelectOption>}
                       {providerClients.map((q) => (
-                        <NativeSelectOption key={q.id} value={q.id}>{q.name}{q.emails.length ? ` · ${q.emails[0]}` : " · no invoice email"}</NativeSelectOption>
+                        <NativeSelectOption key={q.id} value={q.id}>{q.name}{q.emails.length ? ` · ${q.emails[0]}` : ` · ${t("no invoice email")}`}</NativeSelectOption>
                       ))}
                     </NativeSelect>
-                    {otherLink && <Hint>Also linked in {otherName}: {otherLink.provider_client_name || otherLink.provider_client_id}</Hint>}
+                    {otherLink && <Hint>{t("Also linked in {provider}: {name}", { provider: otherName, name: otherLink.provider_client_name || otherLink.provider_client_id })}</Hint>}
                   </div>
                 </div>
               );
@@ -341,24 +342,24 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
       </div>
 
       <div id="inv-product-links">
-        <SettingsCard title="Services" description={`Each pricing line of a régie project bills as a ${issuingName} service (title, description and VAT come from it).`}>
+        <SettingsCard title={t("Services")} description={t("Each pricing line of a régie project bills as a {provider} service (title, description and VAT come from it).", { provider: issuingName })}>
           {!issuingConnected ? (
-            <Hint>Connect {issuingName} to link services.</Hint>
+            <Hint>{t("Connect {provider} to link services.", { provider: issuingName })}</Hint>
           ) : !products ? (
-            <Hint>{linksError || `Loading ${issuingName} services…`}</Hint>
+            <Hint>{linksError || t("Loading {provider} services…", { provider: issuingName })}</Hint>
           ) : projects.length === 0 ? (
-            <Hint>No régie project yet.</Hint>
+            <Hint>{t("No régie project yet.")}</Hint>
           ) : (
             projects.map((p) => (
               <div className={cn("flex scroll-mt-24 flex-col gap-2 py-4 first:pt-0 last:pb-0", focus === `project-${p.id}` && focused)} key={p.id} id={`project-${p.id}`}>
                 <span className="text-sm font-medium">{p.title}</span>
-                {p.lines.length === 0 && <Hint>No pricing line on this project.</Hint>}
+                {p.lines.length === 0 && <Hint>{t("No pricing line on this project.")}</Hint>}
                 {p.lines.map((name) => {
                   const link = currentProductLinks.find((l) => l.project_id === p.id && l.pricing_line === name);
                   const otherLink = productLinks.find((l) => l.project_id === p.id && l.pricing_line === name && l.provider === OTHER[issuing]);
                   return (
                     <div className="grid gap-2 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:items-center md:gap-8" key={name || "unnamed"}>
-                      <span className="text-sm text-muted-foreground">{name || "Unnamed line"}</span>
+                      <span className="text-sm text-muted-foreground">{name || t("Unnamed line")}</span>
                       {name ? (
                         <div className="flex min-w-0 flex-col gap-1.5">
                           <ServicePicker
@@ -369,10 +370,10 @@ export function InvoicingSettings({ api, focus, onSaved }: { api: InvoicingApi; 
                             disabled={locked}
                             onChange={(id) => void linkProduct(p.id, name, id)}
                           />
-                          {otherLink && <Hint>Also linked in {otherName}: {otherLink.title}</Hint>}
+                          {otherLink && <Hint>{t("Also linked in {provider}: {name}", { provider: otherName, name: otherLink.title })}</Hint>}
                         </div>
                       ) : (
-                        <Hint>Name this pricing line on the project to link it.</Hint>
+                        <Hint>{t("Name this pricing line on the project to link it.")}</Hint>
                       )}
                     </div>
                   );

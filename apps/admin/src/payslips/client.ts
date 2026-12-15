@@ -1,3 +1,4 @@
+import { t } from "@quicksort/i18n";
 import { db, type DocumentRecord } from "@quicksort/hr-db";
 import { uploadDocument } from "../documents/client";
 import { payslipTitle } from "./read.browser";
@@ -81,10 +82,10 @@ export async function fileReviewRow(
   employees: MatchEmployee[],
 ): Promise<DocumentRecord> {
   const file = row.file;
-  if ("error" in file) throw new Error("An unreadable file cannot be filed.");
+  if ("error" in file) throw new Error(t("An unreadable file cannot be filed."));
   const employment = employees.find((e) => e.id === chosen.employeeIdForMatricule) ?? null;
   const replaced = replacedMatricule(file.matricule, employment);
-  if (replaced && !chosen.overwriteConfirmed) throw new Error(`Confirm replacing matricule ${replaced} with ${file.matricule} first.`);
+  if (replaced && !chosen.overwriteConfirmed) throw new Error(t("Confirm replacing matricule {old} with {new} first.", { old: replaced, new: file.matricule }));
   if (employment && chosen.employeeIdForMatricule && employment.matricule !== file.matricule) {
     const { error } = await db().rpc("set_employee_matricule", { employee_id: chosen.employeeIdForMatricule, matricule: file.matricule, request_id: crypto.randomUUID() });
     if (error) throw error;

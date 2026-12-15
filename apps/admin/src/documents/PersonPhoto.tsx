@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Camera, X } from "lucide-react";
 import { cn } from "cn";
 import { db } from "@quicksort/hr-db";
+import { t } from "@quicksort/i18n";
 import { DOCUMENTS_CHANGED, fetchDocumentFile, notifyDocumentsChanged, uploadDocument, type DocumentOwner } from "./client";
 
 /** Formats a browser can decode onto a canvas, so they can be resized. */
@@ -151,8 +152,8 @@ export function PersonPhoto({ personId, name, fallback, className, editable = fa
     event.target.value = "";
     if (!picked) return;
     setError("");
-    if (!PHOTO_TYPES.includes(picked.type)) return setError("Choose a JPEG, PNG or WebP image.");
-    if (picked.size > MAX_SOURCE_BYTES) return setError("This image is too large (20 MB max).");
+    if (!PHOTO_TYPES.includes(picked.type)) return setError(t("Choose a JPEG, PNG or WebP image."));
+    if (picked.size > MAX_SOURCE_BYTES) return setError(t("This image is too large (20 MB max)."));
     const owner: DocumentOwner = { kind: "person", id: personId };
     setProgress(0);
     try {
@@ -160,14 +161,14 @@ export function PersonPhoto({ personId, name, fallback, className, editable = fa
       await uploadDocument(owner, file, { typeCode: "PHOTO", title: `Photo of ${name}`, supersedes: photoId }, setProgress);
       notifyDocumentsChanged(owner);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The photo could not be saved.");
+      setError(reason instanceof Error ? reason.message : t("The photo could not be saved."));
     } finally {
       setProgress(null);
     }
   }
 
   const visual = src
-    ? <img className={`${className} has-photo`} src={src} alt={editable ? "" : `Photo of ${name}`} />
+    ? <img className={`${className} has-photo`} src={src} alt={editable ? "" : t("Photo of {name}", { name })} />
     : <span className={className} aria-hidden="true">{fallback}</span>;
 
   if (!editable) return visual;
@@ -180,8 +181,8 @@ export function PersonPhoto({ personId, name, fallback, className, editable = fa
         className="group/photo relative inline-flex cursor-pointer rounded-xl border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-progress"
         onClick={() => input.current?.click()}
         disabled={busy}
-        aria-label={src ? `Change the photo of ${name}` : `Add a photo of ${name}`}
-        title={src ? "Change photo" : "Add photo"}
+        aria-label={src ? t("Change the photo of {name}", { name }) : t("Add a photo of {name}", { name })}
+        title={src ? t("Change photo") : t("Add photo")}
       >
         {visual}
         <span
@@ -202,7 +203,7 @@ export function PersonPhoto({ personId, name, fallback, className, editable = fa
           role="alert"
         >
           {error}
-          <button type="button" className="inline-flex cursor-pointer border-0 bg-transparent p-0 text-inherit" onClick={() => setError("")} aria-label="Dismiss">
+          <button type="button" className="inline-flex cursor-pointer border-0 bg-transparent p-0 text-inherit" onClick={() => setError("")} aria-label={t("Dismiss")}>
             <X className="size-3.5" aria-hidden="true" />
           </button>
         </span>

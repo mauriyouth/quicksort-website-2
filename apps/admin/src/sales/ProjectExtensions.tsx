@@ -41,6 +41,7 @@ import {
   linesCappedAmount,
   proratedBillableDays,
 } from "./billable-cap";
+import { formatDate, formatNumber, t, tn } from "@quicksort/i18n";
 
 /**
  * Extensions (renewals) of a delivery project (sales.md §14 Phase 2). Each
@@ -73,9 +74,9 @@ export const EXTENSION_STATUS_META: Record<
   string,
   { label: string; color: string }
 > = {
-  planned: { label: "Proposed", color: "#f59e0b" },
-  signed: { label: "Signed", color: "#22c55e" },
-  cancelled: { label: "Cancelled", color: "#64748b" },
+  planned: { label: t("Proposed||extension"), color: "#f59e0b" },
+  signed: { label: t("Signed||extension"), color: "#22c55e" },
+  cancelled: { label: t("Cancelled||extension"), color: "#64748b" },
 };
 
 /** Signed extensions decide the extended end date and added value. */
@@ -91,7 +92,7 @@ const currencySymbol = (code: string) => CURRENCY_SYMBOL[code] || code;
 
 const shortDate = (iso: string | null | undefined) =>
   iso
-    ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
+    ? formatDate(`${iso}T12:00:00`, {
         day: "numeric",
         month: "short",
         year: "numeric",
@@ -168,7 +169,7 @@ function StatusSwitch({
     <div
       className="flex h-10 gap-0.5 rounded-lg bg-muted p-[3px]"
       role="radiogroup"
-      aria-label="Extension status"
+      aria-label={t("Extension status")}
     >
       <button
         type="button"
@@ -178,7 +179,7 @@ function StatusSwitch({
         disabled={disabled}
         onClick={onSigned}
       >
-        Signed
+        {t("Signed||extension")}
       </button>
       <button
         type="button"
@@ -188,7 +189,7 @@ function StatusSwitch({
         disabled={disabled}
         onClick={onProposed}
       >
-        Proposed
+        {t("Proposed||extension")}
       </button>
     </div>
   );
@@ -378,11 +379,11 @@ function LinesEditor({
         className={cn(grid, "hidden px-0.5 text-xs text-muted-foreground @xl/lines:grid")}
         aria-hidden="true"
       >
-        <span>Profile</span>
-        <span>Rate</span>
-        <span>End date</span>
-        <span>Cap / year</span>
-        <span className="text-right">Subtotal</span>
+        <span>{t("Profile")}</span>
+        <span>{t("Rate")}</span>
+        <span>{t("End date")}</span>
+        <span>{t("Cap / year")}</span>
+        <span className="text-right">{t("Subtotal")}</span>
         <span />
       </div>
       {drafts.map((line, i) => {
@@ -415,8 +416,8 @@ function LinesEditor({
           >
             <Input
               className="col-span-2 @xl/lines:col-span-1"
-              aria-label={`Profile ${i + 1} name`}
-              placeholder="Data Engineer"
+              aria-label={t("Profile {n} name", { n: i + 1 })}
+              placeholder={t("Data Engineer")}
               value={line.name}
               maxLength={100}
               disabled={disabled}
@@ -426,7 +427,7 @@ function LinesEditor({
             <InputGroup>
               <InputGroupInput
                 className={NUMBER_INPUT}
-                aria-label={`Profile ${i + 1} daily rate`}
+                aria-label={t("Profile {n} daily rate", { n: i + 1 })}
                 type="number"
                 min="0"
                 step="0.01"
@@ -437,12 +438,12 @@ function LinesEditor({
               />
               <InputGroupAddon align="inline-end">
                 <InputGroupText className="text-[13px] whitespace-nowrap">
-                  {currencySymbol(currency)} / day
+                  {t("{currency} / day", { currency: currencySymbol(currency) })}
                 </InputGroupText>
               </InputGroupAddon>
             </InputGroup>
             <DateField
-              aria-label={`Profile ${i + 1} end date`}
+              aria-label={t("Profile {n} end date", { n: i + 1 })}
               value={line.end_date}
               min={windowStart || undefined}
               max={windowEnd || undefined}
@@ -457,19 +458,19 @@ function LinesEditor({
             <div className="flex min-w-0 flex-col gap-0.5">
               <Input
                 className={NUMBER_INPUT}
-                aria-label={`Profile ${i + 1} yearly billable cap`}
+                aria-label={t("Profile {n} yearly billable cap", { n: i + 1 })}
                 type="number"
                 min="0"
                 step="1"
                 value={line.cap}
-                placeholder="e.g. 210"
+                placeholder={t("e.g. 210")}
                 disabled={disabled}
                 onChange={(e) => set(i, { cap: e.target.value })}
                 onBlur={() => commit(drafts)}
               />
               {capThisYear !== null && (
                 <span className="num text-[11px] whitespace-nowrap text-muted-foreground">
-                  ≈ {Number.isInteger(capThisYear) ? capThisYear : capThisYear.toFixed(1)} d
+                  ≈ {t("{days} d", { days: Number.isInteger(capThisYear) ? capThisYear : formatNumber(capThisYear, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}
                 </span>
               )}
             </div>
@@ -483,11 +484,11 @@ function LinesEditor({
                 variant="ghost"
                 size="icon-sm"
                 className="hover:text-destructive"
-                aria-label={`Remove profile ${i + 1}`}
+                aria-label={t("Remove profile {n}", { n: i + 1 })}
                 title={
                   drafts.length <= 1
-                    ? "An extension needs at least one profile"
-                    : "Remove profile"
+                    ? t("An extension needs at least one profile")
+                    : t("Remove profile")
                 }
                 disabled={disabled || drafts.length <= 1}
                 onClick={() => commit(drafts.filter((_, j) => j !== i))}
@@ -513,7 +514,7 @@ function LinesEditor({
         }
       >
         <Plus data-icon="inline-start" />
-        Add profile
+        {t("Add profile")}
       </Button>
     </div>
   );
@@ -682,7 +683,7 @@ export function ProjectExtensionsSection({
           .single();
         if (result.error) throw result.error;
       },
-      "Extension updated.",
+      t("Extension updated."),
       syncs,
     );
   }
@@ -754,12 +755,12 @@ export function ProjectExtensionsSection({
       !isRegie &&
       (extFixed.trim() === "" || Number.isNaN(Number(extFixed)))
     ) {
-      setError("Enter a forfait amount for the extension.");
+      setError(t("Enter a forfait amount for the extension."));
       return;
     }
     if (isRegie && (addLines.length === 0 || addDaysTotal === 0)) {
       setError(
-        "Add at least one profile line with a rate and an end date inside the extension period.",
+        t("Add at least one profile line with a rate and an end date inside the extension period."),
       );
       return;
     }
@@ -790,7 +791,7 @@ export function ProjectExtensionsSection({
           .single();
         if (result.error) throw result.error;
       },
-      "Extension added.",
+      t("Extension added."),
       status === "signed",
     );
     setAdding(false);
@@ -807,7 +808,7 @@ export function ProjectExtensionsSection({
           .single();
         if (result.error) throw result.error;
       },
-      "Extension updated.",
+      t("Extension updated."),
       next === "signed",
     );
   }
@@ -826,7 +827,7 @@ export function ProjectExtensionsSection({
         .select("id")
         .single();
       if (result.error) throw result.error;
-    }, "Extension deleted.");
+    }, t("Extension deleted."));
   }
 
   /** Push the extension end date onto the project, e.g. after a renewal. */
@@ -844,7 +845,7 @@ export function ProjectExtensionsSection({
         if (result.error) throw result.error;
         onProjectPatched({ end_date: ext.end_date, updated_at: stamp });
       },
-      `Project end date moved to ${shortDate(ext.end_date)}.`,
+      t("Project end date moved to {date}.", { date: shortDate(ext.end_date) }),
     );
   }
 
@@ -864,24 +865,24 @@ export function ProjectExtensionsSection({
     ? [
         {
           label: isRegie
-            ? `Initial · ${Number(estimatedDays ?? 0)} days${profileNames.length ? ` · ${profileNames.join(", ")}` : ""}`
-            : "Initial · Forfait",
+            ? `${t("Initial · {count} days", { count: Number(estimatedDays ?? 0) })}${profileNames.length ? ` · ${profileNames.join(", ")}` : ""}`
+            : t("Initial · Forfait"),
           value: money(baseAmount, currency),
         },
         ...active.map((ext, i) => {
           const proposed = ext.status !== "signed";
-          const suffix = proposed ? " (proposed)" : "";
+          const suffix = proposed ? ` ${t("(proposed)")}` : "";
           if (ext.pricing_model === "regie") {
             const names = extensionLines(ext)
               .map((l) => l.name)
               .filter(Boolean);
             return {
-              label: `Extension ${i + 1}${suffix} · ${Number(ext.estimated_days ?? 0)} days${names.length ? ` · ${names.join(", ")}` : ""}`,
+              label: `${t("Extension {n}", { n: i + 1 })}${suffix} · ${t("{count} days", { count: Number(ext.estimated_days ?? 0) })}${names.length ? ` · ${names.join(", ")}` : ""}`,
               value: money(extensionValue(ext), ext.currency),
             };
           }
           return {
-            label: `Extension ${i + 1}${suffix} · Forfait`,
+            label: `${t("Extension {n}", { n: i + 1 })}${suffix} · ${t("Forfait")}`,
             value: money(Number(ext.amount), ext.currency),
           };
         }),
@@ -893,8 +894,8 @@ export function ProjectExtensionsSection({
     .filter((e) => e.status !== "signed")
     .reduce((sum, e) => sum + extensionValue(e), 0);
   const totalLabel = proposedTotal
-    ? `Signed value · +${money(proposedTotal, currency)} more if proposed extensions are signed`
-    : "Estimated value";
+    ? t("Signed value · +{amount} more if proposed extensions are signed", { amount: money(proposedTotal, currency) })
+    : t("Estimated value");
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -903,11 +904,10 @@ export function ProjectExtensionsSection({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-1">
           <h3 className="m-0 font-heading text-xl leading-tight font-medium tracking-[-0.02em]">
-            Extensions
+            {t("Extensions")}
           </h3>
           <p className="m-0 text-sm text-muted-foreground">
-            Each renewal adds days and carries its own annex. Signing one moves
-            the project end date automatically.
+            {t("Each renewal adds days and carries its own annex. Signing one moves the project end date automatically.")}
           </p>
         </div>
         {!adding && (
@@ -920,17 +920,17 @@ export function ProjectExtensionsSection({
             onClick={openAddForm}
           >
             <Plus data-icon="inline-start" />
-            Add extension
+            {t("Add extension")}
           </Button>
         )}
       </div>
 
       {extensions === null && (
-        <p className="m-0 text-[13px] text-muted-foreground">Loading…</p>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("Loading…")}</p>
       )}
       {extensions !== null && !extensions.length && !adding && (
         <p className="m-0 text-[13px] text-muted-foreground">
-          No extensions yet. Add one when the contract is renewed.
+          {t("No extensions yet. Add one when the contract is renewed.")}
         </p>
       )}
 
@@ -949,12 +949,12 @@ export function ProjectExtensionsSection({
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <ExtensionId index={i + 1 + numberOffset}>
-                <span className="font-semibold">Extension {i + 1}</span>
+                <span className="font-semibold">{t("Extension {n}", { n: i + 1 })}</span>
                 {ext.label && (
                   <span className="truncate text-muted-foreground">{ext.label}</span>
                 )}
                 <span className="text-muted-foreground">
-                  From {shortDate(ext.start_date)}
+                  {t("From {date}", { date: shortDate(ext.start_date) })}
                 </span>
                 <ExtensionBadge status={ext.status} />
               </ExtensionId>
@@ -965,11 +965,11 @@ export function ProjectExtensionsSection({
                     variant="outline"
                     size="xs"
                     disabled={saving || busy}
-                    title="Move the project end date to this extension's end date"
+                    title={t("Move the project end date to this extension's end date")}
                     onClick={() => adoptEndDate(ext)}
                   >
                     <CalendarPlus data-icon="inline-start" />
-                    Extend project to {shortDate(ext.end_date)}
+                    {t("Extend project to {date}", { date: shortDate(ext.end_date) })}
                   </Button>
                 )}
                 {cancelled ? (
@@ -981,7 +981,7 @@ export function ProjectExtensionsSection({
                     onClick={() => setExtensionStatus(ext, "planned")}
                   >
                     <RotateCcw data-icon="inline-start" />
-                    Restore
+                    {t("Restore")}
                   </Button>
                 ) : (
                   <Button
@@ -989,8 +989,8 @@ export function ProjectExtensionsSection({
                     variant="ghost"
                     size="icon-sm"
                     className="hover:text-destructive"
-                    aria-label={`Delete extension ${i + 1 + numberOffset}`}
-                    title="Delete extension"
+                    aria-label={t("Delete extension {n}", { n: i + 1 + numberOffset })}
+                    title={t("Delete extension")}
                     disabled={saving || busy}
                     onClick={() => remove(ext)}
                   >
@@ -1002,7 +1002,7 @@ export function ProjectExtensionsSection({
 
             {!cancelled && (
               <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3.5">
-                <Field label="New end date">
+                <Field label={t("New end date")}>
                   <DateField
                     value={ext.end_date || ""}
                     min={ext.start_date || undefined}
@@ -1012,7 +1012,7 @@ export function ProjectExtensionsSection({
                   />
                 </Field>
                 {extIsRegie ? (
-                  <Field label="Pricing lines" as="div" wide>
+                  <Field label={t("Pricing lines")} as="div" wide>
                     <LinesEditor
                       lines={
                         draftsById[ext.id] ?? toDrafts(extensionLines(ext))
@@ -1025,7 +1025,7 @@ export function ProjectExtensionsSection({
                     />
                   </Field>
                 ) : (
-                  <Field label="Amount">
+                  <Field label={t("Amount")}>
                     <CommitNumber
                       value={
                         ext.fixed_price != null ? Number(ext.fixed_price) : null
@@ -1037,7 +1037,7 @@ export function ProjectExtensionsSection({
                     />
                   </Field>
                 )}
-                <Field label="Status" as="div">
+                <Field label={t("Status")} as="div">
                   <StatusSwitch
                     signed={signed}
                     disabled={saving || busy}
@@ -1071,21 +1071,21 @@ export function ProjectExtensionsSection({
           }}
         >
           <ExtensionId index={(extensions?.length || 0) + 1 + numberOffset}>
-            <span className="font-semibold">New extension</span>
+            <span className="font-semibold">{t("New extension")}</span>
             {fromDate && (
-              <span className="text-muted-foreground">From {shortDate(fromDate)}</span>
+              <span className="text-muted-foreground">{t("From {date}", { date: shortDate(fromDate) })}</span>
             )}
           </ExtensionId>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3.5">
-            <Field label="Label (optional)">
+            <Field label={t("Label (optional)")}>
               <Input
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 maxLength={200}
-                placeholder="Renewal 2026, Phase 2…"
+                placeholder={t("Renewal 2026, Phase 2…")}
               />
             </Field>
-            <Field label="New end date">
+            <Field label={t("New end date")}>
               <DateField
                 value={endDate}
                 min={fromDate || undefined}
@@ -1093,7 +1093,7 @@ export function ProjectExtensionsSection({
               />
             </Field>
             {isRegie ? (
-              <Field label="Pricing lines" as="div" wide>
+              <Field label={t("Pricing lines")} as="div" wide>
                 <LinesEditor
                   lines={lineDrafts}
                   windowStart={fromDate || null}
@@ -1104,7 +1104,7 @@ export function ProjectExtensionsSection({
                 />
               </Field>
             ) : (
-              <Field label="Forfait">
+              <Field label={t("Forfait")}>
                 <Input
                   type="number"
                   className={NUMBER_INPUT}
@@ -1115,7 +1115,7 @@ export function ProjectExtensionsSection({
                 />
               </Field>
             )}
-            <Field label="Status" as="div">
+            <Field label={t("Status")} as="div">
               <StatusSwitch
                 signed={status === "signed"}
                 onSigned={() => setStatus("signed")}
@@ -1123,20 +1123,19 @@ export function ProjectExtensionsSection({
               />
             </Field>
           </div>
-          <Field label="Notes">
+          <Field label={t("Notes")}>
             <Textarea
               className="min-h-16 text-sm md:text-sm"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               maxLength={5000}
-              placeholder="Renewal terms, indexation…"
+              placeholder={t("Renewal terms, indexation…")}
             />
           </Field>
           {isRegie && (
             <div className="flex items-baseline justify-between gap-2 text-[13px] text-muted-foreground tabular-nums">
               <span>
-                Extension value · {addLines.length} profile
-                {addLines.length === 1 ? "" : "s"} · {addDaysTotal} days
+                {t("Extension value")} · {tn(addLines.length, "{count} profile", "{count} profiles")} · {t("{count} days", { count: addDaysTotal })}
               </span>
               <strong className="num font-medium text-foreground">
                 {money(addAmount, currency)}
@@ -1151,7 +1150,7 @@ export function ProjectExtensionsSection({
               disabled={saving || busy}
               onClick={() => setAdding(false)}
             >
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               type="button"
@@ -1159,7 +1158,7 @@ export function ProjectExtensionsSection({
               disabled={saving || busy}
               onClick={() => add()}
             >
-              Add extension
+              {t("Add extension")}
             </Button>
           </div>
         </div>
@@ -1194,15 +1193,14 @@ export function ProjectExtensionsSection({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete extension "{deleting?.label || "Extension"}"?
+              {t("Delete extension \"{label}\"?", { label: deleting?.label || t("Extension") })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              The renewal and its pricing lines are removed. The project end
-              date and staffing are not rolled back.
+              {t("The renewal and its pricing lines are removed. The project end date and staffing are not rolled back.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -1211,7 +1209,7 @@ export function ProjectExtensionsSection({
                 if (target) deleteExtension(target);
               }}
             >
-              Delete
+              {t("Delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

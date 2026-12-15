@@ -40,6 +40,7 @@ import {
   isMissingRelationError,
   type Row,
 } from "@quicksort/hr-db";
+import { t, tn, tNode } from "@quicksort/i18n";
 import { EmptyState, PageAlerts } from "../ui";
 import "./ops.css";
 
@@ -183,7 +184,7 @@ export function OpsBoard({
   }, [loadBoards]);
 
   useEffect(() => {
-    document.title = isAdmin ? "Operations board · Quicksort Admin" : "Board · Quicksort";
+    document.title = isAdmin ? t("Operations board · Quicksort Admin") : t("Board · Quicksort");
     void load();
   }, [load, isAdmin]);
 
@@ -226,7 +227,7 @@ export function OpsBoard({
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId, cards, editing, deleting, addingTo, creatingBoard, renamingBoard, renamingColumn]);
 
-  async function action(work: () => Promise<void>, success = "Saved.") {
+  async function action(work: () => Promise<void>, success = t("Saved.")) {
     setBusy(true);
     setError("");
     setMessage("");
@@ -286,7 +287,7 @@ export function OpsBoard({
       }
       setCreatingBoard(false);
       setBoardId(boardResult.data.id);
-    }, `Board "${name}" created.`);
+    }, t("Board \"{name}\" created.", { name }));
   }
 
   async function saveColumnName(column: Column, name: string) {
@@ -301,7 +302,7 @@ export function OpsBoard({
         .select("id")
         .single();
       if (result.error) throw result.error;
-    }, "Column renamed.");
+    }, t("Column renamed."));
   }
 
   async function saveBoardName(board: Board, name: string) {
@@ -316,13 +317,13 @@ export function OpsBoard({
         .select("id")
         .single();
       if (result.error) throw result.error;
-    }, "Board renamed.");
+    }, t("Board renamed."));
   }
 
   /** Space on a selected card toggles ownership: yours ⇄ unassigned. */
   async function toggleAssign(card: Card) {
     if (card.owner_email && card.owner_email !== actorEmail) {
-      setMessage(`"${card.title}" is assigned to ${card.owner_email}. Open it to reassign.`);
+      setMessage(t("\"{title}\" is assigned to {owner}. Open it to reassign.", { title: card.title, owner: card.owner_email }));
       return;
     }
     const next = card.owner_email === actorEmail ? "" : actorEmail;
@@ -334,7 +335,7 @@ export function OpsBoard({
         .select("id")
         .single();
       if (result.error) throw result.error;
-    }, next ? `"${card.title}" assigned to you.` : `"${card.title}" unassigned.`);
+    }, next ? t("\"{title}\" assigned to you.", { title: card.title }) : t("\"{title}\" unassigned.", { title: card.title }));
   }
 
   /** Quick-add: creates a card from a bare title, owned by the actor. The
@@ -358,7 +359,7 @@ export function OpsBoard({
           updated_at: new Date().toISOString(),
         });
       if (result.error) throw result.error;
-    }, "Card added.");
+    }, t("Card added."));
   }
 
   async function saveCard(draft: CardDraft) {
@@ -379,7 +380,7 @@ export function OpsBoard({
         .single();
       if (result.error) throw result.error;
       setEditing(null);
-    }, "Card updated.");
+    }, t("Card updated."));
   }
 
   async function deleteCard(card: Card) {
@@ -388,7 +389,7 @@ export function OpsBoard({
       if (result.error) throw result.error;
       setEditing((current) => (current?.id === card.id ? null : current));
       setSelectedId((current) => (current === card.id ? "" : current));
-    }, "Card deleted.");
+    }, t("Card deleted."));
   }
 
   async function moveCard(card: Card, columnId: string) {
@@ -405,14 +406,13 @@ export function OpsBoard({
         .select("id")
         .single();
       if (result.error) throw result.error;
-    }, `"${card.title}" moved to ${columns.find((c) => c.id === columnId)?.name || "column"}.`);
+    }, t("\"{title}\" moved to {column}.", { title: card.title, column: columns.find((c) => c.id === columnId)?.name || t("column") }));
   }
 
   if (notMigrated) {
     return (
-      <EmptyState title="Operations boards are not set up yet">
-        Apply the ops boards migration (20261005090000_ops_boards.sql) to this
-        Supabase project, then refresh.
+      <EmptyState title={t("Operations boards are not set up yet")}>
+        {t("Apply the ops boards migration (20261005090000_ops_boards.sql) to this Supabase project, then refresh.")}
       </EmptyState>
     );
   }
@@ -421,7 +421,7 @@ export function OpsBoard({
     <div className="flex flex-col gap-4">
       <PageAlerts error={error} message={message} />
 
-      <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Boards">
+      <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t("Boards")}>
         {boards.map((b) =>
           renamingBoard === b.id ? (
             <Input
@@ -429,7 +429,7 @@ export function OpsBoard({
               className="h-8 w-48 shrink-0 rounded-full px-3 text-sm font-medium md:text-sm"
               defaultValue={b.name}
               maxLength={200}
-              aria-label="Board name"
+              aria-label={t("Board name")}
               autoFocus
               onFocus={(e) => e.currentTarget.select()}
               onBlur={(e) => void saveBoardName(b, e.currentTarget.value)}
@@ -454,7 +454,7 @@ export function OpsBoard({
                 "shrink-0 gap-2 rounded-full pr-3 pl-1",
                 b.id === boardId ? "bg-card text-foreground" : "text-muted-foreground",
               )}
-              title={canManage(b) ? "Click to open · double-click to rename" : "Shared with you"}
+              title={canManage(b) ? t("Click to open · double-click to rename") : t("Shared with you")}
               onClick={() => setBoardId(b.id)}
               onDoubleClick={() => canManage(b) && setRenamingBoard(b.id)}
             >
@@ -469,7 +469,7 @@ export function OpsBoard({
               </span>
               <span className="max-w-44 truncate">{b.name}</span>
               {!isAdmin && b.owner_id !== actorId && (
-                <Users className="size-3.5 opacity-60" aria-label="Shared with you" />
+                <Users className="size-3.5 opacity-60" aria-label={t("Shared with you")} />
               )}
               <span className="num text-xs opacity-60">{counts[b.id] || 0}</span>
             </Button>
@@ -482,14 +482,14 @@ export function OpsBoard({
           onClick={() => setCreatingBoard(true)}
         >
           <Plus data-icon="inline-start" />
-          New board
+          {t("New board")}
         </Button>
       </div>
 
       {!loading && !boards.length && (
-        <EmptyState title="No boards yet">
-          Use "New board" above to create one, set its columns, then add cards.
-          {!isAdmin && " Boards a colleague shares with you appear here too."}
+        <EmptyState title={t("No boards yet")}>
+          {t("Use \"New board\" above to create one, set its columns, then add cards.")}
+          {!isAdmin && " " + t("Boards a colleague shares with you appear here too.")}
         </EmptyState>
       )}
 
@@ -502,20 +502,20 @@ export function OpsBoard({
             <InputGroupInput
               type="search"
               className="text-sm md:text-sm"
-              aria-label="Search tickets or filter by owner"
-              placeholder="Search title or owner…"
+              aria-label={t("Search tickets or filter by owner")}
+              placeholder={t("Search title or owner…")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </InputGroup>
           <span className="num">
             {search.trim()
-              ? `${visibleCards.length} of ${cards.length} cards`
-              : `${visibleCards.length} card${visibleCards.length === 1 ? "" : "s"}`}
+              ? t("{shown} of {total} cards", { shown: visibleCards.length, total: cards.length })
+              : tn(visibleCards.length, "{count} card", "{count} cards")}
           </span>
           {selectedId && (
             <span className="ml-auto hidden items-center gap-1.5 sm:inline-flex">
-              <Kbd>Space</Kbd> assign to me · <Kbd>Enter</Kbd> edit · <Kbd>Del</Kbd> delete · <Kbd>Esc</Kbd> deselect
+              {tNode("{space} assign to me · {enter} edit · {del} delete · {esc} deselect", { space: <Kbd>{t("Space")}</Kbd>, enter: <Kbd>{t("Enter||key")}</Kbd>, del: <Kbd>{t("Del")}</Kbd>, esc: <Kbd>{t("Esc")}</Kbd> })}
             </span>
           )}
           {canManage(board) ? (
@@ -526,12 +526,12 @@ export function OpsBoard({
               onClick={() => setSharing(true)}
             >
               <Users data-icon="inline-start" />
-              {shares.length ? `Shared with ${shares.length}` : "Share"}
+              {shares.length ? t("Shared with {count}", { count: shares.length }) : t("Share")}
             </Button>
           ) : (
             <span className={cn("inline-flex items-center gap-1.5", !selectedId && "ml-auto")}>
               <Users className="size-3.5" aria-hidden="true" />
-              Shared with you
+              {t("Shared with you")}
             </span>
           )}
         </div>
@@ -551,7 +551,7 @@ export function OpsBoard({
                 "flex min-h-36 w-72 shrink-0 flex-col gap-2 rounded-lg bg-muted/60 p-2 transition-shadow",
                 dragOver === column.id && "ring-2 ring-foreground/25 ring-inset",
               )}
-              aria-label={`${column.name} column`}
+              aria-label={t("{name} column", { name: column.name })}
               onDragOver={(e) => {
                 e.preventDefault();
                 if (dragOver !== column.id) setDragOver(column.id);
@@ -571,7 +571,7 @@ export function OpsBoard({
                     className="h-7 min-w-0 flex-1 px-2 font-mono text-xs tracking-[0.06em] uppercase md:text-xs"
                     defaultValue={column.name}
                     maxLength={200}
-                    aria-label="Column name"
+                    aria-label={t("Column name")}
                     autoFocus
                     onFocus={(e) => e.currentTarget.select()}
                     onClick={(e) => e.stopPropagation()}
@@ -589,7 +589,7 @@ export function OpsBoard({
                 ) : (
                   <h2
                     className="label-mono m-0 -ml-1 cursor-default truncate rounded-sm px-1 py-0.5 text-foreground select-none hover:bg-accent"
-                    title="Double-click to rename"
+                    title={t("Double-click to rename")}
                     onDoubleClick={() => setRenamingColumn(column.id)}
                   >
                     {column.name}
@@ -612,9 +612,9 @@ export function OpsBoard({
                   draggable
                   role="button"
                   tabIndex={0}
-                  aria-label={`Card ${card.title}`}
+                  aria-label={t("Card {title}", { title: card.title })}
                   aria-pressed={selectedId === card.id}
-                  title="Click to select · double-click to edit · Delete to remove"
+                  title={t("Click to select · double-click to edit · Delete to remove")}
                   onDragStart={(e) => e.dataTransfer.setData("text/plain", card.id)}
                   onClick={() => setSelectedId(card.id)}
                   onDoubleClick={() => setEditing(card)}
@@ -624,8 +624,8 @@ export function OpsBoard({
                     variant="ghost"
                     size="icon-sm"
                     className="absolute top-1 right-1 text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 hover:text-destructive"
-                    aria-label={`Delete ${card.title}`}
-                    title="Delete card"
+                    aria-label={t("Delete {title}", { title: card.title })}
+                    title={t("Delete card")}
                     disabled={busy}
                     draggable={false}
                     onClick={(e) => {
@@ -664,7 +664,7 @@ export function OpsBoard({
 
               {!cardsOf(column.id).length && (
                 <p className="m-0 rounded-md border border-dashed border-border px-2 py-5 text-center text-xs text-muted-foreground">
-                  No cards yet
+                  {t("No cards yet")}
                 </p>
               )}
 
@@ -673,8 +673,8 @@ export function OpsBoard({
                   className="h-9 bg-card text-sm md:text-sm"
                   value={quickTitle}
                   maxLength={300}
-                  placeholder="Ticket title, Enter to add"
-                  aria-label="New card title"
+                  placeholder={t("Ticket title, Enter to add")}
+                  aria-label={t("New card title")}
                   autoFocus
                   onChange={(e) => setQuickTitle(e.target.value)}
                   onKeyDown={(e) => {
@@ -708,7 +708,7 @@ export function OpsBoard({
                   }}
                 >
                   <Plus data-icon="inline-start" />
-                  Add a card
+                  {t("Add a card")}
                 </Button>
               )}
             </section>
@@ -724,7 +724,7 @@ export function OpsBoard({
                   .from("ops_columns")
                   .insert({ board_id: board.id, name, position: columns.length });
                 if (result.error) throw result.error;
-              }, `Column "${name}" added.`)
+              }, t("Column \"{name}\" added.", { name }))
             }
           />
         </div>
@@ -743,7 +743,7 @@ export function OpsBoard({
                 .from("ops_board_shares")
                 .insert({ board_id: board.id, email });
               if (result.error) throw result.error;
-            }, `"${board.name}" shared with ${email}.`)
+            }, t("\"{board}\" shared with {email}.", { board: board.name, email }))
           }
           onRemove={(email) =>
             void action(async () => {
@@ -753,7 +753,7 @@ export function OpsBoard({
                 .eq("board_id", board.id)
                 .eq("email", email);
               if (result.error) throw result.error;
-            }, `${email} removed from "${board.name}".`)
+            }, t("{email} removed from \"{board}\".", { email, board: board.name }))
           }
         />
       )}
@@ -784,11 +784,11 @@ export function OpsBoard({
       <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete "{deleting?.title}"?</AlertDialogTitle>
-            <AlertDialogDescription>The card and its content are removed from the board. This cannot be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t("Delete \"{title}\"?", { title: deleting?.title ?? "" })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("The card and its content are removed from the board. This cannot be undone.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -797,7 +797,7 @@ export function OpsBoard({
                 if (card) void deleteCard(card);
               }}
             >
-              Delete card
+              {t("Delete card")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -845,10 +845,9 @@ function ShareDialog({
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Share "{board.name}"</DialogTitle>
+          <DialogTitle>{t("Share \"{name}\"", { name: board.name })}</DialogTitle>
           <DialogDescription>
-            People you add can see this board and add, edit and move its cards.
-            Only you can rename or re-share it.
+            {t("People you add can see this board and add, edit and move its cards. Only you can rename or re-share it.")}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -865,8 +864,8 @@ function ShareDialog({
             className="min-w-0 flex-1"
             value={email}
             maxLength={200}
-            placeholder="name@quicksort.fr"
-            aria-label="Colleague email"
+            placeholder={t("name@quicksort.fr")}
+            aria-label={t("Colleague email")}
             autoFocus
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -878,7 +877,7 @@ function ShareDialog({
             ))}
           </datalist>
           <Button type="submit" disabled={busy || !valid}>
-            Share
+            {t("Share")}
           </Button>
         </form>
         {shares.length ? (
@@ -896,8 +895,8 @@ function ShareDialog({
                   variant="ghost"
                   size="icon-sm"
                   className="text-muted-foreground"
-                  aria-label={`Remove ${s.email}`}
-                  title="Remove access"
+                  aria-label={t("Remove {email}", { email: s.email })}
+                  title={t("Remove access")}
                   disabled={busy}
                   onClick={() => onRemove(s.email)}
                 >
@@ -907,11 +906,11 @@ function ShareDialog({
             ))}
           </ul>
         ) : (
-          <p className="m-0 text-sm text-muted-foreground">Not shared with anyone yet.</p>
+          <p className="m-0 text-sm text-muted-foreground">{t("Not shared with anyone yet.")}</p>
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            Done
+            {t("Done||close")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -953,10 +952,10 @@ function BoardCreator({
   const validColumns = columns.map((c) => c.name.trim()).filter(Boolean);
   const canCreate = !!name.trim() && validColumns.length > 0;
   const footerHint = !name.trim()
-    ? "Name your board to continue"
+    ? t("Name your board to continue")
     : !validColumns.length
-      ? "Add at least one column"
-      : `${validColumns.length} column${validColumns.length > 1 ? "s" : ""} · ⌘↵ to create`;
+      ? t("Add at least one column")
+      : tn(validColumns.length, "{count} column · ⌘↵ to create", "{count} columns · ⌘↵ to create");
 
   useEffect(() => {
     const timer = setTimeout(() => document.getElementById("ops-cb-name")?.focus(), 50);
@@ -1018,17 +1017,17 @@ function BoardCreator({
           }}
         >
           <DialogHeader>
-            <DialogTitle>Create a board</DialogTitle>
-            <DialogDescription>Cards move left to right through the columns you set here.</DialogDescription>
+            <DialogTitle>{t("Create a board")}</DialogTitle>
+            <DialogDescription>{t("Cards move left to right through the columns you set here.")}</DialogDescription>
           </DialogHeader>
 
           <Field>
-            <FieldLabel htmlFor="ops-cb-name">Board name</FieldLabel>
+            <FieldLabel htmlFor="ops-cb-name">{t("Board name")}</FieldLabel>
             <Input
               id="ops-cb-name"
               value={name}
               maxLength={200}
-              placeholder="e.g. Sales decks"
+              placeholder={t("e.g. Sales decks")}
               autoComplete="off"
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => {
@@ -1039,22 +1038,22 @@ function BoardCreator({
 
           <Field>
             <FieldLabel htmlFor="ops-cb-description">
-              Description <span className="font-normal text-muted-foreground">Optional</span>
+              {t("Description")} <span className="font-normal text-muted-foreground">{t("Optional")}</span>
             </FieldLabel>
             <Textarea
               id="ops-cb-description"
               className="min-h-16"
               value={description}
               maxLength={2000}
-              placeholder="What this board tracks and how cards flow through it."
+              placeholder={t("What this board tracks and how cards flow through it.")}
               onChange={(e) => setDescription(e.target.value)}
             />
           </Field>
 
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <span className="text-sm font-medium">Columns</span>
-              <span className="text-xs text-muted-foreground">Enter adds a column · drag to reorder</span>
+              <span className="text-sm font-medium">{t("Columns")}</span>
+              <span className="text-xs text-muted-foreground">{t("Enter adds a column · drag to reorder")}</span>
             </div>
             <div className="overflow-hidden rounded-lg border border-input">
               {columns.map((column, i) => (
@@ -1096,8 +1095,8 @@ function BoardCreator({
                     className="h-10 min-w-0 flex-1 rounded-none border-0 bg-transparent px-1 shadow-none hover:border-0 focus-visible:border-0 focus-visible:shadow-none focus-visible:ring-0"
                     value={column.name}
                     maxLength={200}
-                    placeholder="Column name"
-                    aria-label={`Column ${i + 1} name`}
+                    placeholder={t("Column name")}
+                    aria-label={t("Column {n} name", { n: i + 1 })}
                     onChange={(e) =>
                       update(columns.map((c, j) => (j === i ? { ...c, name: e.target.value } : c)))
                     }
@@ -1145,7 +1144,7 @@ function BoardCreator({
                     variant="ghost"
                     size="icon-sm"
                     className="text-muted-foreground"
-                    aria-label={`Remove column ${i + 1}`}
+                    aria-label={t("Remove column {n}", { n: i + 1 })}
                     onClick={() => removeAt(i)}
                   >
                     <X />
@@ -1159,13 +1158,13 @@ function BoardCreator({
                 onClick={() => insertAfter(columns.length - 1, [""])}
               >
                 <Plus data-icon="inline-start" />
-                Add column
+                {t("Add column")}
               </Button>
             </div>
           </div>
 
           <div className="flex flex-col gap-2">
-            <span className="text-xs text-muted-foreground">Preview</span>
+            <span className="text-xs text-muted-foreground">{t("Preview")}</span>
             <div className="flex gap-2 overflow-x-auto rounded-lg bg-muted p-3">
               {validColumns.map((columnName, i) => (
                 <div key={i} className="flex w-28 flex-none flex-col gap-1.5 rounded-md bg-background p-2">
@@ -1176,7 +1175,7 @@ function BoardCreator({
               ))}
               {!validColumns.length && (
                 <span className="py-4 text-xs text-muted-foreground">
-                  Add a column to see the board take shape.
+                  {t("Add a column to see the board take shape.")}
                 </span>
               )}
             </div>
@@ -1186,10 +1185,10 @@ function BoardCreator({
             <span className="text-xs text-muted-foreground">{footerHint}</span>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
+                {t("Cancel")}
               </Button>
               <Button type="submit" variant="pivot" disabled={busy || !canCreate}>
-                Create board
+                {t("Create board")}
               </Button>
             </div>
           </DialogFooter>
@@ -1219,7 +1218,7 @@ function NewColumn({
         onClick={() => setOpen(true)}
       >
         <Plus data-icon="inline-start" />
-        New column
+        {t("New column")}
       </Button>
     );
   return (
@@ -1235,21 +1234,21 @@ function NewColumn({
       <Input
         name="name"
         className="h-9 bg-card text-sm md:text-sm"
-        placeholder={`Column ${columnCount + 1}`}
-        aria-label="New column name"
+        placeholder={t("Column {n}", { n: columnCount + 1 })}
+        aria-label={t("New column name")}
         required
         maxLength={200}
         autoFocus
       />
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={disabled}>
-          Add column
+          {t("Add column")}
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>
-          Cancel
+          {t("Cancel")}
         </Button>
       </div>
-      <span className="px-1 text-xs text-muted-foreground">Board: {board.name}</span>
+      <span className="px-1 text-xs text-muted-foreground">{t("Board: {name}", { name: board.name })}</span>
     </form>
   );
 }
@@ -1278,7 +1277,7 @@ function MarkdownField({
   const ref = useRef<HTMLTextAreaElement>(null);
 
   /** Apply a wrap/insert around the current selection, keeping it selected. */
-  function apply(before: string, after = before, placeholderText = "text") {
+  function apply(before: string, after = before, placeholderText = t("text")) {
     const el = ref.current;
     if (!el) {
       onChange(value + before + placeholderText + after);
@@ -1309,14 +1308,14 @@ function MarkdownField({
   }
 
   const tools = [
-    { icon: Heading2, label: "Heading", run: () => apply("## ", "", "Heading") },
-    { icon: Bold, label: "Bold", run: () => apply("**") },
-    { icon: Italic, label: "Italic", run: () => apply("*") },
-    { icon: List, label: "Bullet list", run: applyList },
+    { icon: Heading2, label: t("Heading"), run: () => apply("## ", "", t("Heading")) },
+    { icon: Bold, label: t("Bold"), run: () => apply("**") },
+    { icon: Italic, label: t("Italic"), run: () => apply("*") },
+    { icon: List, label: t("Bullet list"), run: applyList },
     {
       icon: Link2,
-      label: "Link",
-      run: () => apply("[", "](https://)", "link text"),
+      label: t("Link"),
+      run: () => apply("[", "](https://)", t("link text")),
     },
   ];
 
@@ -1344,7 +1343,7 @@ function MarkdownField({
         ))}
         <Button type="button" variant="outline" size="xs" className="ml-1" onClick={() => setPreview((p) => !p)}>
           {preview ? <PenLine data-icon="inline-start" /> : <Eye data-icon="inline-start" />}
-          {preview ? "Write" : "Preview"}
+          {preview ? t("Write") : t("Preview")}
         </Button>
       </div>
       {preview ? (
@@ -1352,7 +1351,7 @@ function MarkdownField({
           {value.trim() ? (
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{value}</ReactMarkdown>
           ) : (
-            <span className="text-muted-foreground">Nothing to preview yet.</span>
+            <span className="text-muted-foreground">{t("Nothing to preview yet.")}</span>
           )}
         </div>
       ) : (
@@ -1400,12 +1399,12 @@ function CardEditor({
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Edit card</DialogTitle>
-          <DialogDescription className="sr-only">Edit the card's title, content, priority, owner and column.</DialogDescription>
+          <DialogTitle>{t("Edit card")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("Edit the card's title, content, priority, owner and column.")}</DialogDescription>
         </DialogHeader>
         <div className="grid min-w-0 gap-5">
           <Field>
-            <FieldLabel htmlFor="ops-editor-title">Title</FieldLabel>
+            <FieldLabel htmlFor="ops-editor-title">{t("Title")}</FieldLabel>
             <Input
               id="ops-editor-title"
               value={draft.title}
@@ -1417,16 +1416,16 @@ function CardEditor({
           <MarkdownField
             id="ops-editor-content"
             label={<>
-              Content <span className="font-normal text-muted-foreground">Optional · Markdown</span>
+              {t("Content")} <span className="font-normal text-muted-foreground">{t("Optional · Markdown")}</span>
             </>}
             value={draft.content}
             maxLength={20000}
-            placeholder="Specs, notes, links. The body of the card."
+            placeholder={t("Specs, notes, links. The body of the card.")}
             onChange={(content) => setDraft({ ...draft, content })}
           />
           <div className="grid gap-5 sm:grid-cols-2">
             <Field>
-              <FieldLabel htmlFor="ops-editor-priority">Priority</FieldLabel>
+              <FieldLabel htmlFor="ops-editor-priority">{t("Priority")}</FieldLabel>
               <NativeSelect
                 id="ops-editor-priority"
                 className="w-full"
@@ -1435,24 +1434,24 @@ function CardEditor({
               >
                 {PRIORITIES.map((p) => (
                   <NativeSelectOption key={p} value={p}>
-                    {p || "None"}
+                    {p || t("None||priority")}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </Field>
             <Field>
-              <FieldLabel htmlFor="ops-editor-owner">Owner</FieldLabel>
+              <FieldLabel htmlFor="ops-editor-owner">{t("Owner")}</FieldLabel>
               <Input
                 id="ops-editor-owner"
                 value={draft.owner_email}
                 maxLength={200}
-                placeholder="name@quicksort.fr"
+                placeholder={t("name@quicksort.fr")}
                 onChange={(e) => setDraft({ ...draft, owner_email: e.target.value })}
               />
             </Field>
           </div>
           <Field>
-            <FieldLabel htmlFor="ops-editor-column">Move to</FieldLabel>
+            <FieldLabel htmlFor="ops-editor-column">{t("Move to||column")}</FieldLabel>
             <NativeSelect
               id="ops-editor-column"
               className="w-full"
@@ -1477,14 +1476,14 @@ function CardEditor({
             onClick={() => setConfirmingDelete(true)}
           >
             <Trash2 data-icon="inline-start" />
-            Delete
+            {t("Delete")}
           </Button>
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
             <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="button" disabled={busy || !draft.title.trim()} onClick={() => onSave(draft)}>
-              Save card
+              {t("Save card")}
             </Button>
           </div>
         </DialogFooter>
@@ -1492,11 +1491,11 @@ function CardEditor({
         <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete "{card.title}"?</AlertDialogTitle>
-              <AlertDialogDescription>The card and its content are removed from the board. This cannot be undone.</AlertDialogDescription>
+              <AlertDialogTitle>{t("Delete \"{title}\"?", { title: card.title })}</AlertDialogTitle>
+              <AlertDialogDescription>{t("The card and its content are removed from the board. This cannot be undone.")}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => {
@@ -1504,7 +1503,7 @@ function CardEditor({
                   onDelete();
                 }}
               >
-                Delete card
+                {t("Delete card")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -1,8 +1,9 @@
+import { formatNumber, t } from "@quicksort/i18n";
 import { SearchCombobox } from "../../SearchCombobox";
 import type { ProviderProduct } from "./types";
 
 const vatLabel = (p: ProviderProduct) =>
-  p.vatRate === null ? `VAT ${p.vatCode ?? "?"}` : `VAT ${Math.round(Number(p.vatRate) * 1000) / 10} %`;
+  p.vatRate === null ? t("VAT {code}", { code: p.vatCode ?? "?" }) : t("VAT {rate} %", { rate: formatNumber(Math.round(Number(p.vatRate) * 1000) / 10) });
 const productId = (p: ProviderProduct) => p.id;
 const productTitle = (p: ProviderProduct) => p.title;
 
@@ -35,7 +36,7 @@ export function ServicePicker({
       items={products}
       getId={productId}
       getLabel={productTitle}
-      selectedLabel={value && !known ? `${missingLabel || value} (not found in ${providerName})` : undefined}
+      selectedLabel={value && !known ? t("{service} (not found in {provider})", { service: missingLabel || value, provider: providerName }) : undefined}
       matches={(p, q) => p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)}
       renderItem={(p) => `${p.title} · ${vatLabel(p)}`}
       value={value}
@@ -45,9 +46,9 @@ export function ServicePicker({
       onClear={() => {
         if (value) onChange("");
       }}
-      clearLabel="Remove service link"
-      placeholder={value ? "Change service…" : `Search a ${providerName} service…`}
-      emptyText={() => "No service matches"}
+      clearLabel={t("Remove service link")}
+      placeholder={value ? t("Change service…") : t("Search a {provider} service…", { provider: providerName })}
+      emptyText={() => t("No service matches")}
       disabled={disabled}
     />
   );

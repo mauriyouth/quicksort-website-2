@@ -49,9 +49,11 @@ import {
   buttonVariants,
 } from "@quicksort-sas/ui";
 import { cn } from "cn";
+import { formatDate, formatDateTime, locale, t, tn } from "@quicksort/i18n";
 import { useAssistant } from "../assistant/AssistantProvider.tsx";
 import { EmptyState, PageAlerts } from "../ui";
 import {
+  ACTIVITY_LABELS,
   ACTIVITY_TYPES,
   HEALTH_META,
   INFLUENCE_META,
@@ -138,7 +140,7 @@ export function ClientDetail({
       revenue: String(f.get("revenue")).trim(),
       tags: String(f.get("tags"))
         .split(",")
-        .map((t) => t.trim())
+        .map((tag) => tag.trim())
         .filter(Boolean)
         .slice(0, 20),
       health: String(f.get("health")),
@@ -155,7 +157,7 @@ export function ClientDetail({
         .single();
       if (result.error) throw result.error;
       setEditing(false);
-    }, "Client updated.");
+    }, t("Client updated."));
   }
 
   function addPerson(e: FormEvent<HTMLFormElement>) {
@@ -189,7 +191,7 @@ export function ClientDetail({
       if (note.error) throw note.error;
       setShowPerson(false);
       setNewDecisionMaker(false);
-    }, `${name} added to ${client.name}.`);
+    }, t("{name} added to {client}.", { name, client: client.name }));
   }
 
   function addOpportunity(e: FormEvent<HTMLFormElement>) {
@@ -209,11 +211,11 @@ export function ClientDetail({
       updated_at: new Date().toISOString(),
     };
     if (pricingModel === "regie" && (!values.tjm || !values.estimated_days)) {
-      setOpportunityError("A régie opportunity needs a TJM and an estimated number of days.");
+      setOpportunityError(t("A régie opportunity needs a TJM and an estimated number of days."));
       return;
     }
     if (pricingModel === "forfait" && !values.fixed_price) {
-      setOpportunityError("A forfait opportunity needs a fixed price.");
+      setOpportunityError(t("A forfait opportunity needs a fixed price."));
       return;
     }
     setOpportunityError("");
@@ -231,7 +233,7 @@ export function ClientDetail({
         });
       if (note.error) throw note.error;
       setShowOpportunity(false);
-    }, "Opportunity created.");
+    }, t("Opportunity created."));
   }
 
   function log(e: FormEvent<HTMLFormElement>) {
@@ -249,7 +251,7 @@ export function ClientDetail({
         type: composerType,
         text,
       },
-      "Activity logged.",
+      t("Activity logged."),
     ).then(() => form.reset());
   }
 
@@ -269,19 +271,19 @@ export function ClientDetail({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button variant="ghost" size="sm" onClick={onBack}>
           <ArrowLeft data-icon="inline-start" />
-          Clients
+          {t("Clients")}
         </Button>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
             <Pencil data-icon="inline-start" />
-            {editing ? "Close editor" : "Edit"}
+            {editing ? t("Close editor") : t("Edit")}
           </Button>
           <Button variant="outline" size="sm" onClick={() => scrollTo("client-activity")}>
-            Log activity
+            {t("Log activity")}
           </Button>
           <Button size="sm" onClick={() => { setOpportunityError(""); setShowOpportunity(true); }}>
             <Plus data-icon="inline-start" />
-            New opportunity
+            {t("New opportunity")}
           </Button>
         </div>
       </div>
@@ -291,12 +293,12 @@ export function ClientDetail({
           {initials(client.name, 3)}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <span className="label-mono">Client 360</span>
+          <span className="label-mono">{t("Client 360")}</span>
           <h1 className="m-0 text-4xl font-medium tracking-tight">{client.name}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <Chip>
               <span className={cn("size-1.5 rounded-full", healthTone.replace("text-", "bg-"))} />
-              Health: {(health?.label || client.health).toLowerCase()}
+              {t("Health: {health}", { health: (health?.label || client.health).toLowerCase() })}
             </Chip>
             {client.industry && <Chip>{client.industry}</Chip>}
             {client.location && <Chip>{client.location}</Chip>}
@@ -316,11 +318,11 @@ export function ClientDetail({
       <AlertDialog open={!!removing} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {removing?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>They will also be removed from opportunity sponsors.</AlertDialogDescription>
+            <AlertDialogTitle>{t("Remove {name}?", { name: removing?.name })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("They will also be removed from opportunity sponsors.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -331,10 +333,10 @@ export function ClientDetail({
                 void action(async () => {
                   const result = await db().from("sales_contacts").delete().eq("id", target.id);
                   if (result.error) throw result.error;
-                }, `${target.name} removed.`);
+                }, t("{name} removed.", { name: target.name }));
               }}
             >
-              Remove
+              {t("Remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -343,43 +345,43 @@ export function ClientDetail({
       {editing && (
         <Card>
           <CardHeader>
-            <CardTitle>Edit company information</CardTitle>
+            <CardTitle>{t("Edit company information")}</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={saveClient}>
               <FieldGroup>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <TextField id="cd-name" name="name" label="Company name" defaultValue={client.name} required maxLength={200} />
-                  <TextField id="cd-industry" name="industry" label="Industry" defaultValue={client.industry} maxLength={200} />
+                  <TextField id="cd-name" name="name" label={t("Company name")} defaultValue={client.name} required maxLength={200} />
+                  <TextField id="cd-industry" name="industry" label={t("Industry")} defaultValue={client.industry} maxLength={200} />
                   <Field>
-                    <FieldLabel htmlFor="cd-size">Size</FieldLabel>
+                    <FieldLabel htmlFor="cd-size">{t("Size")}</FieldLabel>
                     <NativeSelect id="cd-size" name="size" defaultValue={client.size}>
-                      <NativeSelectOption value="">Unknown</NativeSelectOption>
+                      <NativeSelectOption value="">{t("Unknown")}</NativeSelectOption>
                       {["1-50", "51-200", "201-1000", "1000+"].map((v) => (
                         <NativeSelectOption key={v} value={v}>{v}</NativeSelectOption>
                       ))}
                     </NativeSelect>
                   </Field>
-                  <TextField id="cd-location" name="location" label="Location" defaultValue={client.location} maxLength={200} />
-                  <TextField id="cd-website" name="website" label="Website" type="url" defaultValue={client.website} maxLength={300} />
-                  <TextField id="cd-revenue" name="revenue" label="Revenue" defaultValue={client.revenue} maxLength={100} />
+                  <TextField id="cd-location" name="location" label={t("Location")} defaultValue={client.location} maxLength={200} />
+                  <TextField id="cd-website" name="website" label={t("Website")} type="url" defaultValue={client.website} maxLength={300} />
+                  <TextField id="cd-revenue" name="revenue" label={t("Revenue")} defaultValue={client.revenue} maxLength={100} />
                   <Field>
-                    <FieldLabel htmlFor="cd-health">Health</FieldLabel>
+                    <FieldLabel htmlFor="cd-health">{t("Health")}</FieldLabel>
                     <NativeSelect id="cd-health" name="health" defaultValue={client.health}>
-                      <NativeSelectOption value="good">Good</NativeSelectOption>
-                      <NativeSelectOption value="warning">Warning</NativeSelectOption>
-                      <NativeSelectOption value="risk">At risk</NativeSelectOption>
+                      <NativeSelectOption value="good">{t("Good")}</NativeSelectOption>
+                      <NativeSelectOption value="warning">{t("Warning")}</NativeSelectOption>
+                      <NativeSelectOption value="risk">{t("At risk")}</NativeSelectOption>
                     </NativeSelect>
                   </Field>
-                  <TextField id="cd-owner" name="owner_email" label="Owner" type="email" defaultValue={client.owner_email} maxLength={200} />
+                  <TextField id="cd-owner" name="owner_email" label={t("Owner")} type="email" defaultValue={client.owner_email} maxLength={200} />
                 </div>
-                <TextField id="cd-tags" name="tags" label="Tags (comma-separated)" defaultValue={(client.tags || []).join(", ")} maxLength={300} />
+                <TextField id="cd-tags" name="tags" label={t("Tags (comma-separated)")} defaultValue={(client.tags || []).join(", ")} maxLength={300} />
                 <Field>
-                  <FieldLabel htmlFor="cd-notes">Notes</FieldLabel>
+                  <FieldLabel htmlFor="cd-notes">{t("Notes")}</FieldLabel>
                   <Textarea id="cd-notes" name="notes" defaultValue={client.notes} rows={3} maxLength={5000} />
                 </Field>
                 <div>
-                  <Button type="submit" disabled={busy}>Save client</Button>
+                  <Button type="submit" disabled={busy}>{t("Save client")}</Button>
                 </div>
               </FieldGroup>
             </form>
@@ -389,22 +391,22 @@ export function ClientDetail({
 
       {/* Key figures */}
       <section className="grid overflow-hidden rounded-xl border border-border bg-card [grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr))]">
-        <Kpi label="Next meeting" value={nextMeeting ? new Date(nextMeeting.created_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) : "—"}>
+        <Kpi label={t("Next meeting")} value={nextMeeting ? formatDate(nextMeeting.created_at, { day: "2-digit", month: "2-digit" }) : "—"}>
           {nextMeeting
-            ? `${new Date(nextMeeting.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} · in ${meetingDays} day${meetingDays === 1 ? "" : "s"}`
-            : "None planned"}
+            ? `${new Date(nextMeeting.created_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })} · ${tn(meetingDays ?? 0, "in {count} day", "in {count} days")}`
+            : t("None planned")}
         </Kpi>
-        <Kpi label="Open pipeline" value={money(openPipeline)}>
-          {openOpportunities.length} open {openOpportunities.length === 1 ? "opportunity" : "opportunities"}
+        <Kpi label={t("Open pipeline")} value={money(openPipeline)}>
+          {tn(openOpportunities.length, "{count} open opportunity", "{count} open opportunities")}
         </Kpi>
-        <Kpi label="People" value={String(people.length)}>
-          {decisionMakers.length} decision-maker{decisionMakers.length === 1 ? "" : "s"}
+        <Kpi label={t("People||contacts")} value={String(people.length)}>
+          {tn(decisionMakers.length, "{count} decision-maker", "{count} decision-makers")}
         </Kpi>
-        <Kpi label="Last activity" value={idle === null ? "—" : `${idle} d`}>
-          {activities[0] ? activities[0].type.replace("_", " ") : "No activity yet"}
+        <Kpi label={t("Last activity")} value={idle === null ? "—" : t("{days} d", { days: idle })}>
+          {activities[0] ? ACTIVITY_LABELS[activities[0].type] ?? activities[0].type.replace("_", " ") : t("No activity yet")}
         </Kpi>
-        <Kpi label="Revenue" value={client.revenue || "—"}>
-          {client.size ? `${client.size} employees` : "Size unknown"}
+        <Kpi label={t("Revenue")} value={client.revenue || "—"}>
+          {client.size ? t("{size} employees", { size: client.size }) : t("Size unknown")}
         </Kpi>
       </section>
 
@@ -414,7 +416,7 @@ export function ClientDetail({
           {/* Next step */}
           <Card>
             <CardHeader>
-              <span className="label-mono">Next step</span>
+              <span className="label-mono">{t("Next step")}</span>
               {meetingDays !== null && (
                 <CardAction>
                   <span className="rounded border border-border px-2 py-0.5 font-mono text-xs text-muted-foreground">J−{meetingDays}</span>
@@ -429,8 +431,8 @@ export function ClientDetail({
                     <div className="flex min-w-0 flex-1 basis-72 flex-col gap-2">
                       <h2 className="m-0 text-2xl font-medium leading-tight tracking-tight">{nextMeeting.text}</h2>
                       <p className="m-0 text-sm text-muted-foreground">
-                        Meeting · <span className="font-mono">{new Date(nextMeeting.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span>
-                        {meetingAttendee && ` · with ${meetingAttendee}`}
+                        {t("Meeting")} · <span className="font-mono">{formatDateTime(nextMeeting.created_at, { dateStyle: "short", timeStyle: "short" })}</span>
+                        {meetingAttendee && ` · ${t("with {name}", { name: meetingAttendee })}`}
                       </p>
                       {!!people.length && (
                         <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -448,13 +450,13 @@ export function ClientDetail({
                   </div>
                   <div className="flex flex-col gap-2.5 border-t border-border pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="label-mono">Meeting documents</span>
+                      <span className="label-mono">{t("Meeting documents")}</span>
                       <Button variant="outline" size="sm" onClick={() => scrollTo("client-documents")}>
                         <Paperclip data-icon="inline-start" />
-                        Attach file
+                        {t("Attach file")}
                       </Button>
                     </div>
-                    <p className="m-0 text-xs text-muted-foreground">Agenda, presentation deck, proposal or NDA: file them under Documents so they stay with {client.name}.</p>
+                    <p className="m-0 text-xs text-muted-foreground">{t("Agenda, presentation deck, proposal or NDA: file them under Documents so they stay with {client}.", { client: client.name })}</p>
                   </div>
                   <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                     {assistant.enabled && (
@@ -467,25 +469,25 @@ export function ClientDetail({
                         }
                       >
                         <Sparkles data-icon="inline-start" />
-                        Prepare the meeting brief
+                        {t("Prepare the meeting brief")}
                       </Button>
                     )}
                     <Button variant="outline" onClick={() => { setOpportunityError(""); setShowOpportunity(true); }}>
-                      Create opportunity from it
+                      {t("Create opportunity from it")}
                     </Button>
                   </div>
                 </>
               ) : (
                 <EmptyState
-                  title="No meeting planned"
+                  title={t("No meeting planned")}
                   action={
                     <Button variant="outline" size="sm" onClick={() => { setComposerType("meeting"); scrollTo("client-activity"); }}>
                       <CalendarDays data-icon="inline-start" />
-                      Log a meeting
+                      {t("Log a meeting")}
                     </Button>
                   }
                 >
-                  Book the next meeting with {client.name} to keep the deal moving.
+                  {t("Book the next meeting with {client} to keep the deal moving.", { client: client.name })}
                 </EmptyState>
               )}
             </CardContent>
@@ -495,12 +497,12 @@ export function ClientDetail({
           <Card>
             <CardHeader>
               <CardTitle>
-                People <span className="font-mono text-sm text-muted-foreground">{people.length}</span>
+                {t("People||contacts")} <span className="font-mono text-sm text-muted-foreground">{people.length}</span>
               </CardTitle>
               <CardAction>
                 <Button variant="outline" size="sm" onClick={() => setShowPerson(true)}>
                   <Plus data-icon="inline-start" />
-                  Add person
+                  {t("Add person")}
                 </Button>
               </CardAction>
             </CardHeader>
@@ -519,7 +521,7 @@ export function ClientDetail({
                   ))}
                 </div>
               ) : (
-                <EmptyState title="No people yet">Add the contacts inside {client.name} to build the relationship map.</EmptyState>
+                <EmptyState title={t("No people yet")}>{t("Add the contacts inside {client} to build the relationship map.", { client: client.name })}</EmptyState>
               )}
             </CardContent>
           </Card>
@@ -527,18 +529,18 @@ export function ClientDetail({
           {/* Activity */}
           <Card id="client-activity" className="scroll-mt-6">
             <CardHeader>
-              <CardTitle>Activity</CardTitle>
+              <CardTitle>{t("Activity")}</CardTitle>
               <CardAction className="flex flex-wrap gap-1">
-                {["all", ...ACTIVITY_TYPES].map((t) => (
+                {["all", ...ACTIVITY_TYPES].map((type) => (
                   <Button
-                    key={t}
+                    key={type}
                     size="xs"
-                    variant={activityFilter === t ? "default" : "outline"}
+                    variant={activityFilter === type ? "default" : "outline"}
                     className="rounded-full capitalize"
-                    aria-pressed={activityFilter === t}
-                    onClick={() => setActivityFilter(t)}
+                    aria-pressed={activityFilter === type}
+                    onClick={() => setActivityFilter(type)}
                   >
-                    {t === "all" ? `All ${activities.length}` : `${t}s`}
+                    {type === "all" ? t("All {count}||activities", { count: activities.length }) : ACTIVITY_PLURALS[type]}
                   </Button>
                 ))}
               </CardAction>
@@ -549,35 +551,35 @@ export function ClientDetail({
                   name="text"
                   required
                   maxLength={5000}
-                  placeholder="Log a call, email, meeting or note…"
-                  aria-label="Activity"
+                  placeholder={t("Log a call, email, meeting or note…")}
+                  aria-label={t("Activity")}
                   className="h-12 border-0 bg-transparent shadow-none focus-visible:ring-0"
                 />
                 <div className="flex flex-wrap items-center gap-2 border-t border-border p-2">
-                  <div className="flex overflow-hidden rounded-md border border-border" role="group" aria-label="Activity type">
-                    {ACTIVITY_TYPES.map((t) => (
+                  <div className="flex overflow-hidden rounded-md border border-border" role="group" aria-label={t("Activity type")}>
+                    {ACTIVITY_TYPES.map((type) => (
                       <button
-                        key={t}
+                        key={type}
                         type="button"
-                        aria-pressed={composerType === t}
-                        onClick={() => setComposerType(t)}
+                        aria-pressed={composerType === type}
+                        onClick={() => setComposerType(type)}
                         className={cn(
                           "h-8 px-2.5 text-xs capitalize",
-                          composerType === t ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
+                          composerType === type ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        {t}
+                        {ACTIVITY_LABELS[type]}
                       </button>
                     ))}
                   </div>
-                  <NativeSelect name="person_id" defaultValue="" aria-label="Related person" size="sm">
-                    <NativeSelectOption value="">With: no one</NativeSelectOption>
+                  <NativeSelect name="person_id" defaultValue="" aria-label={t("Related person")} size="sm">
+                    <NativeSelectOption value="">{t("With: no one")}</NativeSelectOption>
                     {people.map((p) => (
                       <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>
                     ))}
                   </NativeSelect>
                   <span className="flex-1" />
-                  <Button type="submit" size="sm" disabled={busy}>Log</Button>
+                  <Button type="submit" size="sm" disabled={busy}>{t("Log")}</Button>
                 </div>
               </form>
               {activityGroups.length ? (
@@ -601,8 +603,8 @@ export function ClientDetail({
                   ))}
                 </div>
               ) : (
-                <EmptyState title={activities.length ? "Nothing in this filter" : "No activity yet"}>
-                  Log calls, emails and meetings to keep the relationship history.
+                <EmptyState title={activities.length ? t("Nothing in this filter") : t("No activity yet")}>
+                  {t("Log calls, emails and meetings to keep the relationship history.")}
                 </EmptyState>
               )}
             </CardContent>
@@ -614,17 +616,17 @@ export function ClientDetail({
           <Card>
             <CardHeader>
               <CardTitle>
-                Opportunities <span className="font-mono text-sm text-muted-foreground">{opportunities.length}</span>
+                {t("Opportunities")} <span className="font-mono text-sm text-muted-foreground">{opportunities.length}</span>
               </CardTitle>
               <CardAction>
                 <Button variant="outline" size="sm" onClick={() => { setOpportunityError(""); setShowOpportunity(true); }}>
                   <Plus data-icon="inline-start" />
-                  Add
+                  {t("Add")}
                 </Button>
               </CardAction>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <div className="grid grid-cols-5 gap-1.5" aria-label="Furthest open stage">
+              <div className="grid grid-cols-5 gap-1.5" aria-label={t("Furthest open stage")}>
                 {STAGES.filter((s) => s.key !== "lost" && s.key !== "qualified").map((s) => {
                   const index = STAGES.findIndex((x) => x.key === s.key);
                   const reached = index <= furthestStage;
@@ -651,21 +653,21 @@ export function ClientDetail({
                           </ItemTitle>
                           <ItemDescription>
                             <span className="font-mono">{money(Number(o.amount), o.currency)}</span> ({amountDetail(o)}) · <span className="font-mono">{o.probability}%</span>
-                            {o.expected_close ? ` · closes ${o.expected_close}` : ""}
+                            {o.expected_close ? ` · ${t("closes {date}", { date: o.expected_close })}` : ""}
                           </ItemDescription>
                           {!!sponsors.length && (
                             <div className="flex flex-wrap gap-1">
                               {sponsors.map((s) => {
                                 const person = data.people.find((p) => p.id === s.person_id);
                                 return (
-                                  <InfluenceBadge key={s.person_id} influence={s.influence} primary={s.is_primary} title={`${INFLUENCE_META[s.influence]?.label} on "${o.title}"`}>
+                                  <InfluenceBadge key={s.person_id} influence={s.influence} primary={s.is_primary} title={t("{influence} on \"{title}\"", { influence: INFLUENCE_META[s.influence]?.label, title: o.title })}>
                                     {person?.name || "?"} · {INFLUENCE_META[s.influence]?.label}
                                   </InfluenceBadge>
                                 );
                               })}
                             </div>
                           )}
-                          {o.lost_reason && <p className="m-0 text-xs text-muted-foreground">Lost: {o.lost_reason}</p>}
+                          {o.lost_reason && <p className="m-0 text-xs text-muted-foreground">{t("Lost: {reason}", { reason: o.lost_reason })}</p>}
                         </ItemContent>
                       </Item>
                     );
@@ -673,7 +675,7 @@ export function ClientDetail({
                 </ItemGroup>
               ) : (
                 <p className="m-0 rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-                  No opportunity yet.{nextMeeting ? " The next meeting is the natural place to open the first one: scope, estimated value and target close date." : " Create the first one to start the funnel."}
+                  {t("No opportunity yet.")} {nextMeeting ? t("The next meeting is the natural place to open the first one: scope, estimated value and target close date.") : t("Create the first one to start the funnel.")}
                 </p>
               )}
             </CardContent>
@@ -681,16 +683,16 @@ export function ClientDetail({
 
           <Card>
             <CardHeader>
-              <CardTitle>Company</CardTitle>
+              <CardTitle>{t("Company")}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               <dl className="m-0 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-sm">
-                <Row label="Industry" value={client.industry} />
-                <Row label="Size" value={client.size} mono />
-                <Row label="Revenue" value={client.revenue} mono />
-                <Row label="Location" value={client.location} />
+                <Row label={t("Industry")} value={client.industry} />
+                <Row label={t("Size")} value={client.size} mono />
+                <Row label={t("Revenue")} value={client.revenue} mono />
+                <Row label={t("Location")} value={client.location} />
                 <Row
-                  label="Website"
+                  label={t("Website")}
                   value={
                     client.website ? (
                       <a className="underline underline-offset-4" href={client.website} target="_blank" rel="noopener noreferrer">
@@ -701,12 +703,12 @@ export function ClientDetail({
                     )
                   }
                 />
-                <Row label="Owner" value={client.owner_email} />
+                <Row label={t("Owner")} value={client.owner_email} />
               </dl>
               {!!client.tags?.length && (
                 <div className="flex flex-wrap gap-1">
-                  {client.tags.map((t) => (
-                    <Badge key={t} variant="secondary" className="font-mono normal-case">{t}</Badge>
+                  {client.tags.map((tag) => (
+                    <Badge key={tag} variant="secondary" className="font-mono normal-case">{tag}</Badge>
                   ))}
                 </div>
               )}
@@ -716,7 +718,7 @@ export function ClientDetail({
           {client.notes && (
             <Card>
               <CardHeader>
-                <CardTitle>About</CardTitle>
+                <CardTitle>{t("About")}</CardTitle>
               </CardHeader>
               <CardContent>
                 <ClampedText text={client.notes} />
@@ -727,7 +729,7 @@ export function ClientDetail({
           {/* Dossier de référencement, contrat-cadre, NDA… in <clients root>/<Client>/_Societe. */}
           <Card id="client-documents" className="scroll-mt-6">
             <CardHeader>
-              <CardTitle>Documents</CardTitle>
+              <CardTitle>{t("Documents")}</CardTitle>
             </CardHeader>
             <CardContent>
               <DocumentsPanel owner={{ kind: "client", id: client.id }} title="" />
@@ -745,7 +747,7 @@ export function ClientDetail({
           openPerson
             ? data.sponsors
                 .filter((s) => s.person_id === openPerson.id)
-                .map((s) => `${data.opportunities.find((o) => o.id === s.opportunity_id)?.title || "Opportunity"} · ${INFLUENCE_META[s.influence]?.label}`)
+                .map((s) => `${data.opportunities.find((o) => o.id === s.opportunity_id)?.title || t("Opportunity")} · ${INFLUENCE_META[s.influence]?.label}`)
             : []
         }
         now={now}
@@ -762,32 +764,32 @@ export function ClientDetail({
               .select("id")
               .single();
             if (result.error) throw result.error;
-          }, `Notes on ${p.name} saved.`)
+          }, t("Notes on {name} saved.", { name: p.name }))
         }
       />
 
       <Dialog open={showPerson} onOpenChange={setShowPerson}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Add a person</DialogTitle>
-            <DialogDescription>A contact inside {client.name}.</DialogDescription>
+            <DialogTitle>{t("Add a person")}</DialogTitle>
+            <DialogDescription>{t("A contact inside {client}.", { client: client.name })}</DialogDescription>
           </DialogHeader>
           <form onSubmit={addPerson}>
             <FieldGroup>
               <div className="grid gap-4 sm:grid-cols-2">
-                <TextField id="ap-name" name="name" label="Name" required maxLength={200} />
-                <TextField id="ap-role" name="role" label="Role" maxLength={200} placeholder="e.g. CTO" />
-                <TextField id="ap-email" name="email" label="Email" type="email" maxLength={200} />
-                <TextField id="ap-phone" name="phone" label="Phone" maxLength={40} />
+                <TextField id="ap-name" name="name" label={t("Name")} required maxLength={200} />
+                <TextField id="ap-role" name="role" label={t("Role")} maxLength={200} placeholder={t("e.g. CTO")} />
+                <TextField id="ap-email" name="email" label={t("Email")} type="email" maxLength={200} />
+                <TextField id="ap-phone" name="phone" label={t("Phone")} maxLength={40} />
                 <TextField id="ap-linkedin" name="linkedin" label="LinkedIn" type="url" maxLength={300} placeholder="https://linkedin.com/in/…" />
               </div>
               <Field orientation="horizontal">
                 <Checkbox id="ap-dm" checked={newDecisionMaker} onCheckedChange={(v) => setNewDecisionMaker(v === true)} />
-                <FieldLabel htmlFor="ap-dm" className="font-normal">Decision-maker</FieldLabel>
+                <FieldLabel htmlFor="ap-dm" className="font-normal">{t("Decision-maker")}</FieldLabel>
               </Field>
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setShowPerson(false)}>Cancel</Button>
-                <Button type="submit" disabled={busy}>Add</Button>
+                <Button type="button" variant="outline" onClick={() => setShowPerson(false)}>{t("Cancel")}</Button>
+                <Button type="submit" disabled={busy}>{t("Add")}</Button>
               </DialogFooter>
             </FieldGroup>
           </form>
@@ -797,16 +799,16 @@ export function ClientDetail({
       <Dialog open={showOpportunity} onOpenChange={setShowOpportunity}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Add an opportunity</DialogTitle>
-            <DialogDescription>For {client.name}.</DialogDescription>
+            <DialogTitle>{t("Add an opportunity")}</DialogTitle>
+            <DialogDescription>{t("For {client}.", { client: client.name })}</DialogDescription>
           </DialogHeader>
           <form onSubmit={addOpportunity}>
             <FieldGroup>
               <PageAlerts error={opportunityError} />
               <div className="grid gap-4 sm:grid-cols-2">
-                <TextField id="ao-title" name="title" label="Title" required maxLength={200} />
+                <TextField id="ao-title" name="title" label={t("Title")} required maxLength={200} />
                 <Field>
-                  <FieldLabel htmlFor="ao-model">Pricing model</FieldLabel>
+                  <FieldLabel htmlFor="ao-model">{t("Pricing model")}</FieldLabel>
                   <NativeSelect id="ao-model" name="pricing_model" value={pricingModel} onChange={(e) => { setPricingModel(e.target.value); setOpportunityError(""); }}>
                     <NativeSelectOption value="regie">Régie</NativeSelectOption>
                     <NativeSelectOption value="forfait">Forfait</NativeSelectOption>
@@ -814,25 +816,25 @@ export function ClientDetail({
                 </Field>
                 {pricingModel === "regie" && (
                   <>
-                    <TextField id="ao-tjm" name="tjm" label="TJM (€ / day)" type="number" min="0" step="10" />
-                    <TextField id="ao-days" name="estimated_days" label="Estimated days" type="number" min="0" step="1" />
+                    <TextField id="ao-tjm" name="tjm" label={t("TJM (€ / day)")} type="number" min="0" step="10" />
+                    <TextField id="ao-days" name="estimated_days" label={t("Estimated days")} type="number" min="0" step="1" />
                   </>
                 )}
                 {pricingModel === "forfait" && (
                   <TextField id="ao-fixed" name="fixed_price" label="Forfait (€)" type="number" min="0" step="100" />
                 )}
                 <Field>
-                  <FieldLabel>Expected close</FieldLabel>
-                  <DateField name="expected_close" aria-label="Expected close" />
+                  <FieldLabel>{t("Expected close")}</FieldLabel>
+                  <DateField name="expected_close" aria-label={t("Expected close")} />
                 </Field>
-                <TextField id="ao-owner" name="owner_email" label="Owner" type="email" defaultValue={actorEmail} maxLength={200} />
+                <TextField id="ao-owner" name="owner_email" label={t("Owner")} type="email" defaultValue={actorEmail} maxLength={200} />
               </div>
               <FieldDescription>
-                {pricingModel === "regie" ? "Régie is priced as TJM × estimated days." : "Forfait is a lump-sum price."} The amount is derived automatically.
+                {pricingModel === "regie" ? t("Régie is priced as TJM × estimated days.") : t("Forfait is a lump-sum price.")} {t("The amount is derived automatically.")}
               </FieldDescription>
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setShowOpportunity(false)}>Cancel</Button>
-                <Button type="submit" disabled={busy}>Add</Button>
+                <Button type="button" variant="outline" onClick={() => setShowOpportunity(false)}>{t("Cancel")}</Button>
+                <Button type="submit" disabled={busy}>{t("Add")}</Button>
               </DialogFooter>
             </FieldGroup>
           </form>
@@ -853,7 +855,7 @@ const INFLUENCE_VARIANT: Record<string, "success" | "secondary" | "outline" | "d
 function InfluenceBadge({ influence, primary, title, children }: { influence: string; primary?: boolean; title?: string; children: ReactNode }) {
   return (
     <Badge variant={INFLUENCE_VARIANT[influence] ?? "outline"} title={title} className="gap-1 normal-case">
-      {primary && <Star className="size-3" aria-label="Primary" />}
+      {primary && <Star className="size-3" aria-label={t("Primary")} />}
       {children}
     </Badge>
   );
@@ -869,6 +871,16 @@ function TextField({ id, label, ...props }: { id: string; label: string } & Reac
 }
 
 
+
+/** Filter chips: the activity types in the plural. */
+const ACTIVITY_PLURALS: Record<string, string> = {
+  call: t("calls"),
+  email: t("emails"),
+  meeting: t("meetings"),
+  note: t("notes"),
+};
+
+const activityLabel = (type: string) => ACTIVITY_LABELS[type] ?? type.replace("_", " ");
 
 const ACTIVITY_ICON: Record<string, typeof Mail> = {
   call: Phone,
@@ -893,9 +905,9 @@ function groupActivities(items: SalesActivity[], now: number) {
     .filter((a) => new Date(a.created_at).getTime() <= now)
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
   const groups: { label: string; upcoming: boolean; items: SalesActivity[] }[] = [];
-  if (upcoming.length) groups.push({ label: "Upcoming", upcoming: true, items: upcoming });
+  if (upcoming.length) groups.push({ label: t("Upcoming"), upcoming: true, items: upcoming });
   for (const a of past) {
-    const label = new Date(a.created_at).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    const label = formatDate(a.created_at, { month: "long", year: "numeric" });
     const last = groups[groups.length - 1];
     if (last && !last.upcoming && last.label === label) last.items.push(a);
     else groups.push({ label, upcoming: false, items: [a] });
@@ -926,10 +938,10 @@ function CalendarTile({ iso }: { iso: string }) {
   return (
     <div className="w-20 shrink-0 overflow-hidden rounded-lg border border-border text-center">
       <div className="bg-muted py-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-        {d.toLocaleDateString("en-GB", { month: "short" })}
+        {formatDate(d, { month: "short" })}
       </div>
       <div className="pt-2.5 font-mono text-3xl font-medium leading-none">{String(d.getDate()).padStart(2, "0")}</div>
-      <div className="pb-2 pt-1 text-xs text-muted-foreground">{d.toLocaleDateString("en-GB", { weekday: "long" })}</div>
+      <div className="pb-2 pt-1 text-xs text-muted-foreground">{formatDate(d, { weekday: "long" })}</div>
     </div>
   );
 }
@@ -951,7 +963,7 @@ function ClampedText({ text }: { text: string }) {
       <p className={cn("m-0 whitespace-pre-wrap text-sm text-muted-foreground", !expanded && long && "line-clamp-5")}>{text}</p>
       {long && (
         <Button variant="link" size="xs" className="self-start px-0" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? "Show less" : "Read more"}
+          {expanded ? t("Show less") : t("Read more")}
         </Button>
       )}
     </div>
@@ -991,15 +1003,15 @@ function PersonCard({
             <button type="button" onClick={onOpen} className="text-left text-base font-medium underline decoration-border underline-offset-4 hover:decoration-foreground">
               {person.name}
             </button>
-            {person.is_decision_maker && <Badge variant="outline">Decision-maker</Badge>}
+            {person.is_decision_maker && <Badge variant="outline">{t("Decision-maker")}</Badge>}
           </div>
-          <span className="text-sm text-muted-foreground">{person.role || "Role not set"}</span>
+          <span className="text-sm text-muted-foreground">{person.role || t("Role not set")}</span>
         </div>
       </div>
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span className={cn("size-1.5 rounded-full", lastAt ? "bg-foreground" : "bg-muted-foreground/50")} />
-        {lastAt ? `Last contact ${new Date(lastAt).toLocaleDateString("fr-FR")}${last ? ` · ${last.type}` : ""}` : "Never contacted"}
-        {next && ` · next ${next.type} ${new Date(next.created_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`}
+        {lastAt ? `${t("Last contact {date}", { date: formatDate(lastAt, { day: "2-digit", month: "2-digit", year: "numeric" }) })}${last ? ` · ${activityLabel(last.type)}` : ""}` : t("Never contacted")}
+        {next && ` · ${t("next {type} {date}", { type: activityLabel(next.type), date: formatDate(next.created_at, { day: "2-digit", month: "2-digit" }) })}`}
       </div>
       <div className="flex flex-col gap-1 text-sm">
         <ContactLine icon={Mail} value={person.email} href={person.email ? `mailto:${person.email}` : undefined} copy />
@@ -1007,19 +1019,19 @@ function PersonCard({
         <ContactLine icon={ExternalLink} value={person.linkedin.replace(/^https?:\/\/(www\.)?/, "")} href={person.linkedin || undefined} label="LinkedIn" />
       </div>
       <div className="grid grid-cols-3 rounded-md border border-border">
-        <MiniStat label="Activities" value={String(activities.length)} />
-        <MiniStat label="Last" value={lastAt ? new Date(lastAt).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) : "—"} />
-        <MiniStat label="Next" value={next ? new Date(next.created_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) : "—"} />
+        <MiniStat label={t("Activities")} value={String(activities.length)} />
+        <MiniStat label={t("Last||contact")} value={lastAt ? formatDate(lastAt, { day: "2-digit", month: "2-digit" }) : "—"} />
+        <MiniStat label={t("Next||contact")} value={next ? formatDate(next.created_at, { day: "2-digit", month: "2-digit" }) : "—"} />
       </div>
       {(last || person.notes) && (
         <div className="flex flex-col gap-1">
-          <span className="label-mono text-[10px]">{person.notes ? "Notes" : "Last interaction"}</span>
+          <span className="label-mono text-[10px]">{person.notes ? t("Notes") : t("Last interaction")}</span>
           <p className="m-0 line-clamp-2 text-xs text-muted-foreground">{person.notes || last?.text}</p>
         </div>
       )}
       <div className="flex gap-2 border-t border-border pt-3">
-        <Button size="sm" onClick={onOpen}>View details</Button>
-        <Button size="sm" variant="outline" onClick={onLog}>Log activity</Button>
+        <Button size="sm" onClick={onOpen}>{t("View details")}</Button>
+        <Button size="sm" variant="outline" onClick={onLog}>{t("Log activity")}</Button>
       </div>
     </article>
   );
@@ -1057,10 +1069,10 @@ function ContactLine({
           {value}
         </a>
       ) : (
-        <span className="flex-1 text-muted-foreground">No {label || (Icon === Phone ? "phone" : "email")}</span>
+        <span className="flex-1 text-muted-foreground">{label ? t("No {label}", { label }) : Icon === Phone ? t("No phone") : t("No email")}</span>
       )}
       {copy && value && (
-        <Button variant="ghost" size="icon-xs" aria-label={`Copy ${value}`} title="Copy" onClick={() => void navigator.clipboard?.writeText(value)}>
+        <Button variant="ghost" size="icon-xs" aria-label={t("Copy {value}", { value })} title={t("Copy")} onClick={() => void navigator.clipboard?.writeText(value)}>
           <Copy />
         </Button>
       )}
@@ -1093,13 +1105,13 @@ function TimelineItem({
       <div className={cn("flex min-w-0 flex-1 flex-col gap-1", !last && "pb-5")}>
         <span className="text-sm font-medium">{activity.text}</span>
         <span className="text-xs text-muted-foreground">
-          <span className="capitalize">{activity.type.replace("_", " ")}</span>
-          {person && ` · with ${person}`} · <span className="font-mono">{new Date(activity.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span> · {activity.author_email}
+          <span className="capitalize">{activityLabel(activity.type)}</span>
+          {person && ` · ${t("with {name}", { name: person })}`} · <span className="font-mono">{formatDateTime(activity.created_at, { dateStyle: "short", timeStyle: "short" })}</span> · {activity.author_email}
         </span>
         {onAttach && (
           <Button variant="outline" size="xs" className="mt-1 self-start" onClick={onAttach}>
             <Paperclip data-icon="inline-start" />
-            Attach documents
+            {t("Attach documents")}
           </Button>
         )}
       </div>
@@ -1144,7 +1156,7 @@ function PersonSheet({
         {person && stats && (
           <>
             <SheetHeader className="gap-4 border-b border-border p-6">
-              <span className="label-mono">Person · {client.name}</span>
+              <span className="label-mono">{t("Person · {client}", { client: client.name })}</span>
               <div className="flex items-center gap-4">
                 <Avatar size="lg" className="size-16">
                   <AvatarFallback className="font-mono text-base">{initials(person.name)}</AvatarFallback>
@@ -1152,36 +1164,36 @@ function PersonSheet({
                 <div className="flex min-w-0 flex-col gap-1.5">
                   <SheetTitle className="text-2xl font-medium tracking-tight">{person.name}</SheetTitle>
                   <div className="flex flex-wrap items-center gap-2">
-                    {person.is_decision_maker && <Badge variant="outline">Decision-maker</Badge>}
-                    <SheetDescription className="m-0 text-sm">{person.role || "Role not set"}</SheetDescription>
+                    {person.is_decision_maker && <Badge variant="outline">{t("Decision-maker")}</Badge>}
+                    <SheetDescription className="m-0 text-sm">{person.role || t("Role not set")}</SheetDescription>
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
                 <span className={cn("size-1.5 shrink-0 rounded-full", stats.lastAt ? "bg-foreground" : "bg-muted-foreground/50")} />
                 <span>
-                  {stats.lastAt ? `Last contact ${new Date(stats.lastAt).toLocaleDateString("fr-FR")}` : "Never contacted"}
-                  {stats.next && ` · next ${stats.next.type} on ${new Date(stats.next.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}`}
+                  {stats.lastAt ? t("Last contact {date}", { date: formatDate(stats.lastAt, { day: "2-digit", month: "2-digit", year: "numeric" }) }) : t("Never contacted")}
+                  {stats.next && ` · ${t("next {type} on {date}", { type: activityLabel(stats.next.type), date: formatDateTime(stats.next.created_at, { dateStyle: "short", timeStyle: "short" }) })}`}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {person.email && (
                   <a href={`mailto:${person.email}`} className={cn(buttonVariants({ size: "sm" }), "no-underline")}>
                     <Mail data-icon="inline-start" />
-                    Email {person.name.split(" ")[0]}
+                    {t("Email {name}", { name: person.name.split(" ")[0] })}
                   </a>
                 )}
-                <Button size="sm" variant="outline" onClick={onLog}>Log activity</Button>
+                <Button size="sm" variant="outline" onClick={onLog}>{t("Log activity")}</Button>
                 <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => onRemove(person)}>
                   <Trash2 data-icon="inline-start" />
-                  Remove
+                  {t("Remove")}
                 </Button>
               </div>
             </SheetHeader>
 
             <div className="flex flex-col gap-7 p-6">
               <section className="flex flex-col gap-2.5">
-                <h3 className="label-mono m-0">Contact</h3>
+                <h3 className="label-mono m-0">{t("Contact")}</h3>
                 <div className="flex flex-col gap-1 rounded-lg border border-border p-2 text-sm">
                   <ContactLine icon={Mail} value={person.email} href={person.email ? `mailto:${person.email}` : undefined} copy />
                   <ContactLine icon={Phone} value={person.phone} href={person.phone ? `tel:${person.phone}` : undefined} copy />
@@ -1190,18 +1202,18 @@ function PersonSheet({
               </section>
 
               <section className="flex flex-col gap-2.5">
-                <h3 className="label-mono m-0">Engagement</h3>
+                <h3 className="label-mono m-0">{t("Engagement")}</h3>
                 <div className="grid grid-cols-4 rounded-md border border-border">
-                  <MiniStat label="Activities" value={String(activities.length)} />
-                  <MiniStat label="Emails" value={String(count("email"))} />
-                  <MiniStat label="Meetings" value={String(count("meeting"))} />
-                  <MiniStat label="First" value={first ? new Date(first.created_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) : "—"} />
+                  <MiniStat label={t("Activities")} value={String(activities.length)} />
+                  <MiniStat label={t("Emails")} value={String(count("email"))} />
+                  <MiniStat label={t("Meetings")} value={String(count("meeting"))} />
+                  <MiniStat label={t("First||contact")} value={first ? formatDate(first.created_at, { day: "2-digit", month: "2-digit" }) : "—"} />
                 </div>
               </section>
 
               {!!sponsorLabels.length && (
                 <section className="flex flex-col gap-2.5">
-                  <h3 className="label-mono m-0">On opportunities</h3>
+                  <h3 className="label-mono m-0">{t("On opportunities")}</h3>
                   <div className="flex flex-wrap gap-1">
                     {sponsorLabels.map((l) => <Badge key={l} variant="secondary" className="normal-case">{l}</Badge>)}
                   </div>
@@ -1209,7 +1221,7 @@ function PersonSheet({
               )}
 
               <section className="flex flex-col gap-2.5">
-                <h3 className="label-mono m-0">History with {person.name.split(" ")[0]} <span className="font-mono">· {activities.length}</span></h3>
+                <h3 className="label-mono m-0">{t("History with {name}", { name: person.name.split(" ")[0] })} <span className="font-mono">· {activities.length}</span></h3>
                 {sorted.length ? (
                   <ol className="m-0 flex list-none flex-col p-0">
                     {sorted.map((a, i) => (
@@ -1217,13 +1229,13 @@ function PersonSheet({
                     ))}
                   </ol>
                 ) : (
-                  <p className="m-0 text-sm text-muted-foreground">No activity logged with {person.name} yet.</p>
+                  <p className="m-0 text-sm text-muted-foreground">{t("No activity logged with {name} yet.", { name: person.name })}</p>
                 )}
               </section>
 
               {!!colleagues.length && (
                 <section className="flex flex-col gap-2.5">
-                  <h3 className="label-mono m-0">Around {person.name.split(" ")[0]}</h3>
+                  <h3 className="label-mono m-0">{t("Around {name}", { name: person.name.split(" ")[0] })}</h3>
                   <ul className="m-0 flex list-none flex-col gap-2 p-0">
                     {colleagues.map((c) => (
                       <li key={c.id} className="flex items-center gap-2.5 text-sm">
@@ -1237,13 +1249,13 @@ function PersonSheet({
               )}
 
               <section className="flex flex-col gap-2.5">
-                <FieldLabel htmlFor="ps-notes" className="label-mono">Notes</FieldLabel>
+                <FieldLabel htmlFor="ps-notes" className="label-mono">{t("Notes")}</FieldLabel>
                 <Textarea
                   id="ps-notes"
                   rows={4}
                   maxLength={5000}
                   value={draft}
-                  placeholder={`What matters to ${person.name.split(" ")[0]}, priorities, objections…`}
+                  placeholder={t("What matters to {name}, priorities, objections…", { name: person.name.split(" ")[0] })}
                   onChange={(e) => setNotes({ id: person.id, value: e.target.value })}
                 />
                 <Button
@@ -1254,7 +1266,7 @@ function PersonSheet({
                   onClick={() => onSaveNotes(person, draft.trim())}
                 >
                   <FileText data-icon="inline-start" />
-                  Save notes
+                  {t("Save notes")}
                 </Button>
               </section>
             </div>

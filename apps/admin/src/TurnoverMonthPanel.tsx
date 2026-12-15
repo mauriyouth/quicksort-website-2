@@ -7,11 +7,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@quicksort-sas/ui";
+import { t, tn } from "@quicksort/i18n";
 import type { InvoiceLine } from "./ops/business-plan/actuals";
 import { kEur } from "./ops/business-plan/model";
 import {
   displayName,
   MONTHS,
+  MONTHS_SHORT,
   MonthStrip,
   PanelStat,
   SplitBar,
@@ -38,7 +40,7 @@ function byClient(lines: InvoiceLine[]): ClientGroup[] {
     const key = l.clientId ?? (l.endClient || l.client || "—");
     const g = groups.get(key) ?? {
       key,
-      client: l.endClient || l.client || "No client",
+      client: l.endClient || l.client || t("No client"),
       via: null,
       total: 0,
       lines: [],
@@ -83,26 +85,26 @@ export function TurnoverMonthPanel({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <SheetHeader className="gap-4 border-b border-border pr-6">
           <div className="flex flex-col gap-1.5 pr-8">
-            <span className="label-mono">Turnover · {year}</span>
+            <span className="label-mono">{t("Turnover · {year}", { year })}</span>
             <div className="flex items-center gap-2">
               <SheetTitle className="text-2xl">
-                {MONTHS[m]} {year}
+                {MONTHS[m].charAt(0).toUpperCase() + MONTHS[m].slice(1)} {year}
               </SheetTitle>
               <Badge variant="outline">
-                {closed ? "Invoiced" : "Projected"}
+                {closed ? t("Invoiced") : t("Projected")}
               </Badge>
             </div>
             <SheetDescription>
               {closed
-                ? "Finalized and paid invoices whose service month is this month (else their issue date)."
-                : "Open month: projected by the business plan from the consultants forecast, their billed days and the target daily rate."}
+                ? t("Finalized and paid invoices whose service month is this month (else their issue date).")
+                : t("Open month: projected by the business plan from the consultants forecast, their billed days and the target daily rate.")}
             </SheetDescription>
           </div>
 
           <div className="flex items-end gap-1.5">
             <button
               type="button"
-              aria-label="Previous month"
+              aria-label={t("Previous month")}
               disabled={m === 0}
               onClick={() => setM(m - 1)}
               className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground disabled:opacity-40"
@@ -116,13 +118,13 @@ export function TurnoverMonthPanel({
                 selected={m}
                 onSelect={setM}
                 label={(i) =>
-                  `${MONTHS[i]}: ${kEur(monthly[i] ?? 0)} ${actual[i] ? "invoiced" : "projected"}`
+                  t("{month}: {amount} {basis}", { month: MONTHS[i], amount: kEur(monthly[i] ?? 0), basis: actual[i] ? t("invoiced") : t("projected") })
                 }
               />
             </div>
             <button
               type="button"
-              aria-label="Next month"
+              aria-label={t("Next month")}
               disabled={m === 11}
               onClick={() => setM(m + 1)}
               className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground disabled:opacity-40"
@@ -134,11 +136,11 @@ export function TurnoverMonthPanel({
           <dl className="m-0 grid grid-cols-3 gap-2">
             <PanelStat
               value={kEur(total)}
-              label="Turnover HT"
+              label={t("Turnover HT")}
               note={
                 delta === null
                   ? undefined
-                  : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta)} % vs ${MONTHS[m - 1].slice(0, 3)}`
+                  : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta)} ${t("% vs {month}", { month: MONTHS_SHORT[m - 1] })}`
               }
               tone={
                 delta === null || delta === 0
@@ -150,12 +152,12 @@ export function TurnoverMonthPanel({
             />
             <PanelStat
               value={String(Math.round(detail.cons[m] ?? 0))}
-              label="Consultants"
+              label={t("Consultants")}
             />
             <PanelStat
               value={detail.dailyRate[m] ? eur(detail.dailyRate[m]) : "—"}
-              label="Daily rate"
-              note={`${Math.round(detail.billedDays[m] ?? 0)} days billed`}
+              label={t("Daily rate")}
+              note={tn(Math.round(detail.billedDays[m] ?? 0), "{count} day billed", "{count} days billed")}
             />
           </dl>
 
@@ -170,13 +172,13 @@ export function TurnoverMonthPanel({
               },
               {
                 key: "free",
-                label: "Freelance",
+                label: t("Freelance"),
                 value: free,
                 color: "var(--chart-2)",
               },
               {
                 key: "none",
-                label: "No consultant",
+                label: t("No consultant"),
                 value: none,
                 color: "var(--chart-2)",
                 hatched: true,
@@ -187,18 +189,18 @@ export function TurnoverMonthPanel({
           {closed && invoices.length > 0 && (
             <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>
-                Paid{" "}
+                {t("Paid")}{" "}
                 <span className="tabular-nums text-foreground">
                   {eur(paid)}
                 </span>
               </span>
               {dueTotal > 0 && (
                 <span>
-                  Awaiting payment{" "}
+                  {t("Awaiting payment")}{" "}
                   <span className="tabular-nums text-warning">
                     {eur(dueTotal)}
                   </span>{" "}
-                  · {due.length} {due.length === 1 ? "invoice" : "invoices"}
+                  · {tn(due.length, "{count} invoice", "{count} invoices")}
                 </span>
               )}
             </p>
@@ -216,7 +218,7 @@ export function TurnoverMonthPanel({
                     </span>
                     {g.via && (
                       <span className="truncate text-xs text-muted-foreground">
-                        via {g.via}
+                        {t("via {name}", { name: g.via })}
                       </span>
                     )}
                   </span>
@@ -231,20 +233,21 @@ export function TurnoverMonthPanel({
             ))
           ) : (
             <p className="m-0 p-6 text-sm text-muted-foreground">
-              No invoice on file for {MONTHS[m]}.
+              {t("No invoice on file for {month}.", { month: MONTHS[m] })}
             </p>
           )
         ) : (
           <div className="flex flex-col gap-2 p-6 text-sm text-muted-foreground">
             <p className="m-0">
-              {Math.round(detail.cons[m] ?? 0)} consultants forecast (
-              {detail.pctFree} % freelancers), about{" "}
-              {Math.round(detail.billedDays[m] ?? 0)} billed days at{" "}
-              {eur(detail.tjm)} a day.
+              {t("{consultants} consultants forecast ({percent} % freelancers), about {days} billed days at {rate} a day.", {
+                consultants: Math.round(detail.cons[m] ?? 0),
+                percent: detail.pctFree,
+                days: Math.round(detail.billedDays[m] ?? 0),
+                rate: eur(detail.tjm),
+              })}
             </p>
             <p className="m-0">
-              The hypotheses and the monthly sales and exits are set in
-              Operations › Business plan.
+              {t("The hypotheses and the monthly sales and exits are set in Operations › Business plan.")}
             </p>
           </div>
         )}
@@ -262,26 +265,26 @@ function InvoiceRow({ line }: { line: InvoiceLine }) {
           <span
             className={`truncate text-[15px] font-medium ${line.consultant ? "text-foreground" : "text-muted-foreground"}`}
           >
-            {line.consultant ? displayName(line.consultant) : "No consultant"}
+            {line.consultant ? displayName(line.consultant) : t("No consultant")}
           </span>
-          {line.freelance && <Badge variant="outline">Freelance</Badge>}
+          {line.freelance && <Badge variant="outline">{t("Freelance")}</Badge>}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-          <span className="truncate">{line.project || "No project"}</span>
+          <span className="truncate">{line.project || t("No project")}</span>
           {line.number && (
             <span className="shrink-0 font-mono text-[11px]">
               · {line.number}
             </span>
           )}
           {line.byIssueDate && (
-            <span className="shrink-0">· by issue date</span>
+            <span className="shrink-0">· {t("by issue date")}</span>
           )}
           {line.url && (
             <a
               href={line.url}
               target="_blank"
               rel="noreferrer"
-              aria-label={`Open invoice ${line.number}`}
+              aria-label={t("Open invoice {number}", { number: line.number })}
               className="shrink-0 text-muted-foreground hover:text-foreground"
             >
               <ExternalLink size={12} />
@@ -296,7 +299,7 @@ function InvoiceRow({ line }: { line: InvoiceLine }) {
         <span
           className={`text-xs ${paid ? "text-muted-foreground" : "text-warning"}`}
         >
-          {paid ? "Paid" : "Awaiting payment"}
+          {paid ? t("Paid") : t("Awaiting payment")}
         </span>
       </span>
     </div>

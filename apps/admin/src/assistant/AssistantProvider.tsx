@@ -19,6 +19,7 @@ import {
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { getSessionToken } from "@quicksort/hr-db";
+import { lang, t } from "@quicksort/i18n";
 import { rememberGmailReturn, takeGmailCallback } from "./gmail-callback.ts";
 import type { SpotlightEmployee, SpotlightProject } from "../SpotlightSearch.tsx";
 import type { Mention } from "./mentions.ts";
@@ -67,7 +68,7 @@ type InternalValue = AssistantValue & {
 const AssistantContext = createContext<InternalValue | null>(null);
 const DEFAULT_PAGE = "Workspace";
 const PENDING: CardState = { status: "pending", detail: "", edits: {} };
-const FAILED = "Something went wrong. Try again.";
+const FAILED = t("Something went wrong. Try again.");
 export type GmailState = { status: "loading" | "unconfigured" | "disconnected" | "connected" | "busy"; email: string | null; error: string | null };
 const GMAIL_API = "/api/gmail-connect";
 
@@ -79,7 +80,7 @@ async function gmailApi(method: "GET" | "POST" | "DELETE", body?: unknown) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = (await response.json().catch(() => ({}))) as { error?: string; configured?: boolean; connected?: boolean; email?: string | null; url?: string };
-  if (!response.ok) throw new Error(data.error || "Gmail could not be reached. Try again.");
+  if (!response.ok) throw new Error(data.error || t("Gmail could not be reached. Try again."));
   return data;
 }
 
@@ -93,7 +94,7 @@ function errorText(error: Error | undefined): string | null {
     const body = JSON.parse(error.message) as { error?: unknown };
     if (typeof body.error === "string") return body.error;
   } catch { /* not JSON: a stream error already carries the copy */ }
-  return error.message || "The assistant could not answer. Try again.";
+  return error.message || t("The assistant could not answer. Try again.");
 }
 
 export function AssistantProvider({
@@ -132,7 +133,8 @@ export function AssistantProvider({
       new DefaultChatTransport({
         api: "/api/assistant",
         headers: async () => ({ Authorization: `Bearer ${(await getSessionToken()) ?? ""}` }),
-        body: () => ({ context: contextRef.current }),
+        // lang: the reply follows the app's language.
+        body: () => ({ context: { ...contextRef.current, lang } }),
       }),
     [],
   );
@@ -265,7 +267,7 @@ export function AssistantProvider({
     gmailLoad.current ??= (async () => {
       const pending = takeGmailCallback();
       try {
-        if (pending?.error) throw new Error(pending.error === "access_denied" ? "Gmail was not connected: access was declined on Google's screen." : "Google sign-in failed. Try again.");
+        if (pending?.error) throw new Error(pending.error === "access_denied" ? t("Gmail was not connected: access was declined on Google's screen.") : t("Google sign-in failed. Try again."));
         if (pending) {
           const done = await gmailApi("POST", { action: "finish", code: pending.code, state: pending.state });
           return { state: { status: "connected" as const, email: done.email ?? null, error: null }, openPanel: true };
@@ -274,7 +276,7 @@ export function AssistantProvider({
         const status = !s.configured ? ("unconfigured" as const) : s.connected ? ("connected" as const) : ("disconnected" as const);
         return { state: { status, email: s.email ?? null, error: null }, openPanel: false };
       } catch (failure) {
-        return { state: { status: "disconnected" as const, email: null, error: failure instanceof Error ? failure.message : "Gmail could not be reached." }, openPanel: Boolean(pending) };
+        return { state: { status: "disconnected" as const, email: null, error: failure instanceof Error ? failure.message : t("Gmail could not be reached.") }, openPanel: Boolean(pending) };
       }
     })();
     let live = true;
@@ -290,18 +292,18 @@ export function AssistantProvider({
     setGmail((g) => ({ ...g, status: "busy", error: null }));
     gmailApi("POST", { action: "start", returnTo: window.location.pathname + window.location.search })
       .then(({ url }) => {
-        if (!url) throw new Error("Google sign-in could not start.");
+        if (!url) throw new Error(t("Google sign-in could not start."));
         rememberGmailReturn(window.location.pathname + window.location.search);
         window.location.assign(url);
       })
-      .catch((failure: unknown) => setGmail({ status: "disconnected", email: null, error: failure instanceof Error ? failure.message : "Google sign-in could not start." }));
+      .catch((failure: unknown) => setGmail({ status: "disconnected", email: null, error: failure instanceof Error ? failure.message : t("Google sign-in could not start.") }));
   }, []);
 
   const disconnectGmail = useCallback(() => {
     setGmail((g) => ({ ...g, status: "busy", error: null }));
     gmailApi("DELETE")
       .then(() => setGmail({ status: "disconnected", email: null, error: null }))
-      .catch((failure: unknown) => setGmail((g) => ({ ...g, status: "connected", error: failure instanceof Error ? failure.message : "Gmail could not be disconnected." })));
+      .catch((failure: unknown) => setGmail((g) => ({ ...g, status: "connected", error: failure instanceof Error ? failure.message : t("Gmail could not be disconnected.") })));
   }, []);
 
   // Pages read this one (useAssistant): memoised so streaming tokens do not re-render them.

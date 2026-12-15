@@ -64,6 +64,7 @@ import { MovesChart, SalesChurnStat, TurnoverChart } from "./OverviewCharts";
 import { SalesChurnPanel } from "./SalesChurnPanel";
 import { TurnoverMonthPanel } from "./TurnoverMonthPanel";
 import { Sheet } from "@quicksort-sas/ui";
+import { t, tn } from "@quicksort/i18n";
 
 // Loaded on demand so each audience only downloads its own shell.
 const HrPortal = lazy(() =>
@@ -101,65 +102,89 @@ import {
   formatDate,
 } from "@quicksort/hr-ui";
 const nav = [
-  { id: "overview", href: "/overview", label: "Overview", icon: LayoutDashboard },
+  { id: "overview", href: "/overview", label: t("Overview"), icon: LayoutDashboard },
   {
     id: "sales",
     href: "/sales",
-    label: "Sales",
+    label: t("Sales"),
     icon: Briefcase,
     children: [
-      { id: "sales-dashboard", href: "/sales", label: "Dashboard" },
-      { id: "sales-pipeline", href: "/sales/pipeline", label: "Pipeline" },
-      { id: "sales-clients", href: "/sales/clients", label: "Clients" },
-      { id: "sales-people", href: "/sales/people", label: "Contacts" },
-      { id: "sales-projects", href: "/sales/projects", label: "Projects" },
-      { id: "sales-invoicing", href: "/sales/invoicing", label: "Invoicing" },
-      { id: "sales-freelancer-invoices", href: "/sales/freelancer-invoices", label: "Freelancer invoices" },
+      { id: "sales-dashboard", href: "/sales", label: t("Dashboard") },
+      { id: "sales-pipeline", href: "/sales/pipeline", label: t("Pipeline") },
+      { id: "sales-clients", href: "/sales/clients", label: t("Clients") },
+      { id: "sales-people", href: "/sales/people", label: t("Contacts") },
+      { id: "sales-projects", href: "/sales/projects", label: t("Projects") },
+      { id: "sales-invoicing", href: "/sales/invoicing", label: t("Invoicing") },
+      { id: "sales-freelancer-invoices", href: "/sales/freelancer-invoices", label: t("Freelancer invoices") },
     ],
   },
   {
     id: "operations",
     href: "/operations",
-    label: "Operations",
+    label: t("Operations"),
     icon: KanbanSquare,
     children: [
-      { id: "operations", href: "/operations", label: "Board" },
-      { id: "ops-business-plan", href: "/operations/business-plan", label: "Business plan" },
-      { id: "ops-checks", href: "/operations/checks", label: "Checks" },
-      { id: "ops-admin", href: "/operations/admin", label: "Admin" },
+      { id: "operations", href: "/operations", label: t("Board") },
+      { id: "ops-business-plan", href: "/operations/business-plan", label: t("Business plan") },
+      { id: "ops-checks", href: "/operations/checks", label: t("Checks") },
+      { id: "ops-admin", href: "/operations/admin", label: t("Admin") },
     ],
   },
   {
     id: "hr",
     href: "/hr",
-    label: "HR",
+    label: t("HR"),
     icon: UsersRound,
     children: [
-      { id: "hr-overview", href: "/hr", label: "Overview" },
-      { id: "recruiting", href: "/hr/recruiting", label: "Recruiting" },
-      { id: "hr-opportunities", href: NEEDS_LIST, label: "Opportunities" },
-      { id: "hr-people", href: "/hr/people", label: "People" },
-      { id: "journeys", href: "/hr/journeys", label: "Journeys" },
-      { id: "hr-documents", href: "/hr/documents", label: "Documents" },
-      { id: "hr-payslips", href: "/hr/payslips", label: "Payslips" },
-      { id: "jobs", href: "/hr/jobs", label: "Job posts" },
+      { id: "hr-overview", href: "/hr", label: t("Overview") },
+      { id: "recruiting", href: "/hr/recruiting", label: t("Recruiting") },
+      { id: "hr-opportunities", href: NEEDS_LIST, label: t("Opportunities") },
+      { id: "hr-people", href: "/hr/people", label: t("People") },
+      { id: "journeys", href: "/hr/journeys", label: t("Journeys") },
+      { id: "hr-documents", href: "/hr/documents", label: t("Documents") },
+      { id: "hr-payslips", href: "/hr/payslips", label: t("Payslips") },
+      { id: "jobs", href: "/hr/jobs", label: t("Job posts") },
     ],
   },
-  { id: "events", href: "/events", label: "Events", icon: CalendarDays },
-  { id: "blogs", href: "/blog-posts", label: "Blog posts", icon: FileText },
-  { id: "administration", href: "/administration", label: "Administration", icon: SlidersHorizontal },
-  { id: "people", href: "/accounts", label: "Accounts", icon: Users },
-  { id: "requests", href: "/tool-requests", label: "Tool requests", icon: KeyRound },
-  { id: "account", href: "/settings", label: "Settings", icon: Settings },
+  { id: "events", href: "/events", label: t("Events"), icon: CalendarDays },
+  { id: "blogs", href: "/blog-posts", label: t("Blog posts"), icon: FileText },
+  { id: "administration", href: "/administration", label: t("Administration"), icon: SlidersHorizontal },
+  { id: "people", href: "/accounts", label: t("Accounts"), icon: Users },
+  { id: "requests", href: "/tool-requests", label: t("Tool requests"), icon: KeyRound },
+  { id: "account", href: "/settings", label: t("Settings"), icon: Settings },
 ];
-const ownerNav = [...nav, {id:"access",href:"/admin-access",label:"Admin access",icon:KeyRound}];
+const ownerNav = [...nav, {id:"access",href:"/admin-access",label:t("Admin access"),icon:KeyRound}];
 /* Settings sub-screens, shown as the top-menu tabs when /settings is
  * active (same label + divider + tabs pattern as Sales / HR / Ops). */
 const SETTINGS_TABS: SectionTab[] = [
-  { id: "account", href: "/settings", label: "Account" },
-  { id: "ai", href: "/settings/ai", label: "AI configuration" },
-  { id: "drive", href: "/settings/drive", label: "Google Drive contracts" },
-  { id: "signatures", href: "/settings/signatures", label: "Signatures" },
+  { id: "account", href: "/settings", label: t("Account") },
+  { id: "ai", href: "/settings/ai", label: t("AI configuration") },
+  { id: "drive", href: "/settings/drive", label: t("Google Drive contracts") },
+  { id: "signatures", href: "/settings/signatures", label: t("Signatures") },
+];
+// Pipeline stages shown on the overview, labelled as before ("hr interview").
+const STAGE_LABELS: Record<string, string> = {
+  application: t("application||stage"),
+  screening: t("screening||stage"),
+  hr_interview: t("hr interview||stage"),
+  technical_interview: t("technical interview||stage"),
+  offer: t("offer||stage"),
+};
+// Candidate rights request kinds, labelled as before ("human review").
+const REQUEST_KIND_LABELS: Record<string, string> = {
+  human_review: t("human review||request"),
+  rectification: t("rectification||request"),
+  erasure: t("erasure||request"),
+  portability: t("portability||request"),
+  viewpoint: t("viewpoint||request"),
+};
+// Job post contract types: the stored value stays English.
+const CONTRACT_TYPES: { value: string; label: string }[] = [
+  { value: "Permanent (CDI)", label: t("Permanent (CDI)") },
+  { value: "Fixed-term (CDD)", label: t("Fixed-term (CDD)") },
+  { value: "Contract", label: t("Contract||job") },
+  { value: "Internship", label: t("Internship") },
+  { value: "Apprenticeship", label: t("Apprenticeship") },
 ];
 // Pre-merge HR screens, kept as redirects so old links and bookmarks work.
 const LEGACY_RECRUITING_PATHS = [
@@ -205,7 +230,7 @@ export default function App() {
         <AuthGate auth={auth}>
           {auth.session && (
             <Suspense
-              fallback={<p className="muted" role="status">Opening your workspace…</p>}
+              fallback={<p className="muted" role="status">{t("Opening your workspace…")}</p>}
             >
               <HrPortal
                 userId={auth.session.user.id}
@@ -219,7 +244,7 @@ export default function App() {
   );
 }
 function StaffingWorkspace({ email }: { email: string }) {
-  const staffingNav = [{ id: "people", href: "/hr/people", label: "People", icon: Users }, { id: "account", href: "/settings", label: "Settings", icon: Settings }];
+  const staffingNav = [{ id: "people", href: "/hr/people", label: t("People"), icon: Users }, { id: "account", href: "/settings", label: t("Settings"), icon: Settings }];
   const location = useLocation();
   const routerNavigate = useNavigate();
   const tab = resolvePortalRoute(staffingNav, location.pathname);
@@ -227,8 +252,8 @@ function StaffingWorkspace({ email }: { email: string }) {
     const item = staffingNav.find(n => n.id === id);
     if (item) routerNavigate(item.href);
   }
-  return <AdminShell portal="Staffing" email={email} nav={staffingNav} current={tab} onNavigate={navigate}
-    header={<SectionHeader label={tab === "account" ? "Settings" : "People"} current={tab} onNavigate={navigate} />}>
+  return <AdminShell portal={t("Staffing")} email={email} nav={staffingNav} current={tab} onNavigate={navigate}
+    header={<SectionHeader label={tab === "account" ? t("Settings") : t("People")} current={tab} onNavigate={navigate} />}>
     <Routes>
       <Route path="/" element={<Navigate to="/hr/people" replace />} />
       <Route path="/settings" element={<AccountSecurity />} />
@@ -369,7 +394,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     document.title = "Quicksort Admin";
     void load();
   }, [load]);
-  async function action(work: () => Promise<void>, success = "Saved.") {
+  async function action(work: () => Promise<void>, success = t("Saved.")) {
     setBusy(true);
     setError("");
     setMessage("");
@@ -386,7 +411,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
   const name = (id: string) =>
     people.find((p) => p.id === id)?.full_name ||
     people.find((p) => p.id === id)?.email ||
-    "Candidate";
+    t("Candidate");
   // Accounts page helpers: rights come from user_roles (managed in the
   // Access manager) and only render here — assignment stays fine-grained.
   const roleOf = (id: string) =>
@@ -421,8 +446,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     let cancelled = false;
     import("./ops/business-plan/turnover")
       .then((m) => m.loadTurnover())
-      .then((t) => !cancelled && setTurnover(t))
-      .catch((e) => !cancelled && setTurnoverError(`Unavailable: ${errorMessage(e)}`));
+      .then((loaded) => !cancelled && setTurnover(loaded))
+      .catch((e) => !cancelled && setTurnoverError(t("Unavailable: {error}", { error: errorMessage(e) })));
     return () => {
       cancelled = true;
     };
@@ -448,7 +473,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
   function navigate(id: string) {
     const route =
       allRoutes.find((item) => item.id === id) ??
-      SETTINGS_TABS.find((t) => t.id === id);
+      SETTINGS_TABS.find((s) => s.id === id);
     if (!route) return;
     routerNavigate(route.href);
     setEditing(undefined);
@@ -508,7 +533,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     const f = new FormData(e.currentTarget);
     const linkedin_url = String(f.get("linkedin_url")).trim();
     if (!isLinkedInUrl(linkedin_url)) {
-      setError("Enter an HTTPS linkedin.com application link.");
+      setError(t("Enter an HTTPS linkedin.com application link."));
       return;
     }
     const values = {
@@ -533,7 +558,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         : await db().from("jobs").insert(values).select("id").single();
       if (result.error) throw result.error;
       setEditing(undefined);
-    }, "Job saved. Published jobs are available on the website.");
+    }, t("Job saved. Published jobs are available on the website."));
   }
   const salesTabIds = [
     "sales",
@@ -560,13 +585,13 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
   const headerCurrent =
     tab === "sales" ? "sales-dashboard" : tab === "hr" ? "hr-overview" : tab;
   const headerLabel = isSales
-    ? "Sales"
+    ? t("Sales")
     : isHr
-      ? "HR"
+      ? t("HR")
       : isOps
-        ? "Operations"
+        ? t("Operations")
         : (workspaceNav.find((item) => item.id === tab)?.label ??
-          "Page");
+          t("Page"));
   const headerTabs = isSales
     ? SALES_TABS
     : isHr
@@ -574,13 +599,13 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       : isOps
         ? OPS_TABS
         : tab === "account"
-          ? role === "admin" ? SETTINGS_TABS : SETTINGS_TABS.filter((t) => t.id !== "signatures")
+          ? role === "admin" ? SETTINGS_TABS : SETTINGS_TABS.filter((s) => s.id !== "signatures")
           : [];
-  const spotlightEmployees = (hr?.employees || []).map(e => ({ id: e.id, person_id: e.person_id, full_name: hrPeople.find(p => p.id === e.person_id)?.full_name || "Person", email: hrPeople.find(p => p.id === e.person_id)?.email || "", stage: e.status, status: e.status }));
+  const spotlightEmployees = (hr?.employees || []).map(e => ({ id: e.id, person_id: e.person_id, full_name: hrPeople.find(p => p.id === e.person_id)?.full_name || t("Person"), email: hrPeople.find(p => p.id === e.person_id)?.email || "", stage: e.status, status: e.status }));
   return (
     <AssistantProvider enabled={role === "admin" || role === "hr"} employees={spotlightEmployees} projects={projects}>
     <AdminShell
-      portal="Admin"
+      portal={t("Admin||portal")}
       email={email}
       nav={workspaceNav}
       current={tab}
@@ -601,7 +626,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         onNavigate={spotlightNavigate}
         nav={workspaceNav}
         salesPeople={salesPeople}
-        candidates={pipeline.map(a => ({ id: a.id, person_id: a.person_id, full_name: hrPeople.find(p => p.id === a.person_id)?.full_name || "Person", email: hrPeople.find(p => p.id === a.person_id)?.email || "", stage: a.stage }))}
+        candidates={pipeline.map(a => ({ id: a.id, person_id: a.person_id, full_name: hrPeople.find(p => p.id === a.person_id)?.full_name || t("Person"), email: hrPeople.find(p => p.id === a.person_id)?.email || "", stage: a.stage }))}
         employees={spotlightEmployees}
         opportunities={opportunities}
         jobs={jobs}
@@ -665,28 +690,28 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
               }}
             >
               <Plus size={16} />
-              Create a job
+              {t("Create a job")}
             </button>
           </div>
           <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
             <div className="stat">
               <div className="stat-top">
-                Turnover to date
+                {t("Turnover to date")}
                 <Euro size={18} />
               </div>
               <strong>{turnover ? kEur(turnover.toDate) : "—"}</strong>
               <small>
-                {turnover ? `Invoiced in ${turnover.year}, finalized or paid` : turnoverError || "Loading…"}
+                {turnover ? t("Invoiced in {year}, finalized or paid", { year: turnover.year }) : turnoverError || t("Loading…")}
               </small>
             </div>
             <div className="stat">
               <div className="stat-top">
-                Projected turnover
+                {t("Projected turnover")}
                 <TrendingUp size={18} />
               </div>
               <strong>{turnover ? kEur(turnover.projected) : "—"}</strong>
               <small>
-                {turnover ? `End of ${turnover.year}, from the business plan` : turnoverError || "Loading…"}
+                {turnover ? t("End of {year}, from the business plan", { year: turnover.year }) : turnoverError || t("Loading…")}
               </small>
             </div>
             <SalesChurnStat
@@ -696,8 +721,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
               onOpen={() => setMovesPanel(true)}
             />
             {([
-              ["CDI", "CDI on mission", cdiOnMission, UserCheck],
-              ["Freelance", "Freelancers on mission", freelancersOnMission, Briefcase],
+              ["CDI", t("CDI on mission"), cdiOnMission, UserCheck],
+              ["Freelance", t("Freelancers on mission"), freelancersOnMission, Briefcase],
             ] as const).map(([contract, label, value, Icon]) => (
               <button
                 key={contract}
@@ -711,7 +736,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                   <Icon size={18} />
                 </div>
                 <strong>{value.toString().padStart(2, "0")}</strong>
-                <small>On a client project today · see who</small>
+                <small>{t("On a client project today · see who")}</small>
               </button>
             ))}
           </div>
@@ -767,51 +792,49 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
           </Sheet>
           <div className="stats">
             <Stat
-              label="In the funnel"
+              label={t("In the funnel")}
               value={pipeline.length}
               detail={
                 pipelineBreaches.length
-                  ? `${pipelineBreaches.length} waiting over 14 days`
-                  : "No applications waiting over 14 days"
+                  ? tn(pipelineBreaches.length, "{count} waiting over 14 days", "{count} waiting over 14 days")
+                  : t("No applications waiting over 14 days")
               }
               icon={Users}
             />
             <Stat
-              label="Offers to move"
+              label={t("Offers to move")}
               value={offersToMove.length}
-              detail="Approvals and signatures in flight"
+              detail={t("Approvals and signatures in flight")}
               icon={BadgeEuro}
             />
             <Stat
-              label="Open opportunities"
+              label={t("Open opportunities")}
               value={opportunities.filter((r) => ["pending_approval", "approved", "published"].includes(r.status)).length}
-              detail="Hiring demand being worked"
+              detail={t("Hiring demand being worked")}
               icon={Target}
             />
             <Stat
-              label="Exits in progress"
+              label={t("Exits in progress")}
               value={exits.length}
-              detail="Offboarding workflows open"
+              detail={t("Offboarding workflows open")}
               icon={DoorOpen}
             />
           </div>
           <div className="hero">
             <p>
-              Opportunities, AI-assisted screening, interviews, offers, onboarding,
-              probation and offboarding. One record per person, every decision
-              logged.
+              {t("Opportunities, AI-assisted screening, interviews, offers, onboarding, probation and offboarding. One record per person, every decision logged.")}
             </p>
             <button className="btn lime" onClick={() => navigate("recruiting")}>
-              Open recruiting
+              {t("Open recruiting")}
               <ArrowUpRight size={16} />
             </button>
           </div>
           <div className="grid-two">
             <section className="panel">
               <div className="panel-head">
-                <h2>Latest opportunities</h2>
+                <h2>{t("Latest opportunities")}</h2>
                 <button className="link-button" onClick={() => routerNavigate(NEEDS_LIST)}>
-                  View all
+                  {t("View all")}
                 </button>
               </div>
               {opportunities.length ? (
@@ -820,20 +843,20 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                     <div>
                       <h3>{r.title}</h3>
                       <p className="muted small-text">
-                        {r.hiring_mode === "sur_mission" ? "Sur mission" : "Sur profil"}
+                        {r.hiring_mode === "sur_mission" ? t("Sur mission") : t("Sur profil")}
                       </p>
                     </div>
                     <Pill status={r.status} />
                   </div>
                 ))
               ) : (
-                <Empty title="No opportunities yet">
-                  Open an opportunity to start the funnel.
+                <Empty title={t("No opportunities yet")}>
+                  {t("Open an opportunity to start the funnel.")}
                 </Empty>
               )}
             </section>
             <section className="panel">
-              <h2>Pipeline health</h2>
+              <h2>{t("Pipeline health")}</h2>
               {["application", "screening", "hr_interview", "technical_interview", "offer"].map((stage) => {
                 const count = pipeline.filter((c) => c.stage === stage).length;
                 const total = Math.max(1, pipeline.length);
@@ -841,7 +864,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                   <div className="step" key={stage}>
                     <span className="step-num">{count}</span>
                     <div style={{ flex: 1 }}>
-                      <h3>{stage.replaceAll("_", " ")}</h3>
+                      <h3>{STAGE_LABELS[stage] ?? stage.replaceAll("_", " ")}</h3>
                       <div className="meter" aria-hidden="true">
                         <span style={{ width: `${Math.min(100, (count / total) * 100)}%` }} />
                       </div>
@@ -857,7 +880,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
           <>
           {editing !== undefined && (
             <section className="panel">
-              <h2>{editing ? "Edit job post" : "Create a job post"}</h2>
+              <h2>{editing ? t("Edit job post") : t("Create a job post")}</h2>
               <form
                 className="form"
                 key={editing?.id || "new"}
@@ -865,7 +888,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
               >
                 <div className="form-columns">
                   <label>
-                    Job title
+                    {t("Job title")}
                     <input
                       name="title"
                       defaultValue={editing?.title}
@@ -874,7 +897,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                     />
                   </label>
                   <label>
-                    URL slug
+                    {t("URL slug")}
                     <input
                       name="slug"
                       defaultValue={editing?.slug}
@@ -884,7 +907,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                     />
                   </label>
                   <label>
-                    Department
+                    {t("Department")}
                     <input
                       name="department"
                       defaultValue={editing?.department || "Engineering"}
@@ -892,7 +915,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                     />
                   </label>
                   <label>
-                    Location
+                    {t("Location")}
                     <input
                       name="location"
                       defaultValue={editing?.location || "Paris, France"}
@@ -901,35 +924,29 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                   </label>
                 </div>
                 <label>
-                  Contract type
+                  {t("Contract type")}
                   <select
                     name="employment_type"
                     defaultValue={editing?.employment_type || "Permanent (CDI)"}
                   >
-                    {[
-                      "Permanent (CDI)",
-                      "Fixed-term (CDD)",
-                      "Contract",
-                      "Internship",
-                      "Apprenticeship",
-                    ].map((v) => (
-                      <option key={v}>{v}</option>
+                    {CONTRACT_TYPES.map((v) => (
+                      <option key={v.value} value={v.value}>{v.label}</option>
                     ))}
                   </select>
                 </label>
                 <label>
-                  Job description
+                  {t("Job description")}
                   <textarea
                     name="description"
                     defaultValue={editing?.description}
                     rows={8}
                     maxLength={20000}
                     required
-                    placeholder="The role, responsibilities and what you're looking for…"
+                    placeholder={t("The role, responsibilities and what you're looking for…")}
                   />
                 </label>
                 <label>
-                  LinkedIn application URL
+                  {t("LinkedIn application URL")}
                   <input
                     type="url"
                     name="linkedin_url"
@@ -944,18 +961,18 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                     name="published"
                     defaultChecked={editing?.published}
                   />
-                  Publish on the website
+                  {t("Publish on the website")}
                 </label>
                 <div className="actions">
                   <button className="btn" disabled={busy}>
-                    Save job
+                    {t("Save job")}
                   </button>
                   <button
                     type="button"
                     className="btn secondary"
                     onClick={() => setEditing(undefined)}
                   >
-                    Cancel
+                    {t("Cancel")}
                   </button>
                 </div>
               </form>
@@ -965,8 +982,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
             <div className="toolbar">
               <Search size={18} />
               <input
-                aria-label="Search jobs"
-                placeholder="Search job posts…"
+                aria-label={t("Search jobs")}
+                placeholder={t("Search job posts…")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -976,18 +993,18 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                 onClick={() => void load()}
               >
                 <RefreshCw size={14} />
-                Refresh
+                {t("Refresh")}
               </button>
               <div className="toolbar-right">
                 <button className="btn" onClick={() => setEditing(null)}>
                   <Plus size={16} />
-                  Create a job
+                  {t("Create a job")}
                 </button>
               </div>
             </div>
             {!jobs.length && !loading && (
-              <Empty title="No job posts yet">
-                Your published opportunities will appear on the careers page.
+              <Empty title={t("No job posts yet")}>
+                {t("Your published opportunities will appear on the careers page.")}
               </Empty>
             )}
             {jobs
@@ -1017,7 +1034,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                       className="btn secondary small"
                       onClick={() => setEditing(j)}
                     >
-                      Edit
+                      {t("Edit")}
                     </button>
                     <button
                       className="btn secondary small"
@@ -1036,11 +1053,11 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                               .single();
                             if (r.error) throw r.error;
                           },
-                          j.published ? "Job unpublished." : "Job published.",
+                          j.published ? t("Job unpublished.") : t("Job published."),
                         )
                       }
                     >
-                      {j.published ? "Unpublish" : "Publish"}
+                      {j.published ? t("Unpublish") : t("Publish")}
                     </button>
                     <button
                       className="btn danger small"
@@ -1048,7 +1065,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                       onClick={() => {
                         if (
                           confirm(
-                            `Delete "${j.title}"? This removes it from the website.`,
+                            t("Delete \"{title}\"? This removes it from the website.", { title: j.title }),
                           )
                         )
                           void action(async () => {
@@ -1059,10 +1076,10 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                               .select("id")
                               .single();
                             if (r.error) throw r.error;
-                          }, "Job deleted.");
+                          }, t("Job deleted."));
                       }}
                     >
-                      Delete
+                      {t("Delete")}
                     </button>
                   </div>
                 </div>
@@ -1077,7 +1094,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
           <section className="panel">
             <div className="panel-head">
               <label className="form">
-                Search accounts
+                {t("Search accounts")}
                 <input
                   type="search"
                   value={accountQuery}
@@ -1085,50 +1102,49 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                     setAccountQuery(e.target.value);
                     setPerson("");
                   }}
-                  placeholder="Name or email…"
+                  placeholder={t("Name or email…")}
                 />
               </label>
               <label className="form">
-                Rights
+                {t("Rights")}
                 <select
                   value={rightsFilter}
                   onChange={(e) => setRightsFilter(e.target.value)}
                 >
-                  <option value="">All rights</option>
-                  <option value="employee">Employee</option>
-                  <option value="hr">HR</option>
-                  <option value="sales">Sales</option>
-                  <option value="admin">Admin</option>
-                  <option value="candidate">Candidate</option>
+                  <option value="">{t("All rights")}</option>
+                  <option value="employee">{t("Employee")}</option>
+                  <option value="hr">{t("HR")}</option>
+                  <option value="sales">{t("Sales||role")}</option>
+                  <option value="admin">{t("Admin")}</option>
+                  <option value="candidate">{t("Candidate")}</option>
                 </select>
               </label>
             </div>
             <p className="muted small-text">
-              Rights are assigned in the Access manager. This list is
-              read-only.
+              {t("Rights are assigned in the Access manager. This list is read-only.")}
             </p>
             {visibleAccounts.map((p) => (
               <div className="list-row" key={p.id}>
                 <div>
-                  <h3>{p.full_name || "New account"}</h3>
+                  <h3>{p.full_name || t("New account")}</h3>
                   <p className="muted">{p.email}</p>
                 </div>
                 <div className="actions">
                   <Pill status={roleOf(p.id)} />
                   <span className="muted small-text">
-                    Joined {formatDate(p.created_at)}
+                    {t("Joined {date}", { date: formatDate(p.created_at) })}
                   </span>
                 </div>
               </div>
             ))}
             {visibleAccounts.length === 0 && (
-              <Empty title="No accounts match">
-                Try a different name, email, or rights type.
+              <Empty title={t("No accounts match")}>
+                {t("Try a different name, email, or rights type.")}
               </Empty>
             )}
           </section>
           <section className="panel">
-            <h2>Onboarding documents</h2>
+            <h2>{t("Onboarding documents")}</h2>
             {documents.filter((d) => docVisible(d.candidate_id)).length ? (
               documents
                 .filter((d) => docVisible(d.candidate_id))
@@ -1152,33 +1168,33 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                               d.storage_path,
                               d.name,
                             ),
-                          "Document downloaded.",
+                          t("Document downloaded."),
                         )
                       }
                     >
-                      Download
+                      {t("Download")}
                     </button>
                   </div>
                 ))
             ) : (
-              <Empty title="No documents yet">
-                Candidate uploads will appear here, ready for review.
+              <Empty title={t("No documents yet")}>
+                {t("Candidate uploads will appear here, ready for review.")}
               </Empty>
             )}
           </section>
           <section className="panel">
-            <h2>Candidate rights requests</h2>
+            <h2>{t("Candidate rights requests")}</h2>
             {candidateRequests.length ? (
               candidateRequests.map((r) => (
                 <div className="list-row" key={r.id}>
                   <div>
-                    <h3>{r.kind.replace("_", " ")}</h3>
+                    <h3>{REQUEST_KIND_LABELS[r.kind] ?? r.kind.replace("_", " ")}</h3>
                     <p className="muted">
                       {r.email} · {formatDate(r.created_at)}
                     </p>
                     {r.message && <p className="wrap">{r.message}</p>}
                     <Pill status={r.status} />
-                    {r.admin_note && <p className="small-text">Response: {r.admin_note}</p>}
+                    {r.admin_note && <p className="small-text">{t("Response: {note}", { note: r.admin_note })}</p>}
                   </div>
                   {r.status === "open" && (
                     <form
@@ -1197,23 +1213,23 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                             .select("id")
                             .single();
                           if (result.error) throw result.error;
-                        }, "Request resolved.");
+                        }, t("Request resolved."));
                       }}
                     >
                       <label>
-                        Response
-                        <input name="note" maxLength={2000} placeholder="What HR did about it" />
+                        {t("Response")}
+                        <input name="note" maxLength={2000} placeholder={t("What HR did about it")} />
                       </label>
                       <button className="btn secondary small" disabled={busy}>
-                        Resolve
+                        {t("Resolve")}
                       </button>
                     </form>
                   )}
                 </div>
               ))
             ) : (
-              <Empty title="No requests yet">
-                Human re-review and GDPR requests from the HR portal land here.
+              <Empty title={t("No requests yet")}>
+                {t("Human re-review and GDPR requests from the HR portal land here.")}
               </Empty>
             )}
           </section>
@@ -1223,8 +1239,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
           <>
           <section className="panel">
             {!requests.length && (
-              <Empty title="All clear">
-                New access requests will appear here for review.
+              <Empty title={t("All clear")}>
+                {t("New access requests will appear here for review.")}
               </Empty>
             )}
             {requests.map((r) => (
@@ -1237,7 +1253,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                   <p className="wrap">{r.reason}</p>
                   <Pill status={r.status} />
                   {r.admin_note && (
-                    <p className="small-text">Your response: {r.admin_note}</p>
+                    <p className="small-text">{t("Your response: {note}", { note: r.admin_note })}</p>
                   )}
                 </div>
                 <form
@@ -1256,28 +1272,28 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
                         .select("id")
                         .single();
                       if (result.error) throw result.error;
-                    }, "Request updated.");
+                    }, t("Request updated."));
                   }}
                 >
                   <label>
-                    Decision
+                    {t("Decision")}
                     <select name="status" defaultValue={r.status}>
-                      <option value="pending">Pending</option>
-                      <option value="approved">Approved</option>
-                      <option value="declined">Declined</option>
+                      <option value="pending">{t("Pending")}</option>
+                      <option value="approved">{t("Approved")}</option>
+                      <option value="declined">{t("Declined")}</option>
                     </select>
                   </label>
                   <label>
-                    Response to candidate
+                    {t("Response to candidate")}
                     <input
                       name="note"
                       defaultValue={r.admin_note}
                       maxLength={1000}
-                      placeholder="Next steps or a short explanation"
+                      placeholder={t("Next steps or a short explanation")}
                     />
                   </label>
                   <button className="btn secondary small" disabled={busy}>
-                    Save response
+                    {t("Save response")}
                   </button>
                 </form>
               </div>
@@ -1293,7 +1309,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       )}
       {loading && (
         <p className="muted" role="status">
-          Refreshing workspace…
+          {t("Refreshing workspace…")}
         </p>
       )}
     </AdminShell>

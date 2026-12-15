@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { db, errorMessage, type Row } from "@quicksort/hr-db";
+import { t } from "@quicksort/i18n";
 
 /**
  * Configurable referentials (BoondManager "paramètres globaux"). Statuses and
@@ -29,7 +30,7 @@ export const DEFAULT_STATUSES: Record<StatusKind, AdminStatus[]> = {
     {
       kind: "project",
       key: "en_cours",
-      label: "En cours",
+      label: t("In progress||project status"),
       color: "#3b82f6",
       position: 0,
       is_default: true,
@@ -40,7 +41,7 @@ export const DEFAULT_STATUSES: Record<StatusKind, AdminStatus[]> = {
     {
       kind: "project",
       key: "archive",
-      label: "Archivé",
+      label: t("Archived||project status"),
       color: "#475569",
       position: 1,
       is_default: false,
@@ -50,26 +51,26 @@ export const DEFAULT_STATUSES: Record<StatusKind, AdminStatus[]> = {
     },
   ],
   opportunity: [
-    { kind: "opportunity", key: "lead", label: "Piste identifiée", color: "#f59e0b", position: 0, is_default: true, is_terminal: false, visible: true, updated_at: "" },
-    { kind: "opportunity", key: "qualified", label: "Qualifié", color: "#3b82f6", position: 1, is_default: false, is_terminal: false, visible: true, updated_at: "" },
-    { kind: "opportunity", key: "meeting", label: "Rendez-vous", color: "#8b5cf6", position: 2, is_default: false, is_terminal: false, visible: true, updated_at: "" },
-    { kind: "opportunity", key: "proposal", label: "Proposition", color: "#f59e0b", position: 3, is_default: false, is_terminal: false, visible: true, updated_at: "" },
-    { kind: "opportunity", key: "negotiation", label: "Négociation", color: "#f97316", position: 4, is_default: false, is_terminal: false, visible: true, updated_at: "" },
-    { kind: "opportunity", key: "won", label: "Gagné", color: "#16a34a", position: 5, is_default: false, is_terminal: true, visible: true, updated_at: "" },
-    { kind: "opportunity", key: "lost", label: "Perdu", color: "#dc2626", position: 6, is_default: false, is_terminal: true, visible: true, updated_at: "" },
+    { kind: "opportunity", key: "lead", label: t("Lead identified||opportunity status"), color: "#f59e0b", position: 0, is_default: true, is_terminal: false, visible: true, updated_at: "" },
+    { kind: "opportunity", key: "qualified", label: t("Qualified||opportunity status"), color: "#3b82f6", position: 1, is_default: false, is_terminal: false, visible: true, updated_at: "" },
+    { kind: "opportunity", key: "meeting", label: t("Meeting||opportunity status"), color: "#8b5cf6", position: 2, is_default: false, is_terminal: false, visible: true, updated_at: "" },
+    { kind: "opportunity", key: "proposal", label: t("Proposal||opportunity status"), color: "#f59e0b", position: 3, is_default: false, is_terminal: false, visible: true, updated_at: "" },
+    { kind: "opportunity", key: "negotiation", label: t("Negotiation||opportunity status"), color: "#f97316", position: 4, is_default: false, is_terminal: false, visible: true, updated_at: "" },
+    { kind: "opportunity", key: "won", label: t("Won||opportunity status"), color: "#16a34a", position: 5, is_default: false, is_terminal: true, visible: true, updated_at: "" },
+    { kind: "opportunity", key: "lost", label: t("Lost||opportunity status"), color: "#dc2626", position: 6, is_default: false, is_terminal: true, visible: true, updated_at: "" },
   ],
   resource: [
-    { kind: "resource", key: "candidate", label: "Candidat", color: "#f59e0b", position: 0, is_default: true, is_terminal: false, visible: true, updated_at: "" },
-    { kind: "resource", key: "employee", label: "En mission", color: "#16a34a", position: 1, is_default: false, is_terminal: false, visible: true, updated_at: "" },
-    { kind: "resource", key: "alumni", label: "Sortie", color: "#475569", position: 2, is_default: false, is_terminal: true, visible: true, updated_at: "" },
+    { kind: "resource", key: "candidate", label: t("Candidate||resource status"), color: "#f59e0b", position: 0, is_default: true, is_terminal: false, visible: true, updated_at: "" },
+    { kind: "resource", key: "employee", label: t("On mission||resource status"), color: "#16a34a", position: 1, is_default: false, is_terminal: false, visible: true, updated_at: "" },
+    { kind: "resource", key: "alumni", label: t("Left||resource status"), color: "#475569", position: 2, is_default: false, is_terminal: true, visible: true, updated_at: "" },
   ],
 };
 
 export const DEFAULT_TYPES: AdminType[] = [
-  { key: "regie", label: "Régie", mode: "regie", position: 0, visible: true, updated_at: "" },
-  { key: "forfait", label: "Forfait", mode: "forfait", position: 1, visible: true, updated_at: "" },
-  { key: "recrutement", label: "Recrutement", mode: "recrutement", position: 2, visible: true, updated_at: "" },
-  { key: "produit", label: "Produit", mode: "produit", position: 3, visible: true, updated_at: "" },
+  { key: "regie", label: t("Time and materials||project type"), mode: "regie", position: 0, visible: true, updated_at: "" },
+  { key: "forfait", label: t("Fixed price||project type"), mode: "forfait", position: 1, visible: true, updated_at: "" },
+  { key: "recrutement", label: t("Recruitment||project type"), mode: "recrutement", position: 2, visible: true, updated_at: "" },
+  { key: "produit", label: t("Product||project type"), mode: "produit", position: 3, visible: true, updated_at: "" },
 ];
 
 export const sortStatuses = (rows: AdminStatus[]) =>
@@ -108,7 +109,7 @@ export function statusMeta(
 }
 
 export function typesFor(types: AdminType[], { includeHidden = false } = {}): AdminType[] {
-  const rows = types.filter((t) => includeHidden || t.visible);
+  const rows = types.filter((type) => includeHidden || type.visible);
   return [...(rows.length ? rows : DEFAULT_TYPES)].sort(
     (a, b) => a.position - b.position || a.key.localeCompare(b.key),
   );
@@ -116,8 +117,8 @@ export function typesFor(types: AdminType[], { includeHidden = false } = {}): Ad
 
 export function typeLabel(types: AdminType[], key: string): string {
   return (
-    types.find((t) => t.key === key)?.label ||
-    DEFAULT_TYPES.find((t) => t.key === key)?.label ||
+    types.find((type) => type.key === key)?.label ||
+    DEFAULT_TYPES.find((type) => type.key === key)?.label ||
     key ||
     "—"
   );
@@ -146,11 +147,11 @@ export function useAdminReferentials(): Referentials {
     setLoading(true);
     setError("");
     try {
-      const [s, t] = await Promise.all([
+      const [s, ty] = await Promise.all([
         db().from("admin_statuses").select("*"),
         db().from("admin_types").select("*"),
       ]);
-      if (s.error || t.error) {
+      if (s.error || ty.error) {
         // Missing table (migration pending) — degrade to built-in defaults.
         setMissing(true);
         setStatuses([]);
@@ -158,7 +159,7 @@ export function useAdminReferentials(): Referentials {
       } else {
         setMissing(false);
         setStatuses(s.data || []);
-        setTypes(t.data || []);
+        setTypes(ty.data || []);
       }
     } catch (e) {
       setMissing(true);

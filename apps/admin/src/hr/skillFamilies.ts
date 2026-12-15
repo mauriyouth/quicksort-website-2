@@ -6,15 +6,17 @@
  * by hand ({ "<skill, lower case>": "<family key>" }). Unknown skills land
  * in "Other" until someone moves them.
  */
+import { t } from '@quicksort/i18n';
+
 export const SKILL_FAMILIES = [
-  { key: 'data_ai', label: 'Data and AI' },
-  { key: 'data_engineering', label: 'Data engineering' },
-  { key: 'programming', label: 'Programming' },
-  { key: 'cloud_devops', label: 'Cloud and DevOps' },
-  { key: 'databases', label: 'Databases' },
-  { key: 'methods_tools', label: 'Methods and tools' },
-  { key: 'business', label: 'Business domains' },
-  { key: 'other', label: 'Other' }
+  { key: 'data_ai', label: t('Data and AI') },
+  { key: 'data_engineering', label: t('Data engineering') },
+  { key: 'programming', label: t('Programming') },
+  { key: 'cloud_devops', label: t('Cloud and DevOps') },
+  { key: 'databases', label: t('Databases') },
+  { key: 'methods_tools', label: t('Methods and tools') },
+  { key: 'business', label: t('Business domains') },
+  { key: 'other', label: t('Other||skill family') }
 ] as const;
 export type SkillFamily = (typeof SKILL_FAMILIES)[number]['key'];
 export type SkillFamilyChoices = Record<string, string>;

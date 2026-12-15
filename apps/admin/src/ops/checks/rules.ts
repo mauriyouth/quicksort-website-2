@@ -14,6 +14,7 @@
  *   non-canceled invoice for that project, consultant and service month
  *   (from the invoicing start month on, when one is set).
  */
+import { t, tn, formatMoney } from "@quicksort/i18n";
 import { frenchHolidays } from "../../cra/domain.ts";
 import { payrollMonth, type FiledPayslipDoc, type StaffEmployment } from "../../payslips/month.ts";
 
@@ -35,18 +36,18 @@ export type CheckGroup = "cra" | "invoices" | "payslips";
 export type Severity = "error" | "warning";
 
 export const CHECK_META: Record<CheckKind, { group: CheckGroup; severity: Severity; label: string }> = {
-  cra_missing: { group: "cra", severity: "error", label: "CRA missing" },
-  cra_incomplete: { group: "cra", severity: "warning", label: "CRA incomplete" },
-  cra_unstaffed_days: { group: "cra", severity: "error", label: "Days on an unstaffed project" },
-  cra_outside_employment: { group: "cra", severity: "error", label: "Days outside employment" },
-  staffed_no_days: { group: "cra", severity: "warning", label: "Staffed, no days logged" },
-  invoice_missing: { group: "invoices", severity: "error", label: "Invoice missing" },
-  invoice_draft: { group: "invoices", severity: "warning", label: "Invoice still a draft" },
-  invoice_cra_changed: { group: "invoices", severity: "warning", label: "CRA changed after invoicing" },
-  invoice_without_days: { group: "invoices", severity: "warning", label: "Invoice without CRA days" },
-  payslip_missing: { group: "payslips", severity: "error", label: "Payslip missing" },
-  invoice_unassigned: { group: "invoices", severity: "warning", label: "Invoice not fully linked" },
-  invoice_overdue: { group: "invoices", severity: "error", label: "Payment overdue" },
+  cra_missing: { group: "cra", severity: "error", label: t("CRA missing") },
+  cra_incomplete: { group: "cra", severity: "warning", label: t("CRA incomplete") },
+  cra_unstaffed_days: { group: "cra", severity: "error", label: t("Days on an unstaffed project") },
+  cra_outside_employment: { group: "cra", severity: "error", label: t("Days outside employment") },
+  staffed_no_days: { group: "cra", severity: "warning", label: t("Staffed, no days logged") },
+  invoice_missing: { group: "invoices", severity: "error", label: t("Invoice missing") },
+  invoice_draft: { group: "invoices", severity: "warning", label: t("Invoice still a draft") },
+  invoice_cra_changed: { group: "invoices", severity: "warning", label: t("CRA changed after invoicing") },
+  invoice_without_days: { group: "invoices", severity: "warning", label: t("Invoice without CRA days") },
+  payslip_missing: { group: "payslips", severity: "error", label: t("Payslip missing") },
+  invoice_unassigned: { group: "invoices", severity: "warning", label: t("Invoice not fully linked") },
+  invoice_overdue: { group: "invoices", severity: "error", label: t("Payment overdue") },
 };
 
 export type Issue = {
@@ -135,7 +136,8 @@ export function workingDays(from: string, to: string): string[] {
 }
 
 const dayAmount = (part: string | null | undefined) => (part === "am" || part === "pm" ? 0.5 : 1);
-const fmtDays = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} day${n === 1 ? "" : "s"}`;
+/** Day count, one decimal at most (half days). */
+const days1 = (n: number) => (Number.isInteger(n) ? n : Math.round(n * 10) / 10);
 const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 function listDays(days: string[]): string {
   const shown = days.slice(0, 5).map(shortDay).join(", ");
@@ -152,7 +154,7 @@ function context(src: CheckSources) {
   const projects = new Map(src.projects.map((p) => [p.id, p]));
   const person = (employeeId: string | null) => {
     const e = employeeId ? employees.get(employeeId) : undefined;
-    return { personId: e?.person_id ?? null, name: (e && names.get(e.person_id)) || "Unknown person" };
+    return { personId: e?.person_id ?? null, name: (e && names.get(e.person_id)) || t("Unknown person") };
   };
   return { employees, projects, person };
 }
@@ -186,7 +188,9 @@ export function monthChecks(month: string, src: CheckSources, today: string): Is
     const who = person(emp.id);
     if (!entries.length) {
       if (expected.length) {
-        issues.push({ ...blank("cra_missing", month, emp.id), ...who, detail: `${fmtDays(expected.length)} to report${closed ? "" : " so far"}.` });
+        issues.push({ ...blank("cra_missing", month, emp.id), ...who, detail: closed
+          ? tn(expected.length, "{count} day to report.", "{count} days to report.")
+          : tn(expected.length, "{count} day to report so far.", "{count} days to report so far.") });
       }
       continue;
     }
@@ -194,13 +198,13 @@ export function monthChecks(month: string, src: CheckSources, today: string): Is
     for (const e of entries) cover.set(e.day, (cover.get(e.day) ?? 0) + dayAmount(e.part));
     const missing = expected.filter((d) => (cover.get(d) ?? 0) < 1);
     if (missing.length) {
-      issues.push({ ...blank("cra_incomplete", month, emp.id), ...who, detail: `${fmtDays(missing.length)} not filled: ${listDays(missing)}.` });
+      issues.push({ ...blank("cra_incomplete", month, emp.id), ...who, detail: tn(missing.length, "{count} day not filled: {list}.", "{count} days not filled: {list}.", { list: listDays(missing) }) });
     }
     const outside = [...new Set(entries.map((e) => e.day))]
       .filter((d) => d < emp.start_date || (!!emp.end_date && d > emp.end_date))
       .sort();
     if (outside.length) {
-      issues.push({ ...blank("cra_outside_employment", month, emp.id), ...who, detail: `${fmtDays(outside.length)} logged outside the employment (${emp.start_date} → ${emp.end_date ?? "…"}): ${listDays(outside)}.` });
+      issues.push({ ...blank("cra_outside_employment", month, emp.id), ...who, detail: tn(outside.length, "{count} day logged outside the employment ({from} → {to}): {list}.", "{count} days logged outside the employment ({from} → {to}): {list}.", { from: emp.start_date, to: emp.end_date ?? "…", list: listDays(outside) }) });
     }
     // Client days with no staffing covering them, per project.
     const unstaffed = new Map<string, string[]>();
@@ -213,8 +217,8 @@ export function monthChecks(month: string, src: CheckSources, today: string): Is
     }
     for (const [projectId, days] of unstaffed) {
       issues.push({
-        ...blank("cra_unstaffed_days", month, `${emp.id}:${projectId}`), ...who, projectId, projectTitle: projects.get(projectId)?.title ?? "Unknown project",
-        detail: `${fmtDays(days.length)} on a project without a confirmed staffing those days: ${listDays(days.sort())}.`,
+        ...blank("cra_unstaffed_days", month, `${emp.id}:${projectId}`), ...who, projectId, projectTitle: projects.get(projectId)?.title ?? t("Unknown project"),
+        detail: tn(days.length, "{count} day on a project without a confirmed staffing that day: {list}.", "{count} days on a project without a confirmed staffing those days: {list}.", { list: listDays(days.sort()) }),
       });
     }
   }
@@ -237,7 +241,7 @@ export function monthChecks(month: string, src: CheckSources, today: string): Is
       seen.add(key);
       issues.push({
         ...blank("staffed_no_days", month, key), ...person(a.employee_id), projectId: a.project_id, projectTitle: project.title,
-        detail: `Staffed ${from} → ${to} but the CRA has no day on this project.`,
+        detail: t("Staffed {from} → {to} but the CRA has no day on this project.", { from, to }),
       });
     }
   }
@@ -258,8 +262,8 @@ export function monthChecks(month: string, src: CheckSources, today: string): Is
       const [employeeId, projectId] = key.split(":");
       if (live.some((i) => i.project_id === projectId && i.employee_id === employeeId)) continue;
       issues.push({
-        ...blank("invoice_missing", month, key), ...person(employeeId), projectId, projectTitle: projects.get(projectId)?.title ?? "Unknown project",
-        detail: `${fmtDays(n)} in the CRA, no invoice for this consultant and month.`,
+        ...blank("invoice_missing", month, key), ...person(employeeId), projectId, projectTitle: projects.get(projectId)?.title ?? t("Unknown project"),
+        detail: tn(days1(n), "{count} day in the CRA, no invoice for this consultant and month.", "{count} days in the CRA, no invoice for this consultant and month."),
       });
     }
   }
@@ -267,20 +271,20 @@ export function monthChecks(month: string, src: CheckSources, today: string): Is
   for (const inv of live) {
     const base = {
       ...person(inv.employee_id), projectId: inv.project_id,
-      projectTitle: inv.project_id ? (projects.get(inv.project_id)?.title ?? "Unknown project") : "",
+      projectTitle: inv.project_id ? (projects.get(inv.project_id)?.title ?? t("Unknown project")) : "",
       invoiceId: inv.id, invoiceNumber: inv.number, invoiceUrl: inv.invoice_url,
     };
     if (closed && inv.status === "draft") {
-      issues.push({ ...blank("invoice_draft", month, inv.id), ...base, detail: "Finalize and send it, or delete it." });
+      issues.push({ ...blank("invoice_draft", month, inv.id), ...base, detail: t("Finalize and send it, or delete it.") });
     }
     if (inv.source === "cra" && inv.employee_id && inv.cra_version != null && versions.has(inv.employee_id) &&
         Number(inv.cra_version) !== versions.get(inv.employee_id)) {
-      issues.push({ ...blank("invoice_cra_changed", month, inv.id), ...base, detail: `Invoiced from CRA version ${inv.cra_version}, the CRA is now at version ${versions.get(inv.employee_id)}.` });
+      issues.push({ ...blank("invoice_cra_changed", month, inv.id), ...base, detail: t("Invoiced from CRA version {from}, the CRA is now at version {to}.", { from: inv.cra_version, to: versions.get(inv.employee_id) }) });
     }
     if (inv.project_id && inv.employee_id && projects.get(inv.project_id)?.pricing_model === "regie") {
       const logged = (entriesByEmployee.get(inv.employee_id) ?? []).some((e) => e.project_id === inv.project_id);
       if (!logged) {
-        issues.push({ ...blank("invoice_without_days", month, inv.id), ...base, detail: "The consultant's CRA has no day on this project for the month." });
+        issues.push({ ...blank("invoice_without_days", month, inv.id), ...base, detail: t("The consultant's CRA has no day on this project for the month.") });
       }
     }
   }
@@ -289,7 +293,7 @@ export function monthChecks(month: string, src: CheckSources, today: string): Is
   if (closed && src.payroll) {
     for (const r of payrollMonth(month, src.payroll.staff, src.payroll.payslips)) {
       if (!r.employed || r.payslips.length) continue;
-      issues.push({ ...blank("payslip_missing", month, r.personId), personId: r.personId, name: r.name, detail: "No payslip filed for this month." });
+      issues.push({ ...blank("payslip_missing", month, r.personId), personId: r.personId, name: r.name, detail: t("No payslip filed for this month.") });
     }
   }
 
@@ -304,19 +308,21 @@ export function openChecks(src: CheckSources, today: string): Issue[] {
     if (inv.ignored || inv.status === "canceled") continue;
     const base = {
       ...(inv.employee_id ? person(inv.employee_id) : { personId: null, name: "" }), projectId: inv.project_id,
-      projectTitle: inv.project_id ? (projects.get(inv.project_id)?.title ?? "Unknown project") : "",
+      projectTitle: inv.project_id ? (projects.get(inv.project_id)?.title ?? t("Unknown project")) : "",
       invoiceId: inv.id, invoiceNumber: inv.number, invoiceUrl: inv.invoice_url,
     };
     if (inv.status === "finalized" && inv.due_date && inv.due_date < today) {
       const late = Math.round((Date.parse(today) - Date.parse(inv.due_date)) / 86400000);
-      issues.push({ ...blank("invoice_overdue", null, inv.id), ...base, detail: `Due ${inv.due_date}, ${late} day${late === 1 ? "" : "s"} late · ${Number(inv.total_ht).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} € HT.` });
+      issues.push({ ...blank("invoice_overdue", null, inv.id), ...base, detail: tn(late, "Due {date}, {count} day late · {amount} excl. VAT.", "Due {date}, {count} days late · {amount} excl. VAT.", { date: inv.due_date, amount: formatMoney(Number(inv.total_ht), { maximumFractionDigits: 2 }) }) });
     }
     if (inv.status === "draft") continue;
     // Régie invoices are matched to a consultant-month; others only need a project.
     const regie = !!inv.project_id && projects.get(inv.project_id)?.pricing_model === "regie";
-    const gaps = [!inv.project_id && "project", regie && !inv.employee_id && "consultant", regie && !inv.period_month && "service month"].filter(Boolean);
+    const gaps = [!inv.project_id && t("project"), regie && !inv.employee_id && t("consultant"), regie && !inv.period_month && t("service month")].filter(Boolean);
     if (gaps.length) {
-      issues.push({ ...blank("invoice_unassigned", null, inv.id), ...base, detail: `No ${gaps.join(", ")} set${inv.issue_date ? ` · issued ${inv.issue_date}` : ""}.` });
+      issues.push({ ...blank("invoice_unassigned", null, inv.id), ...base, detail: inv.issue_date
+        ? t("No {fields} set · issued {date}.", { fields: gaps.join(", "), date: inv.issue_date })
+        : t("No {fields} set.", { fields: gaps.join(", ") }) });
     }
   }
   return issues;

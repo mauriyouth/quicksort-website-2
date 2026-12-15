@@ -26,6 +26,7 @@ import { cn } from "cn";
 import { errorMessage, type DocumentAlert, type DocumentRecord, type DocumentTypeRecord } from "@quicksort/hr-db";
 import { DateField } from "../DateField";
 import { PageAlerts } from "../ui";
+import { t, tn } from "@quicksort/i18n";
 import {
   DOCUMENTS_CHANGED,
   downloadDocument,
@@ -95,7 +96,7 @@ type DocRow = {
 
 export function DocumentsPanel({
   owner,
-  title = "Documents",
+  title = t("Documents"),
   extensions = [],
   requirements,
   excludeTypeCodes,
@@ -146,10 +147,10 @@ export function DocumentsPanel({
 
   const excluded = useMemo(() => new Set(excludeTypeCodes || []), [excludeTypeCodes]);
   const ownerTypes = useMemo(
-    () => types.filter(t => t.owner_kinds.includes(owner.kind) && !excluded.has(t.code)),
+    () => types.filter(ty => ty.owner_kinds.includes(owner.kind) && !excluded.has(ty.code)),
     [types, owner.kind, excluded],
   );
-  const typeOf = useMemo(() => new Map(types.map(t => [t.code, t])), [types]);
+  const typeOf = useMemo(() => new Map(types.map(ty => [ty.code, ty])), [types]);
 
   const refresh = useCallback(async () => {
     const [nextTypes, nextDocs, nextAlerts, link] = await Promise.all([
@@ -203,7 +204,7 @@ export function DocumentsPanel({
       state: state.tone === "expired" ? "expired" : state.tone === "expiring" ? "expiring" : "filed",
       typeCode: doc.type_code,
       supersedes: doc,
-      context: [parent && `to ${parent.title}`, extension && extension.label].filter(Boolean).join(" · ") || undefined,
+      context: [parent && t("to {title}", { title: parent.title }), extension && extension.label].filter(Boolean).join(" · ") || undefined,
       needsReview: doc.needs_review,
     };
   }, [typeOf, byId, extensions]);
@@ -211,12 +212,12 @@ export function DocumentsPanel({
   // Employee checklist: one row per requirement, the filed document riding along.
   const checklistRows: DocRow[] = checklist.map(item => {
     const members = item.members;
-    const sensitive = members.some(t => t.sensitive);
+    const sensitive = members.some(ty => ty.sensitive);
     if (item.doc) return { ...rowFor(item.doc, item.label), typeCode: item.typeCode, supersedes: item.doc };
     return {
       key: item.key,
       name: item.label,
-      hint: `Required${sensitive ? " · every access is logged" : ""}`,
+      hint: sensitive ? t("Required · every access is logged") : t("Required"),
       state: "missing",
       typeCode: item.typeCode,
       supersedes: item.expired,
@@ -231,11 +232,11 @@ export function DocumentsPanel({
   const folderOf = (row: DocRow) => typeOf.get(row.typeCode)?.folder ?? "divers";
   const ownSections = ["justificatifs", ...sectionFolders.filter(f => f !== "justificatifs")];
   const extraSections = [
-    { title: "Also filed", rows: alsoFiled.filter(row => !ownSections.includes(folderOf(row))), addType: undefined as string | undefined },
+    { title: t("Also filed"), rows: alsoFiled.filter(row => !ownSections.includes(folderOf(row))), addType: undefined as string | undefined },
     ...ownSections.map(folder => ({
       title: FOLDER_TITLES[folder] ?? folder,
       rows: alsoFiled.filter(row => folderOf(row) === folder),
-      addType: sectionFolders.includes(folder) ? ownerTypes.find(t => t.folder === folder)?.code : undefined,
+      addType: sectionFolders.includes(folder) ? ownerTypes.find(ty => ty.folder === folder)?.code : undefined,
     })),
   ].filter(section => section.rows.length || section.addType);
   const groups = FOLDER_ORDER.map(folder => ({
@@ -255,11 +256,14 @@ export function DocumentsPanel({
     if (item) uploadByRowKey.set(item.key, upload);
   }
   const unmatchedUploads = uploadList.filter(upload => !checklist.some(entry => entry.codes.includes(upload.typeCode)));
+  const missingCount = checklistRows.filter(r => r.state === "missing").length;
+  const expiredCount = checklistRows.filter(r => r.state === "expired").length;
+  const expiringCount = checklistRows.filter(r => r.state === "expiring").length;
   const summaryParts = [
-    checklistRows.filter(r => r.state === "missing").length ? `${checklistRows.filter(r => r.state === "missing").length} missing` : "",
-    checklistRows.filter(r => r.state === "expired").length ? `${checklistRows.filter(r => r.state === "expired").length} expired` : "",
-    checklistRows.filter(r => r.state === "expiring").length ? `${checklistRows.filter(r => r.state === "expiring").length} expiring soon` : "",
-    uploadList.length ? `${uploadList.length} uploading` : "",
+    missingCount ? tn(missingCount, "{count} missing||document", "{count} missing||documents") : "",
+    expiredCount ? tn(expiredCount, "{count} expired||document", "{count} expired||documents") : "",
+    expiringCount ? tn(expiringCount, "{count} expiring soon||document", "{count} expiring soon||documents") : "",
+    uploadList.length ? tn(uploadList.length, "{count} uploading||one", "{count} uploading") : "",
   ].filter(Boolean);
 
   function pick(next: { typeCode: string; supersedes?: DocumentRecord; extensionId?: string }) {
@@ -292,7 +296,7 @@ export function DocumentsPanel({
       notifyDocumentsChanged(owner);
     } catch (e) {
       // A cancelled upload is not an error — the row simply disappears.
-      if (e instanceof DOMException && e.name === "AbortError") setMessage("Upload cancelled.");
+      if (e instanceof DOMException && e.name === "AbortError") setMessage(t("Upload cancelled."));
       else setError(errorMessage(e));
     } finally {
       setBusy(false);
@@ -307,7 +311,7 @@ export function DocumentsPanel({
   async function submit(meta: DocumentMetadata) {
     if (!draft) return;
     const current = draft;
-    await run(current.supersedes ? "Document renewed. The previous version is kept in history." : current.mode === "classify" ? "Document classified." : "Document filed.", async () => {
+    await run(current.supersedes ? t("Document renewed. The previous version is kept in history.") : current.mode === "classify" ? t("Document classified.") : t("Document filed."), async () => {
       if (current.mode === "upload") {
         const key = crypto.randomUUID();
         const controller = new AbortController();
@@ -364,12 +368,12 @@ export function DocumentsPanel({
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <div className="flex flex-col gap-1.5">
-              <span className="font-heading text-[32px] leading-none tracking-[-0.03em] text-foreground">{filedCount} of {checklistRows.length} filed</span>
-              <span className="text-[13px] text-muted-foreground">{summaryParts.join(" · ") || "All required documents filed"}</span>
+              <span className="font-heading text-[32px] leading-none tracking-[-0.03em] text-foreground">{t("{filed} of {total} filed", { filed: filedCount, total: checklistRows.length })}</span>
+              <span className="text-[13px] text-muted-foreground">{summaryParts.join(" · ") || t("All required documents filed")}</span>
             </div>
             {folderLink && <DriveLink href={folderLink} />}
           </div>
-          <div className="flex gap-1" role="img" aria-label={`${filedCount} of ${checklistRows.length} required documents filed`}>
+          <div className="flex gap-1" role="img" aria-label={t("{filed} of {total} required documents filed", { filed: filedCount, total: checklistRows.length })}>
             {checklistRows.map(row => (
               <span key={row.key} className={cn("h-1.5 flex-1 rounded-full bg-border", row.doc ? "bg-pivot" : uploadByRowKey.has(row.key) && "bg-foreground/40")} />
             ))}
@@ -378,14 +382,14 @@ export function DocumentsPanel({
       )}
 
       {!!missing.length && (
-        <ul className="m-0 flex list-none flex-col gap-2 rounded-lg border border-dashed border-input px-3 py-2.5" aria-label="Missing documents">
+        <ul className="m-0 flex list-none flex-col gap-2 rounded-lg border border-dashed border-input px-3 py-2.5" aria-label={t("Missing documents")}>
           {missing.map(alert => (
             <li key={`${alert.type_code}-${alert.extension_id || ""}`} className="flex items-center gap-2 text-[13px]">
-              <StatusBadge state="missing">Missing</StatusBadge>
+              <StatusBadge state="missing">{t("Missing||alert")}</StatusBadge>
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{alert.title}</span>
               <Button variant="link" size="sm" className="h-auto px-0" disabled={busy}
                 onClick={() => pick({ typeCode: alert.type_code, extensionId: alert.extension_id || undefined })}>
-                Upload
+                {t("Upload")}
               </Button>
             </li>
           ))}
@@ -420,7 +424,7 @@ export function DocumentsPanel({
         <DocumentForm
           key={`${draft.mode}-${draft.file.name}-${draft.supersedes?.id || ""}`}
           draft={draft}
-          types={draft.supersedes ? ownerTypes.filter(t => t.code === draft.supersedes!.type_code) : ownerTypes}
+          types={draft.supersedes ? ownerTypes.filter(ty => ty.code === draft.supersedes!.type_code) : ownerTypes}
           contracts={active.filter(d => !LINKED_TYPES.has(d.type_code))}
           extensions={extensions}
           busy={busy}
@@ -443,8 +447,8 @@ export function DocumentsPanel({
           <span className="inline-flex size-10 items-center justify-center rounded-full bg-accent" aria-hidden="true">
             <Upload className="size-[18px]" />
           </span>
-          <span className="text-[15px] font-medium">{busy ? "Working…" : "Drop a document or click to browse"}</span>
-          <span className="text-[13px] text-muted-foreground">You choose its type and validity next → PDF, JPG or PNG, up to 10 MB</span>
+          <span className="text-[15px] font-medium">{busy ? t("Working…") : t("Drop a document or click to browse")}</span>
+          <span className="text-[13px] text-muted-foreground">{t("You choose its type and validity next → PDF, JPG or PNG, up to 10 MB")}</span>
         </button>
       )}
       <input
@@ -458,8 +462,8 @@ export function DocumentsPanel({
         }}
       />
 
-      {docs === null && <p role="status" className={MUTED}>Loading…</p>}
-      {docs !== null && !active.length && !missing.length && !checklist.length && <p className={MUTED}>No documents filed yet.</p>}
+      {docs === null && <p role="status" className={MUTED}>{t("Loading…")}</p>}
+      {docs !== null && !active.length && !missing.length && !checklist.length && <p className={MUTED}>{t("No documents filed yet.")}</p>}
 
       {extraSections.map(section => (
         <section key={section.title} className="flex flex-col gap-1.5">
@@ -468,7 +472,7 @@ export function DocumentsPanel({
             {section.addType && (
               <Button variant="link" size="sm" className="h-auto px-0" disabled={busy} onClick={() => pick({ typeCode: section.addType! })}>
                 <Plus data-icon="inline-start" aria-hidden="true" />
-                Add
+                {t("Add")}
               </Button>
             )}
           </div>
@@ -479,7 +483,7 @@ export function DocumentsPanel({
               ))}
             </div>
           ) : (
-            <p className={MUTED}>Nothing filed yet.</p>
+            <p className={MUTED}>{t("Nothing filed yet.")}</p>
           )}
         </section>
       ))}
@@ -498,32 +502,32 @@ export function DocumentsPanel({
 
       {!!activity.length && (
         <section className="flex flex-col gap-2.5">
-          <h3 className="m-0 text-sm font-medium text-foreground">Recent activity</h3>
+          <h3 className="m-0 text-sm font-medium text-foreground">{t("Recent activity")}</h3>
           <ul className="m-0 flex list-none flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card p-0">
             {activity.map(event => {
               const target = byId.get(event.next_state);
               const what = event.kind === "document_registered"
-                ? `uploaded ${target?.file_name || event.rationale || "a document"}`
-                : `viewed ${target?.file_name || "a document"}`;
+                ? (target?.file_name || event.rationale ? t("uploaded {file}", { file: target?.file_name || event.rationale }) : t("uploaded a document"))
+                : (target?.file_name ? t("viewed {file}", { file: target.file_name }) : t("viewed a document"));
               return (
                 <li key={event.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-[13px]">
                   <span className="size-1.5 flex-none rounded-full bg-faint" aria-hidden="true" />
                   <span className="min-w-[12rem] flex-1 truncate text-muted-foreground">
-                    <strong className="font-medium text-foreground">{event.actor_email || "HR"}</strong> {what}
+                    <strong className="font-medium text-foreground">{event.actor_email || t("HR")}</strong> {what}
                   </span>
                   <span className="flex-none text-muted-foreground tabular-nums">{formatDateTime(event.created_at)}</span>
                 </li>
               );
             })}
           </ul>
-          <p className={MUTED}>Every view and download is logged.</p>
+          <p className={MUTED}>{t("Every view and download is logged.")}</p>
         </section>
       )}
 
       {!!unfiled.length && !draft && (
         <section className="flex flex-col gap-1.5">
-          <h3 className={GROUP_TITLE}>In Drive, not filed yet ({unfiled.length})</h3>
-          <p className={MUTED}>Uploaded before typed documents existed. Filing moves each file into its folder and tracks its validity.</p>
+          <h3 className={GROUP_TITLE}>{t("In Drive, not filed yet ({count})", { count: unfiled.length })}</h3>
+          <p className={MUTED}>{t("Uploaded before typed documents existed. Filing moves each file into its folder and tracks its validity.")}</p>
           <ul className="m-0 flex list-none flex-col p-0">
             {unfiled.map(file => (
               <li key={file.id} className="flex min-w-0 items-center gap-2 border-t border-border py-2">
@@ -533,7 +537,7 @@ export function DocumentsPanel({
                 </span>
                 <Button variant="link" size="sm" className="h-auto px-0" disabled={busy}
                   onClick={() => setDraft({ mode: "existing", file, typeCode: defaultType })}>
-                  File as…
+                  {t("File as…")}
                 </Button>
               </li>
             ))}
@@ -544,7 +548,7 @@ export function DocumentsPanel({
       {!!history.length && (
         <section className="flex flex-col items-start gap-1.5">
           <Button variant="link" size="sm" className="h-auto px-0" onClick={() => setShowHistory(open => !open)} aria-expanded={showHistory}>
-            {showHistory ? "Hide history" : `History (${history.length})`}
+            {showHistory ? t("Hide history") : t("History ({count})", { count: history.length })}
           </Button>
           {showHistory && (
             <ul className="m-0 flex w-full list-none flex-col p-0">
@@ -553,10 +557,10 @@ export function DocumentsPanel({
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-sm text-muted-foreground">{doc.title}</span>
                     <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                      {typeOf.get(doc.type_code)?.label || doc.type_code} · {doc.status === "superseded" ? "replaced" : "archived"} · filed {formatDay(doc.created_at.slice(0, 10))}
+                      {typeOf.get(doc.type_code)?.label || doc.type_code} · {doc.status === "superseded" ? t("replaced") : t("archived")} · {t("filed {date}", { date: formatDay(doc.created_at.slice(0, 10)) })}
                     </span>
                   </div>
-                  <Button variant="ghost" size="icon-sm" title="Download" aria-label={`Download ${doc.title}`}
+                  <Button variant="ghost" size="icon-sm" title={t("Download")} aria-label={t("Download {name}", { name: doc.title })}
                     onClick={() => void downloadDocument(doc).catch(e => setError(errorMessage(e)))}>
                     <Download />
                   </Button>
@@ -584,19 +588,19 @@ export function DocumentsPanel({
       <AlertDialog open={!!archiveTarget} onOpenChange={open => { if (!open) setArchiveTarget(null); }}>
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Archive "{archiveTarget?.title}"?</AlertDialogTitle>
-            <AlertDialogDescription>It leaves the active list; the file stays in storage.</AlertDialogDescription>
+            <AlertDialogTitle>{t("Archive \"{title}\"?", { title: archiveTarget?.title })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("It leaves the active list; the file stays in storage.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 const doc = archiveTarget;
                 setArchiveTarget(null);
-                if (doc) void run("Document archived.", () => updateDocument(doc.id, { status: "archived" }));
+                if (doc) void run(t("Document archived."), () => updateDocument(doc.id, { status: "archived" }));
               }}
             >
-              Archive
+              {t("Archive")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -618,7 +622,7 @@ function DriveLink({ href }: { href: string }) {
       rel="noreferrer"
     >
       <ExternalLink className="size-3.5" aria-hidden="true" />
-      Open in Drive
+      {t("Open in Drive")}
     </a>
   );
 }
@@ -696,8 +700,8 @@ function DocumentRow({
   const meta = doc
     ? [
         formatBytes(doc.size_bytes),
-        `Uploaded ${formatDay(doc.created_at.slice(0, 10))}`,
-        doc.expires_on ? `Valid until ${formatDay(doc.expires_on)}` : "No expiry",
+        t("Uploaded {date}", { date: formatDay(doc.created_at.slice(0, 10)) }),
+        doc.expires_on ? t("Valid until {date}", { date: formatDay(doc.expires_on) }) : t("No expiry"),
       ].filter(Boolean).join(" · ")
     : "";
   return (
@@ -706,7 +710,7 @@ function DocumentRow({
         type="button"
         className={cn(IDENTITY, "group/identity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring/15")}
         onClick={doc ? onPreview : () => onPick({ typeCode: row.typeCode, supersedes: row.supersedes })}
-        aria-label={doc ? `Preview ${row.name}` : `Upload ${row.name}`}
+        aria-label={doc ? t("Preview {name}", { name: row.name }) : t("Upload {name}", { name: row.name })}
       >
         <Medallion state={state} />
         <span className="flex min-w-0 flex-col gap-0.5">
@@ -725,7 +729,7 @@ function DocumentRow({
             </span>
           </>
         ) : (
-          <span className="text-[13px] text-muted-foreground">{row.supersedes ? "Renewal keeps the previous version in history." : "Not filed yet"}</span>
+          <span className="text-[13px] text-muted-foreground">{row.supersedes ? t("Renewal keeps the previous version in history.") : t("Not filed yet")}</span>
         )}
       </div>
 
@@ -733,42 +737,42 @@ function DocumentRow({
         {doc ? (
           state === "filed" ? (
             row.needsReview
-              ? <StatusBadge state="review">To classify</StatusBadge>
-              : <StatusBadge state="filed">Verified</StatusBadge>
+              ? <StatusBadge state="review">{t("To classify")}</StatusBadge>
+              : <StatusBadge state="filed">{t("Verified||upload")}</StatusBadge>
           ) : state === "expiring" ? (
             <StatusBadge state="expiring">{expiryLabel(type)}</StatusBadge>
           ) : (
             <StatusBadge state="expired">{expiryLabel(type)}</StatusBadge>
           )
         ) : (
-          <StatusBadge state="missing">Missing</StatusBadge>
+          <StatusBadge state="missing">{t("Missing||alert")}</StatusBadge>
         )}
       </div>
 
       <div className="ml-auto flex flex-none items-center justify-end gap-1">
         {doc ? (
           <>
-            <Button variant="ghost" size="icon-sm" title="Preview" aria-label={`Preview ${row.name}`} disabled={busy} onClick={onPreview}>
+            <Button variant="ghost" size="icon-sm" title={t("Preview")} aria-label={t("Preview {name}", { name: row.name })} disabled={busy} onClick={onPreview}>
               <Eye />
             </Button>
-            <Button variant="ghost" size="icon-sm" title="Download" aria-label={`Download ${row.name}`} disabled={busy} onClick={onDownload}>
+            <Button variant="ghost" size="icon-sm" title={t("Download")} aria-label={t("Download {name}", { name: row.name })} disabled={busy} onClick={onDownload}>
               <Download />
             </Button>
-            <Button variant="ghost" size="icon-sm" title="Renew with a new file" aria-label={`Renew ${row.name}`} disabled={busy}
+            <Button variant="ghost" size="icon-sm" title={t("Renew with a new file")} aria-label={t("Renew {name}", { name: row.name })} disabled={busy}
               onClick={() => onPick({ typeCode: doc.type_code, supersedes: doc })}>
               <RefreshCw />
             </Button>
             {row.needsReview && (
-              <Button variant="outline" size="sm" disabled={busy} onClick={onClassify}>Classify</Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={onClassify}>{t("Classify")}</Button>
             )}
-            <Button variant="ghost" size="icon-sm" title="Archive (the file stays in Drive)" aria-label={`Archive ${row.name}`} disabled={busy} onClick={onArchive}>
+            <Button variant="ghost" size="icon-sm" title={t("Archive (the file stays in Drive)")} aria-label={t("Archive {name}", { name: row.name })} disabled={busy} onClick={onArchive}>
               <Archive />
             </Button>
           </>
         ) : (
           <Button size="sm" disabled={busy} onClick={() => onPick({ typeCode: row.typeCode, supersedes: row.supersedes })}>
             <Upload data-icon="inline-start" aria-hidden="true" />
-            {row.supersedes ? "Renew" : "Upload"}
+            {row.supersedes ? t("Renew") : t("Upload")}
           </Button>
         )}
       </div>
@@ -783,8 +787,8 @@ function UploadingRow({ fileName, progress, onCancel }: { fileName: string; prog
       <div className={IDENTITY}>
         <Medallion state="uploading" />
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-[15px] font-medium text-foreground">Uploading…</span>
-          <span className="truncate text-[13px] text-muted-foreground">Filing starts as soon as the bytes land</span>
+          <span className="truncate text-[15px] font-medium text-foreground">{t("Uploading…")}</span>
+          <span className="truncate text-[13px] text-muted-foreground">{t("Filing starts as soon as the bytes land")}</span>
         </span>
       </div>
       <div className="flex min-w-0 flex-[1_1_220px] flex-col gap-2">
@@ -792,13 +796,13 @@ function UploadingRow({ fileName, progress, onCancel }: { fileName: string; prog
           <span className="truncate text-foreground" title={fileName}>{fileName}</span>
           <span className="num flex-none text-muted-foreground">{progress}%</span>
         </div>
-        <Progress value={progress} aria-label={`Uploading ${fileName}`} />
+        <Progress value={progress} aria-label={t("Uploading {file}", { file: fileName })} />
       </div>
       <div className="flex flex-none">
-        <StatusBadge state="uploading">Uploading</StatusBadge>
+        <StatusBadge state="uploading">{t("Uploading")}</StatusBadge>
       </div>
       <div className="ml-auto flex flex-none items-center justify-end gap-1">
-        <Button variant="outline" size="sm" onClick={onCancel}>Cancel</Button>
+        <Button variant="outline" size="sm" onClick={onCancel}>{t("Cancel")}</Button>
       </div>
     </div>
   );
@@ -861,21 +865,21 @@ function DocumentPreview({
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
             <span className="inline-flex h-[22px] flex-none items-center rounded-md bg-accent px-1.5 font-mono text-[10px] font-semibold text-muted-foreground" aria-hidden="true">{ext}</span>
             <span className="min-w-0 flex-1 truncate text-[13px] text-foreground" title={doc.file_name}>{doc.file_name}</span>
-            <Button variant="ghost" size="icon-sm" aria-label="Open in a new tab" onClick={() => void previewDocument(doc)}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("Open in a new tab")} onClick={() => void previewDocument(doc)}>
               <ExternalLink />
             </Button>
           </div>
           <div className="flex min-h-[260px] flex-1 items-center justify-center px-4 py-6 sm:min-h-[420px] sm:px-6 sm:py-8">
-            {loading && <span role="status" className="text-[13px] text-muted-foreground">Loading the document…</span>}
+            {loading && <span role="status" className="text-[13px] text-muted-foreground">{t("Loading the document…")}</span>}
             {!loading && inlineFile && (inlineFile.mime === "application/pdf"
-              ? <iframe title={`Preview of ${doc.file_name}`} src={inlineFile.url} className="h-[45vh] min-h-[260px] w-full rounded-md border-0 bg-background sm:h-[60vh] sm:min-h-[420px]" />
-              : <img src={inlineFile.url} alt={`Preview of ${doc.file_name}`} className="max-h-[60vh] max-w-full rounded-md shadow-lg" />)}
+              ? <iframe title={t("Preview of {file}", { file: doc.file_name })} src={inlineFile.url} className="h-[45vh] min-h-[260px] w-full rounded-md border-0 bg-background sm:h-[60vh] sm:min-h-[420px]" />
+              : <img src={inlineFile.url} alt={t("Preview of {file}", { file: doc.file_name })} className="max-h-[60vh] max-w-full rounded-md shadow-lg" />)}
             {!loading && !inlineFile && (
               <div className="flex flex-col items-center gap-3 text-center text-[13px] text-muted-foreground">
-                <p className="m-0">{file && "link" in file ? "This file is too large to preview inline." : "This file cannot be previewed inline."}</p>
+                <p className="m-0">{file && "link" in file ? t("This file is too large to preview inline.") : t("This file cannot be previewed inline.")}</p>
                 <Button size="sm" onClick={() => void previewDocument(doc)}>
                   <ExternalLink data-icon="inline-start" aria-hidden="true" />
-                  Open in a new tab
+                  {t("Open in a new tab")}
                 </Button>
               </div>
             )}
@@ -887,50 +891,50 @@ function DocumentPreview({
             <div className="flex min-w-0 flex-col items-start gap-2.5">
               <DialogTitle className="text-2xl">{doc.title}</DialogTitle>
               {state.tone === "valid" || state.tone === "none"
-                ? <StatusBadge state="filed">Verified</StatusBadge>
+                ? <StatusBadge state="filed">{t("Verified||upload")}</StatusBadge>
                 : state.tone === "expiring"
                   ? <StatusBadge state="expiring">{expiryLabel(state)}</StatusBadge>
                   : <StatusBadge state="expired">{expiryLabel(state)}</StatusBadge>}
             </div>
-            <Button variant="ghost" size="icon-sm" aria-label="Close preview" onClick={onClose}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("Close preview")} onClick={onClose}>
               <X />
             </Button>
           </div>
 
           {state.tone === "expiring" && (
             <p className="m-0 rounded-xl border border-input px-3.5 py-3 text-[13px] leading-normal text-muted-foreground">
-              Ask the employee for a renewed {type?.label || "document"} before it lapses. An employment cannot run without a valid one.
+              {type?.label ? t("Ask the employee for a renewed {type} before it lapses. An employment cannot run without a valid one.", { type: type.label }) : t("Ask the employee for a renewed document before it lapses. An employment cannot run without a valid one.")}
             </p>
           )}
 
           <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[13px]">
-            <dt className="text-muted-foreground">File</dt><dd className="m-0 text-foreground [overflow-wrap:anywhere]">{doc.file_name}</dd>
-            <dt className="text-muted-foreground">Size</dt><dd className="m-0 text-foreground">{formatBytes(doc.size_bytes) || "—"}</dd>
-            <dt className="text-muted-foreground">Uploaded</dt><dd className="m-0 text-foreground">{formatDay(doc.created_at.slice(0, 10))}</dd>
-            <dt className="text-muted-foreground">Validity</dt><dd className="m-0 text-foreground">{doc.expires_on ? `Valid until ${formatDay(doc.expires_on)}` : "No expiry"}</dd>
-            <dt className="text-muted-foreground">Stored in</dt><dd className="m-0 text-foreground">{doc.owner_kind === "person" ? "HR-only Drive folder" : "Drive folder"}</dd>
+            <dt className="text-muted-foreground">{t("File")}</dt><dd className="m-0 text-foreground [overflow-wrap:anywhere]">{doc.file_name}</dd>
+            <dt className="text-muted-foreground">{t("Size")}</dt><dd className="m-0 text-foreground">{formatBytes(doc.size_bytes) || "—"}</dd>
+            <dt className="text-muted-foreground">{t("Uploaded")}</dt><dd className="m-0 text-foreground">{formatDay(doc.created_at.slice(0, 10))}</dd>
+            <dt className="text-muted-foreground">{t("Validity")}</dt><dd className="m-0 text-foreground">{doc.expires_on ? t("Valid until {date}", { date: formatDay(doc.expires_on) }) : t("No expiry")}</dd>
+            <dt className="text-muted-foreground">{t("Stored in")}</dt><dd className="m-0 text-foreground">{doc.owner_kind === "person" ? t("HR-only Drive folder") : t("Drive folder")}</dd>
           </dl>
 
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => void downloadDocument(doc).catch(() => undefined)}>
               <Download data-icon="inline-start" aria-hidden="true" />
-              Download
+              {t("Download")}
             </Button>
             <Button variant="outline" size="sm" onClick={() => onRenew(doc)}>
               <RefreshCw data-icon="inline-start" aria-hidden="true" />
-              Renew
+              {t("Renew")}
             </Button>
           </div>
-          {doc.owner_kind === "person" && <p className={MUTED}>Viewing is logged in the access log.</p>}
+          {doc.owner_kind === "person" && <p className={MUTED}>{t("Viewing is logged in the access log.")}</p>}
 
           <div className="mt-auto flex items-center justify-between gap-3 border-t border-border pt-4 text-[13px] text-muted-foreground">
             <Button variant="outline" size="sm" disabled={index <= 0} onClick={() => onNavigate(docs[index - 1].id)}>
               <ChevronLeft data-icon="inline-start" aria-hidden="true" />
-              Previous
+              {t("Previous")}
             </Button>
-            <span className="num">{index + 1} of {docs.length}</span>
+            <span className="num">{t("{index} of {total}", { index: index + 1, total: docs.length })}</span>
             <Button variant="outline" size="sm" disabled={index >= docs.length - 1} onClick={() => onNavigate(docs[index + 1].id)}>
-              Next
+              {t("Next")}
               <ChevronRight data-icon="inline-end" aria-hidden="true" />
             </Button>
           </div>
@@ -962,16 +966,16 @@ function requiredChecklist(types: DocumentTypeRecord[], requirements: string[], 
       groups.set(key, [...(groups.get(key) || []), type]);
     }
   return [...groups].map(([key, members]) => {
-    const codes = new Set(members.map(t => t.code));
+    const codes = new Set(members.map(ty => ty.code));
     // Most up-to-date first: a titre and its récépissé share a group, and the
     // one valid the longest is the one that counts.
     const docs = active.filter(d => codes.has(d.type_code))
       .sort((a, b) => (b.expires_on || "9999-12-31").localeCompare(a.expires_on || "9999-12-31"));
-    const valid = docs.find(d => expiryState(d, members.find(t => t.code === d.type_code)).tone !== "expired");
+    const valid = docs.find(d => expiryState(d, members.find(ty => ty.code === d.type_code)).tone !== "expired");
     const expired = valid ? undefined : docs[0];
     return {
       key,
-      label: members.map(t => t.label).join(" or "),
+      label: members.map(ty => ty.label).join(t(" or ")),
       typeCode: valid?.type_code || expired?.type_code || members[0].code,
       state: valid ? "filed" : expired ? "expired" : "missing",
       expired,
@@ -983,23 +987,23 @@ function requiredChecklist(types: DocumentTypeRecord[], requirements: string[], 
 }
 
 const FOLDER_TITLES: Record<string, string> = {
-  contrat: "Contract",
-  annexes: "Annexes & avenants",
-  commandes: "Purchase orders",
-  societe: "Company",
-  identite: "Identity",
-  securite_sociale: "Social security",
-  contrat_travail: "Employment",
-  administratif: "Administrative",
-  sante: "Medical",
-  diplomes: "Degrees & certifications",
+  contrat: t("Contract||folder"),
+  annexes: t("Annexes & avenants"),
+  commandes: t("Purchase orders"),
+  societe: t("Company"),
+  identite: t("Identity"),
+  securite_sociale: t("Social security"),
+  contrat_travail: t("Employment"),
+  administratif: t("Administrative"),
+  sante: t("Medical"),
+  diplomes: t("Degrees & certifications"),
   justificatifs: "Justificatifs",
-  sortie: "Exit",
-  divers: "Other",
-  fiscal: "Tax",
+  sortie: t("Exit||folder"),
+  divers: t("Other"),
+  fiscal: t("Tax"),
   urssaf: "URSSAF",
   kbis: "Kbis",
-  assurances: "Insurance",
+  assurances: t("Insurance"),
   bilans: "Bilans",
 };
 
@@ -1020,8 +1024,8 @@ function DocumentForm({
   onCancel: () => void;
   onSubmit: (meta: DocumentMetadata) => void;
 }) {
-  const [typeCode, setTypeCode] = useState(types.some(t => t.code === draft.typeCode) ? draft.typeCode : types[0]?.code || "");
-  const type = types.find(t => t.code === typeCode);
+  const [typeCode, setTypeCode] = useState(types.some(ty => ty.code === draft.typeCode) ? draft.typeCode : types[0]?.code || "");
+  const type = types.find(ty => ty.code === typeCode);
   const [issuedOn, setIssuedOn] = useState("");
   const [expiresOn, setExpiresOn] = useState(draft.supersedes ? "" : suggestedExpiry(type, null));
   const [expiryTouched, setExpiryTouched] = useState(false);
@@ -1072,7 +1076,7 @@ function DocumentForm({
     const value = (name: string) => String(field(name)?.value || "").trim();
     const titleInput = field("title") as HTMLInputElement | null;
     if (titleInput && !value("title")) {
-      titleInput.setCustomValidity("Give the document a title.");
+      titleInput.setCustomValidity(t("Give the document a title."));
       titleInput.reportValidity();
       return;
     }
@@ -1093,7 +1097,7 @@ function DocumentForm({
       ref={rootRef}
       className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
       role="group"
-      aria-label="Document details"
+      aria-label={t("Document details")}
       onKeyDown={e => {
         if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
           // Keep Enter from submitting the host form (e.g. saving the project).
@@ -1105,60 +1109,62 @@ function DocumentForm({
       <p className="m-0 flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-foreground [overflow-wrap:anywhere]">
         <FileText className="size-3.5" aria-hidden="true" />
         <span title={draft.file.name}>{draft.file.name}</span>
-        {draft.supersedes && <span className="font-normal text-muted-foreground">replaces "{draft.supersedes.title}"</span>}
+        {draft.supersedes && <span className="font-normal text-muted-foreground">{t("replaces \"{title}\"", { title: draft.supersedes.title })}</span>}
       </p>
       <Field className="gap-1.5">
-        <FieldTitle>Type</FieldTitle>
+        <FieldTitle>{t("Type")}</FieldTitle>
         <TypeSearchField types={types} value={typeCode} disabled={!!draft.supersedes} onChange={setTypeCode} />
       </Field>
       <Field className="gap-1.5">
-        <FieldLabel htmlFor={`${id}-title`}>Title</FieldLabel>
+        <FieldLabel htmlFor={`${id}-title`}>{t("Title")}</FieldLabel>
         <Input id={`${id}-title`} data-field="title" aria-required="true" maxLength={200}
           onInput={e => e.currentTarget.setCustomValidity("")}
           defaultValue={draft.supersedes?.title || (draft.mode === "classify" && !draft.doc.title.includes("à classer") ? draft.doc.title : baseName(draft.file.name))} />
       </Field>
       {linked && !!contracts.length && (
         <Field className="gap-1.5">
-          <FieldLabel htmlFor={`${id}-parent`}>Attached to</FieldLabel>
+          <FieldLabel htmlFor={`${id}-parent`}>{t("Attached to")}</FieldLabel>
           <NativeSelect id={`${id}-parent`} data-field="parent" className="w-full" defaultValue={draft.supersedes?.parent_document_id || mainContract?.id || ""}>
-            <NativeSelectOption value="">Not attached</NativeSelectOption>
+            <NativeSelectOption value="">{t("Not attached")}</NativeSelectOption>
             {contracts.map(c => <NativeSelectOption key={c.id} value={c.id}>{c.title}</NativeSelectOption>)}
           </NativeSelect>
         </Field>
       )}
       {typeCode === "AVENANT" && !!extensions.length && (
         <Field className="gap-1.5">
-          <FieldLabel htmlFor={`${id}-extension`}>Extension</FieldLabel>
+          <FieldLabel htmlFor={`${id}-extension`}>{t("Extension")}</FieldLabel>
           <NativeSelect id={`${id}-extension`} data-field="extension" className="w-full" defaultValue={draft.extensionId || draft.supersedes?.extension_id || ""}>
-            <NativeSelectOption value="">None</NativeSelectOption>
+            <NativeSelectOption value="">{t("None")}</NativeSelectOption>
             {extensions.map(x => <NativeSelectOption key={x.id} value={x.id}>{x.label}</NativeSelectOption>)}
           </NativeSelect>
         </Field>
       )}
-      {readingDates && <p role="status" className={MUTED}>Reading the dates off the document…</p>}
-      {datesRead && <p className={MUTED}>Dates read from the document. Check them against the paper copy.</p>}
+      {readingDates && <p role="status" className={MUTED}>{t("Reading the dates off the document…")}</p>}
+      {datesRead && <p className={MUTED}>{t("Dates read from the document. Check them against the paper copy.")}</p>}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2.5">
         <Field className="gap-1.5">
-          <FieldTitle>Issued on</FieldTitle>
-          <DateField value={issuedOn} onChange={setIssuedOn} aria-label="Issued on" />
+          <FieldTitle>{t("Issued on")}</FieldTitle>
+          <DateField value={issuedOn} onChange={setIssuedOn} aria-label={t("Issued on")} />
         </Field>
         <Field className="gap-1.5">
-          <FieldTitle>Expires on{type?.requires_expiry ? " *" : ""}</FieldTitle>
-          <DateField value={expiresOn} min={issuedOn || undefined} aria-label="Expires on"
+          <FieldTitle>{t("Expires on")}{type?.requires_expiry ? " *" : ""}</FieldTitle>
+          <DateField value={expiresOn} min={issuedOn || undefined} aria-label={t("Expires on")}
             onChange={next => { setExpiryTouched(true); setExpiresOn(next); }} />
         </Field>
       </div>
       {type?.default_validity_months && !expiryTouched && (
-        <p className={MUTED}>Expiry suggested from a {type.default_validity_months >= 12 && type.default_validity_months % 12 === 0 ? `${type.default_validity_months / 12}-year` : `${type.default_validity_months}-month`} validity. Adjust it to the date on the document.</p>
+        <p className={MUTED}>{type.default_validity_months >= 12 && type.default_validity_months % 12 === 0
+          ? tn(type.default_validity_months / 12, "Expiry suggested from a {count}-year validity. Adjust it to the date on the document.||one", "Expiry suggested from a {count}-year validity. Adjust it to the date on the document.")
+          : tn(type.default_validity_months, "Expiry suggested from a {count}-month validity. Adjust it to the date on the document.||one", "Expiry suggested from a {count}-month validity. Adjust it to the date on the document.")}</p>
       )}
       <Field className="gap-1.5">
-        <FieldLabel htmlFor={`${id}-notes`}>Notes</FieldLabel>
+        <FieldLabel htmlFor={`${id}-notes`}>{t("Notes")}</FieldLabel>
         <Input id={`${id}-notes`} data-field="notes" maxLength={2000} />
       </Field>
       <div className="flex items-center justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>{t("Cancel")}</Button>
         <Button size="sm" onClick={submit} disabled={busy || (type?.requires_expiry && !expiresOn)}>
-          {busy ? "Saving…" : draft.mode === "classify" ? "Save type" : draft.mode === "existing" ? "File document" : draft.supersedes ? "Upload renewal" : "Upload"}
+          {busy ? t("Saving…") : draft.mode === "classify" ? t("Save type") : draft.mode === "existing" ? t("File document") : draft.supersedes ? t("Upload renewal") : t("Upload")}
         </Button>
       </div>
     </div>

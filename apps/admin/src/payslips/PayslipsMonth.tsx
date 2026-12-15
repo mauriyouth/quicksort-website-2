@@ -24,6 +24,7 @@ import {
 } from "@quicksort-sas/ui";
 import { EmptyState, PageAlerts, PageHeading, linkButton } from "../ui";
 import { errorMessage } from "@quicksort/hr-db";
+import { t, tNode } from "@quicksort/i18n";
 import { downloadDocument, fetchDocumentFile, previewDocument } from "../documents/client";
 import { loadPayroll } from "./client";
 import { latestPeriod, payrollMonth, shiftPeriod, type FiledPayslipDoc, type StaffEmployment } from "./month";
@@ -68,27 +69,27 @@ export function PayslipsMonth() {
   return (
     <div className="@container flex flex-col gap-6">
       <PageHeading
-        title="Payslips"
-        action={<Link to="/hr/payslips/import" className={linkButton({ variant: "outline" })}><Upload data-icon="inline-start" aria-hidden="true" /> Import</Link>}
+        title={t("Payslips")}
+        action={<Link to="/hr/payslips/import" className={linkButton({ variant: "outline" })}><Upload data-icon="inline-start" aria-hidden="true" /> {t("Import||verb")}</Link>}
       >
-        Each month's payroll: who was paid, who is missing, and every payslip at a glance.
+        {t("Each month's payroll: who was paid, who is missing, and every payslip at a glance.")}
       </PageHeading>
       <PageAlerts error={error} />
 
       <div className="flex flex-wrap items-center gap-3">
-        <ButtonGroup aria-label="Payroll month">
-          <Button variant="outline" size="icon" aria-label="Previous month" onClick={() => setPeriod(shiftPeriod(period, -1))}><ChevronLeft /></Button>
-          <NativeSelect aria-label="Month" value={month} onChange={(e) => setPeriod(`${year}-${e.target.value}`)} className="w-36 rounded-none">
+        <ButtonGroup aria-label={t("Payroll month")}>
+          <Button variant="outline" size="icon" aria-label={t("Previous month")} onClick={() => setPeriod(shiftPeriod(period, -1))}><ChevronLeft /></Button>
+          <NativeSelect aria-label={t("Month")} value={month} onChange={(e) => setPeriod(`${year}-${e.target.value}`)} className="w-36 rounded-none">
             {MONTHS.map((m, i) => <NativeSelectOption key={m} value={String(i + 1).padStart(2, "0")}>{m}</NativeSelectOption>)}
           </NativeSelect>
-          <NativeSelect aria-label="Year" value={year} onChange={(e) => setPeriod(`${e.target.value}-${month}`)} className="w-24 rounded-none">
+          <NativeSelect aria-label={t("Year")} value={year} onChange={(e) => setPeriod(`${e.target.value}-${month}`)} className="w-24 rounded-none">
             {years.map((y) => <NativeSelectOption key={y} value={y}>{y}</NativeSelectOption>)}
           </NativeSelect>
-          <Button variant="outline" size="icon" aria-label="Next month" onClick={() => setPeriod(shiftPeriod(period, 1))}><ChevronRight /></Button>
+          <Button variant="outline" size="icon" aria-label={t("Next month")} onClick={() => setPeriod(shiftPeriod(period, 1))}><ChevronRight /></Button>
         </ButtonGroup>
         <InputGroup className="w-full sm:ml-auto sm:w-72">
           <InputGroupAddon><Search /></InputGroupAddon>
-          <InputGroupInput type="search" placeholder="Filter by name or matricule" aria-label="Filter by name or matricule"
+          <InputGroupInput type="search" placeholder={t("Filter by name or matricule")} aria-label={t("Filter by name or matricule")}
             value={filter} onChange={(e) => setFilter(e.target.value)} />
         </InputGroup>
       </div>
@@ -100,18 +101,18 @@ export function PayslipsMonth() {
             <CardTitle>{MONTHS[Number(month) - 1]} {year}</CardTitle>
             {data && (
               <CardDescription role="status">
-                {rows.filter((r) => r.employed).length} employed · <span className="text-foreground">{filed} filed</span>
-                {missing > 0 && <> · <span className="text-destructive">{missing} missing</span></>}
+                {t("{count} employed", { count: rows.filter((r) => r.employed).length })} · <span className="text-foreground">{t("{count} filed", { count: filed })}</span>
+                {missing > 0 && <> · <span className="text-destructive">{t("{count} missing||payslip", { count: missing })}</span></>}
               </CardDescription>
             )}
           </CardHeader>
           <CardContent>
-            {!data && !error && <p role="status" className="text-sm text-muted-foreground">Loading payslips…</p>}
+            {!data && !error && <p role="status" className="text-sm text-muted-foreground">{t("Loading payslips…")}</p>}
             {data && shown.length === 0 && (
-              <EmptyState title={rows.length ? "Nobody matches this filter" : "Nobody was employed this month"} />
+              <EmptyState title={rows.length ? t("Nobody matches this filter") : t("Nobody was employed this month")} />
             )}
             {shown.length > 0 && (
-              <Table aria-label={`Payslips ${MONTHS[Number(month) - 1]} ${year}`}>
+              <Table aria-label={t("Payslips {month} {year}", { month: MONTHS[Number(month) - 1], year })}>
                 <TableBody>
                   {shown.map((r) => (
                     <TableRow key={r.personId} className={cn(r.payslips.length === 0 && r.employed && "bg-destructive/5")}>
@@ -122,12 +123,12 @@ export function PayslipsMonth() {
                       <TableCell>
                         <div className="flex justify-end gap-1.5">
                           {r.payslips.length === 0
-                            ? <Badge variant={r.employed ? "destructive" : "secondary"}>Missing</Badge>
+                            ? <Badge variant={r.employed ? "destructive" : "secondary"}>{t("Missing||payslip")}</Badge>
                             : r.payslips.map((doc, i) => (
                               <Button key={doc.id} size="xs" variant={selected?.doc.id === doc.id ? "default" : "outline"}
                                 aria-pressed={selected?.doc.id === doc.id}
                                 onClick={() => setSelected({ doc, name: r.name })}>
-                                {r.payslips.length > 1 ? `View (${i + 1})` : "View"}
+                                {r.payslips.length > 1 ? t("View ({number})", { number: i + 1 }) : t("View")}
                               </Button>
                             ))}
                         </div>
@@ -170,23 +171,23 @@ function PayslipPreview({ doc, name, onClose }: { doc: FiledPayslipDoc; name: st
   }, [doc.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Card ref={panel} aria-label={`Preview of ${doc.title} for ${name}`} className="@3xl:sticky @3xl:top-20">
+    <Card ref={panel} aria-label={t("Preview of {title} for {name}", { title: doc.title, name })} className="@3xl:sticky @3xl:top-20">
       <CardHeader>
         <CardTitle className="truncate">{name}</CardTitle>
         <CardDescription className="truncate">{doc.title}</CardDescription>
         <CardAction className="flex gap-1">
-          <Button variant="ghost" size="icon-sm" aria-label="Download" onClick={() => void downloadDocument(doc).catch((e) => setError(errorMessage(e)))}><Download /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Open in a new tab" onClick={() => void previewDocument(doc).catch((e) => setError(errorMessage(e)))}><ExternalLink /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Close preview" onClick={onClose}><X /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label={t("Download")} onClick={() => void downloadDocument(doc).catch((e) => setError(errorMessage(e)))}><Download /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label={t("Open in a new tab")} onClick={() => void previewDocument(doc).catch((e) => setError(errorMessage(e)))}><ExternalLink /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label={t("Close preview")} onClick={onClose}><X /></Button>
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {loading && <p role="status" className="text-sm text-muted-foreground">Loading the payslip…</p>}
+        {loading && <p role="status" className="text-sm text-muted-foreground">{t("Loading the payslip…")}</p>}
         <PageAlerts error={error} />
         {file && "url" in file && <iframe title={`${doc.title}, ${name}`} src={file.url} className="h-[75vh] w-full rounded-sm border border-border bg-white @3xl:h-[min(80vh,900px)]" />}
         {file && "link" in file && (
           <p className="text-sm text-muted-foreground">
-            This file is too large to preview inline. <a className="underline" href={file.link} target="_blank" rel="noopener noreferrer">Open it</a>.
+            {tNode("This file is too large to preview inline. {link}.", { link: <a className="underline" href={file.link} target="_blank" rel="noopener noreferrer">{t("Open it")}</a> })}
           </p>
         )}
       </CardContent>

@@ -17,6 +17,7 @@ import {
   PopoverTrigger,
   Textarea,
 } from "@quicksort-sas/ui";
+import { t } from "@quicksort/i18n";
 import type { SpotlightEmployee, SpotlightProject } from "../SpotlightSearch.tsx";
 import { filterMentions, findMentionToken, serialiseMentions, type Mention } from "./mentions.ts";
 
@@ -79,11 +80,11 @@ export function Composer({
     });
   }
   function removeMention(m: Mention) {
-    setText((t) => {
-      const at = findMentionToken(t, m.label);
-      if (at < 0) return t;
+    setText((current) => {
+      const at = findMentionToken(current, m.label);
+      if (at < 0) return current;
       const end = at + m.label.length + 1;
-      return t.slice(0, at) + t.slice(t[end] === " " ? end + 1 : end);
+      return current.slice(0, at) + current.slice(current[end] === " " ? end + 1 : end);
     });
     setMentions((all) => all.filter((x) => keyOf(x) !== keyOf(m)));
   }
@@ -144,7 +145,7 @@ export function Composer({
             render={<span className="pointer-events-none absolute top-0 left-2.5 size-0" />}
           />
           <PopoverContent side="top" align="start" sideOffset={6} initialFocus={false} finalFocus={false} className="w-72 gap-0 p-1">
-            <Command shouldFilter={false} value={activeKey} onValueChange={setActive} label="Mention">
+            <Command shouldFilter={false} value={activeKey} onValueChange={setActive} label={t("Mention")}>
               <CommandList>
                 {results.map((m) => (
                   <CommandItem
@@ -163,13 +164,13 @@ export function Composer({
           </PopoverContent>
         </Popover>
         {present.length > 0 && (
-          <ul aria-label="Mentions" className="flex flex-wrap gap-1">
+          <ul aria-label={t("Mentions")} className="flex flex-wrap gap-1">
             {present.map((m) => (
               <li key={keyOf(m)}>
                 <Badge variant="outline" className="gap-1">
                   {m.type === "employee" ? <User aria-hidden /> : <Briefcase aria-hidden />}
                   {m.label}
-                  <button type="button" aria-label={`Remove ${m.label}`} onClick={() => removeMention(m)} className="text-muted-foreground hover:text-foreground">
+                  <button type="button" aria-label={t("Remove {name}", { name: m.label })} onClick={() => removeMention(m)} className="text-muted-foreground hover:text-foreground">
                     <X className="size-3" aria-hidden />
                   </button>
                 </Badge>
@@ -179,9 +180,9 @@ export function Composer({
         )}
         <Textarea
           ref={textareaRef}
-          aria-label="Message"
+          aria-label={t("Message")}
           rows={2}
-          placeholder="Ask, or tell Quicksort what to do…"
+          placeholder={t("Ask, or tell Quicksort what to do…")}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -195,18 +196,18 @@ export function Composer({
             <Table2 aria-hidden />
             <span className="truncate">{context}</span>
             {onRemoveRecord && (
-              <button type="button" aria-label="Remove the record from context" onClick={onRemoveRecord} className="text-muted-foreground hover:text-foreground">
+              <button type="button" aria-label={t("Remove the record from context")} onClick={onRemoveRecord} className="text-muted-foreground hover:text-foreground">
                 <X className="size-3" aria-hidden />
               </button>
             )}
           </Badge>
           <span className="flex-1" />
           {busy ? (
-            <Button size="icon-sm" variant="outline" aria-label="Stop" onClick={onStop}>
+            <Button size="icon-sm" variant="outline" aria-label={t("Stop")} onClick={onStop}>
               <Square />
             </Button>
           ) : (
-            <Button size="icon-sm" variant={pivot ? "pivot" : "default"} aria-label="Send" disabled={!text.trim()} onClick={submit}>
+            <Button size="icon-sm" variant={pivot ? "pivot" : "default"} aria-label={t("Send")} disabled={!text.trim()} onClick={submit}>
               <ArrowUp />
             </Button>
           )}

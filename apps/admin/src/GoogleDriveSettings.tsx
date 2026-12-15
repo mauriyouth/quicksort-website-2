@@ -15,6 +15,7 @@ import {
   Input,
   Textarea,
 } from "@quicksort-sas/ui";
+import { formatDateTime, t, tn, tNode } from "@quicksort/i18n";
 import { PageAlerts } from "./ui";
 import { ConnectionBadge, Hint, SettingsCard, SettingsRow } from "./settings-ui";
 
@@ -63,16 +64,16 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
 
   async function request(method = "GET", body?: unknown) {
     const token = await session?.getToken({ template: "supabase" });
-    if (!token) throw new Error("Sign in again to manage the Google Drive connection.");
+    if (!token) throw new Error(t("Sign in again to manage the Google Drive connection."));
     const response = await fetch("/api/google-drive", {
       method,
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.headers.get("content-type")?.includes("application/json"))
-      throw new Error("The Google Drive service is unavailable. Deploy the updated admin app first.");
+      throw new Error(t("The Google Drive service is unavailable. Deploy the updated admin app first."));
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "The Google Drive request failed.");
+    if (!response.ok) throw new Error(result.error || t("The Google Drive request failed."));
     return result;
   }
 
@@ -89,7 +90,7 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
   useEffect(() => {
     void request()
       .then(applyStatus)
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load the Google Drive status."));
+      .catch((e) => setError(e instanceof Error ? e.message : t("Could not load the Google Drive status.")));
   }, [session?.id]);
 
   async function archiveLeavers() {
@@ -100,8 +101,8 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
       const { placePersonFolders } = await import("./documents/client");
       const result = await placePersonFolders();
       setMessage(result.moved.length
-        ? `Moved ${result.moved.length} of ${result.checked} person folders.`
-        : `All ${result.checked} person folders were already in place.`);
+        ? tn(result.checked, "Moved {moved} of {count} person folder.", "Moved {moved} of {count} person folders.", { moved: result.moved.length })
+        : tn(result.checked, "All {count} person folder was already in place.", "All {count} person folders were already in place."));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -131,15 +132,16 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
       applyStatus(await request());
       setMessage(
         remove
-          ? "Google Drive connection removed."
-          : `Google Drive connected. Contracts go to "${result.rootFolderName || "Contrats_Clients"}"${
-              result.peopleRootFolderName ? `, HR documents to "${result.peopleRootFolderName}"` : ""
-            }${result.recruitmentRootFolderName ? `, candidate CVs to "${result.recruitmentRootFolderName}"` : ""}${
-              result.companyRootFolderName ? `, company documents to "${result.companyRootFolderName}"` : ""
-            }${result.templatesRootFolderName ? `, templates from "${result.templatesRootFolderName}"` : ""}.`,
+          ? t("Google Drive connection removed.")
+          : t("Google Drive connected. Contracts go to \"{folder}\"", { folder: result.rootFolderName || "Contrats_Clients" }) +
+            (result.peopleRootFolderName ? t(", HR documents to \"{folder}\"", { folder: result.peopleRootFolderName }) : "") +
+            (result.recruitmentRootFolderName ? t(", candidate CVs to \"{folder}\"", { folder: result.recruitmentRootFolderName }) : "") +
+            (result.companyRootFolderName ? t(", company documents to \"{folder}\"", { folder: result.companyRootFolderName }) : "") +
+            (result.templatesRootFolderName ? t(", templates from \"{folder}\"", { folder: result.templatesRootFolderName }) : "") +
+            ".",
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save the Google Drive connection.");
+      setError(e instanceof Error ? e.message : t("Could not save the Google Drive connection."));
     } finally {
       setBusy(false);
     }
@@ -148,16 +150,19 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
   const unavailable = !status && !!error;
   const configured = !!status?.configured;
   const tone = unavailable ? "danger" : configured ? "ok" : "neutral";
-  const statusLabel = unavailable ? "Unavailable" : !status ? "Checking…" : configured ? "Connected" : "Not connected";
+  const statusLabel = unavailable ? t("Unavailable") : !status ? t("Checking…") : configured ? t("Connected") : t("Not connected");
   const footStatus = !status
-    ? "Checking connection…"
+    ? t("Checking connection…")
     : configured
-      ? `Service account ${status.serviceAccountEmail || "(saved)"} connected${
-          status.rootFolderName ? `, root folder "${status.rootFolderName}"` : ""
-        }${status.peopleRootFolderName ? `, HR folder "${status.peopleRootFolderName}"` : ", no HR folder yet"}${
-          status.recruitmentRootFolderName ? `, CV folder "${status.recruitmentRootFolderName}"` : ""
-        }${status.companyRootFolderName ? `, company folder "${status.companyRootFolderName}"` : ""}${status.templatesRootFolderName ? `, templates folder "${status.templatesRootFolderName}"` : ""}${status.updatedAt ? `, saved ${new Date(status.updatedAt).toLocaleString()}` : ""}.`
-      : "No Google Drive service account connected yet.";
+      ? t("Service account {email} connected", { email: status.serviceAccountEmail || t("(saved)") }) +
+        (status.rootFolderName ? t(", root folder \"{folder}\"", { folder: status.rootFolderName }) : "") +
+        (status.peopleRootFolderName ? t(", HR folder \"{folder}\"", { folder: status.peopleRootFolderName }) : t(", no HR folder yet")) +
+        (status.recruitmentRootFolderName ? t(", CV folder \"{folder}\"", { folder: status.recruitmentRootFolderName }) : "") +
+        (status.companyRootFolderName ? t(", company folder \"{folder}\"", { folder: status.companyRootFolderName }) : "") +
+        (status.templatesRootFolderName ? t(", templates folder \"{folder}\"", { folder: status.templatesRootFolderName }) : "") +
+        (status.updatedAt ? t(", saved {date}", { date: formatDateTime(status.updatedAt) }) : "") +
+        "."
+      : t("No Google Drive service account connected yet.");
 
   const canSave = !(busy || !(serviceAccountJson.trim() || (configured && (rootFolderId.trim() || peopleRootFolderId.trim() || recruitmentRootFolderId.trim() || companyRootFolderId.trim() || templatesRootFolderId.trim()))));
   return (
@@ -166,23 +171,26 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
       <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove the Google Drive connection?</AlertDialogTitle>
-            <AlertDialogDescription>Contracts, HR documents, CVs and company documents can no longer be uploaded until a service account is connected again.</AlertDialogDescription>
+            <AlertDialogTitle>{t("Remove the Google Drive connection?")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("Contracts, HR documents, CVs and company documents can no longer be uploaded until a service account is connected again.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => { setConfirmRemove(false); void save(true); }}>Remove</AlertDialogAction>
+            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => { setConfirmRemove(false); void save(true); }}>{t("Remove||delete")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <SettingsCard
-        title="Google Drive contracts"
+        title={t("Google Drive contracts")}
         description={
           <Hint className="text-sm">
-            Store project contracts on Google Drive: one folder per contract (named <strong>Client/Contract</strong>) under the shared{" "}
-            <strong>Contrats_Clients</strong> root, with the contract and its annexes inside. Employee documents go to a separate,
-            HR-only folder, and candidate CVs to a recruitment folder. Uploads happen from <strong>Sales → Projects</strong>,{" "}
-            <strong>HR → Employment</strong> and <strong>HR → Add person</strong>.
+            {tNode("Store project contracts on Google Drive: one folder per contract (named {pattern}) under the shared {root} root, with the contract and its annexes inside. Employee documents go to a separate, HR-only folder, and candidate CVs to a recruitment folder. Uploads happen from {projects}, {employment} and {addPerson}.", {
+              pattern: <strong>{t("Client/Contract")}</strong>,
+              root: <strong>Contrats_Clients</strong>,
+              projects: <strong>{t("Sales → Projects")}</strong>,
+              employment: <strong>{t("HR → Employment")}</strong>,
+              addPerson: <strong>{t("HR → Add person")}</strong>,
+            })}
           </Hint>
         }
         action={<ConnectionBadge tone={tone}>{statusLabel}</ConnectionBadge>}
@@ -193,11 +201,11 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
               <div className="flex flex-wrap gap-2">
                 {configured && (
                   <Button variant="outline" className="text-destructive" disabled={busy} onClick={() => setConfirmRemove(true)}>
-                    Remove
+                    {t("Remove||delete")}
                   </Button>
                 )}
                 <Button variant="pivot" disabled={!canSave} onClick={() => void save()}>
-                  {busy ? "Saving…" : !configured ? "Connect" : serviceAccountJson.trim() ? "Replace key" : "Save folders"}
+                  {busy ? t("Saving…") : !configured ? t("Connect") : serviceAccountJson.trim() ? t("Replace key") : t("Save folders")}
                 </Button>
               </div>
             </>
@@ -206,18 +214,18 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
       >
         {unavailable && (
           <Alert variant="destructive" role="alert" className="mb-5">
-            <AlertDescription>The Google Drive service is unavailable. Deploy the updated admin app first.</AlertDescription>
+            <AlertDescription>{t("The Google Drive service is unavailable. Deploy the updated admin app first.")}</AlertDescription>
           </Alert>
         )}
         {!isOwner ? (
           <Hint role="status">
             {configured
-              ? "Google Drive is connected, and contracts are stored there. Only portal owners can manage the connection."
-              : "Google Drive is not connected yet. Ask a portal owner to connect the service account."}
+              ? t("Google Drive is connected, and contracts are stored there. Only portal owners can manage the connection.")
+              : t("Google Drive is not connected yet. Ask a portal owner to connect the service account.")}
           </Hint>
         ) : (
           <>
-            <SettingsRow label="Service account JSON key" hint="The key is stored encrypted and never shown again.">
+            <SettingsRow label={t("Service account JSON key")} hint={t("The key is stored encrypted and never shown again.")}>
               <Textarea
                 className="min-h-28 font-mono text-xs md:text-xs"
                 rows={5}
@@ -226,98 +234,106 @@ export function GoogleDriveSettings({ isOwner }: { isOwner: boolean }) {
                 spellCheck={false}
                 autoComplete="off"
                 placeholder='{"type":"service_account","client_email":"…","private_key":"-----BEGIN PRIVATE KEY-----…"}'
-                aria-label="Service account JSON key"
+                aria-label={t("Service account JSON key")}
               />
               <Hint>
-                In{" "}
-                <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noreferrer">
-                  Google Cloud → IAM → Service accounts
-                </a>
-                , create a key for a service account (enable the Google Drive API for the project), then share your{" "}
-                <strong>Quicksort/Contrats_Clients</strong> Drive folder with the service-account email as <strong>Editor</strong>.
+                {tNode("In {console}, create a key for a service account (enable the Google Drive API for the project), then share your {folder} Drive folder with the service-account email as {editor}.", {
+                  console: (
+                    <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noreferrer">
+                      {t("Google Cloud → IAM → Service accounts")}
+                    </a>
+                  ),
+                  folder: <strong>Quicksort/Contrats_Clients</strong>,
+                  editor: <strong>{t("Editor")}</strong>,
+                })}
               </Hint>
             </SettingsRow>
 
-            <SettingsRow label="Root folder ID or URL" hint={status?.rootFolderName ? `Current: "${status.rootFolderName}"` : "Optional"}>
+            <SettingsRow label={t("Root folder ID or URL")} hint={status?.rootFolderName ? t("Current: \"{folder}\"", { folder: status.rootFolderName }) : t("Optional")}>
               <Input
                 value={rootFolderId}
                 onChange={e => setRootFolderId(e.target.value)}
-                placeholder="Leave empty to use the single &quot;Contrats_Clients&quot; folder"
-                aria-label="Root folder ID"
+                placeholder={t("Leave empty to use the single \"Contrats_Clients\" folder")}
+                aria-label={t("Root folder ID")}
               />
             </SettingsRow>
 
             <SettingsRow
-              label="HR documents folder ID or URL"
-              hint={status?.peopleRootFolderName ? `Current: "${status.peopleRootFolderName}"` : "Needed for employee documents"}
+              label={t("HR documents folder ID or URL")}
+              hint={status?.peopleRootFolderName ? t("Current: \"{folder}\"", { folder: status.peopleRootFolderName }) : t("Needed for employee documents")}
             >
               <Input
                 value={peopleRootFolderId}
                 onChange={e => setPeopleRootFolderId(e.target.value)}
-                placeholder="ID of the Collaborateurs folder"
-                aria-label="HR documents folder ID"
+                placeholder={t("ID of the Collaborateurs folder")}
+                aria-label={t("HR documents folder ID")}
               />
               <Hint>
-                Identity cards, cartes Vitale and employment contracts are filed here, one folder per person. Share it with the
-                service account and <strong>HR only</strong>, never with the whole domain. The ID is the last part of the folder URL.
+                {tNode("Identity cards, cartes Vitale and employment contracts are filed here, one folder per person. Share it with the service account and {hrOnly}, never with the whole domain. The ID is the last part of the folder URL.", {
+                  hrOnly: <strong>{t("HR only")}</strong>,
+                })}
               </Hint>
               {status?.peopleRootFolderName && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Button variant="outline" size="sm" disabled={busy} onClick={() => void archiveLeavers()}>
-                    Archive leavers' folders
+                    {t("Archive leavers' folders")}
                   </Button>
-                  <Hint>People who have left are filed under <strong>archived/&lt;year they left&gt;</strong> automatically; this catches up on earlier leavers.</Hint>
+                  <Hint>{tNode("People who have left are filed under {path} automatically; this catches up on earlier leavers.", { path: <strong>{t("archived/<year they left>")}</strong> })}</Hint>
                 </div>
               )}
             </SettingsRow>
 
             <SettingsRow
-              label="Candidate CVs folder ID or URL"
-              hint={status?.recruitmentRootFolderName ? `Current: "${status.recruitmentRootFolderName}"` : "Needed to file CVs from the hiring pipeline"}
+              label={t("Candidate CVs folder ID or URL")}
+              hint={status?.recruitmentRootFolderName ? t("Current: \"{folder}\"", { folder: status.recruitmentRootFolderName }) : t("Needed to file CVs from the hiring pipeline")}
             >
               <Input
                 value={recruitmentRootFolderId}
                 onChange={e => setRecruitmentRootFolderId(e.target.value)}
-                placeholder="ID or URL of the CVs folder"
-                aria-label="Candidate CVs folder ID"
+                placeholder={t("ID or URL of the CVs folder")}
+                aria-label={t("Candidate CVs folder ID")}
               />
               <Hint>
-                CVs added in <strong>HR → Add person</strong> are filed as <strong>year / position / Candidate.pdf</strong> (or{" "}
-                <strong>Candidatures spontanées</strong> without a position), and copied when a person is linked to a position. The
-                folder must sit in a Shared Drive and be shared with the service account.
+                {tNode("CVs added in {addPerson} are filed as {path} (or {spontaneous} without a position), and copied when a person is linked to a position. The folder must sit in a Shared Drive and be shared with the service account.", {
+                  addPerson: <strong>{t("HR → Add person")}</strong>,
+                  path: <strong>{t("year / position / Candidate.pdf")}</strong>,
+                  spontaneous: <strong>Candidatures spontanées</strong>,
+                })}
               </Hint>
             </SettingsRow>
 
             <SettingsRow
-              label="Company documents folder ID or URL"
-              hint={status?.companyRootFolderName ? `Current: "${status.companyRootFolderName}"` : "Needed for Operations → Admin"}
+              label={t("Company documents folder ID or URL")}
+              hint={status?.companyRootFolderName ? t("Current: \"{folder}\"", { folder: status.companyRootFolderName }) : t("Needed for Operations → Admin")}
             >
               <Input
                 value={companyRootFolderId}
                 onChange={e => setCompanyRootFolderId(e.target.value)}
-                placeholder="ID or URL of the company admin folder"
-                aria-label="Company documents folder ID"
+                placeholder={t("ID or URL of the company admin folder")}
+                aria-label={t("Company documents folder ID")}
               />
               <Hint>
-                Quicksort's own papers, filed from <strong>Operations → Admin</strong>: attestation de régularité fiscale, attestation
-                de vigilance URSSAF, extrait Kbis, assurances, and bilans (annual and intermediate, by year). Use a Shared Drive folder
-                shared with the service account and the admins.
+                {tNode("Quicksort's own papers, filed from {opsAdmin}: attestation de régularité fiscale, attestation de vigilance URSSAF, extrait Kbis, assurances, and bilans (annual and intermediate, by year). Use a Shared Drive folder shared with the service account and the admins.", {
+                  opsAdmin: <strong>{t("Operations → Admin")}</strong>,
+                })}
               </Hint>
             </SettingsRow>
 
             <SettingsRow
-              label="Contract templates folder ID or URL"
-              hint={status?.templatesRootFolderName ? `Current: "${status.templatesRootFolderName}"` : "Optional, for Settings → Signatures"}
+              label={t("Contract templates folder ID or URL")}
+              hint={status?.templatesRootFolderName ? t("Current: \"{folder}\"", { folder: status.templatesRootFolderName }) : t("Optional, for Settings → Signatures")}
             >
               <Input
                 value={templatesRootFolderId}
                 onChange={e => setTemplatesRootFolderId(e.target.value)}
-                placeholder="ID or URL of the templates folder"
-                aria-label="Contract templates folder ID"
+                placeholder={t("ID or URL of the templates folder")}
+                aria-label={t("Contract templates folder ID")}
               />
               <Hint>
-                Google Docs with <strong>{"{{field}}"}</strong> placeholders, offered when adding a template in{" "}
-                <strong>Settings → Signatures</strong>. Share the folder once with the service account and every Doc in it can be used.
+                {tNode("Google Docs with {field} placeholders, offered when adding a template in {signatures}. Share the folder once with the service account and every Doc in it can be used.", {
+                  field: <strong>{"{{field}}"}</strong>,
+                  signatures: <strong>{t("Settings → Signatures")}</strong>,
+                })}
               </Hint>
             </SettingsRow>
           </>

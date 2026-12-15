@@ -172,8 +172,8 @@ test("forecast biz dev is capped by availability", () => {
 test("P&L rows: order and labels", () => {
   const plan = computePlan(H, forecastMonths(), 18, 2026);
   const labels = plRows(computePl(plan, H, Array(12).fill(null))).map((r) => r.label);
-  assert.deepEqual(labels.slice(0, 3), ["Chiffre d’affaires", "Coûts directs (DC)", "Temps collaborateurs en prod"]);
-  for (const l of ["Marge de production", "Coûts indirects (IDC)", "Marge brute", "Business development (BDC)", "Coûts de structure (SFC)", "EBITDA cash"])
+  assert.deepEqual(labels.slice(0, 3), ["Revenue", "Direct costs (DC)", "Staff time on client work"]);
+  for (const l of ["Production margin", "Indirect costs (IDC)", "Gross margin", "Business development (BDC)", "Overhead costs (SFC)", "Cash EBITDA"])
     assert.ok(labels.includes(l), l);
 });
 
@@ -250,7 +250,7 @@ test("unknown client is kept and listed last", () => {
   const { margins } = marginsOf({ invoices, cra }, 1);
   const last = margins.rows[margins.rows.length - 1];
   assert.equal(last.clientId, null);
-  assert.equal(last.client, "Client inconnu");
+  assert.equal(last.client, "Unknown client");
   assert.equal(last.nonAffecte, 300);
   assert.equal(last.interne.days, 2);
 });
@@ -266,10 +266,10 @@ test("businessPlanXlsx adds a P&L sheet with the cascade and the client margins"
   const plan = computePlan(H, forecastMonths(), 18, 2026);
   const files = unzipSync(businessPlanXlsx([{ year: 2026, plan, h: H, pl, margins }], [{ title: "Activité", fields: [{ key: "tjm", label: "TJM", unit: "€" }] }]));
   const names = [...strFromU8(files["xl/workbook.xml"]).matchAll(/name="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(names, ["Synthèse", "Business plan 2026", "P&amp;L 2026", "Hypothèses"]);
+  assert.deepEqual(names, ["Summary", "Business plan 2026", "P&amp;L 2026", "Hypotheses"]);
   const sheet = strFromU8(files["xl/worksheets/sheet3.xml"]);
-  assert.match(sheet, /EBITDA cash/);
-  assert.match(sheet, /Marge de production par client · 2 mois/);
+  assert.match(sheet, /Cash EBITDA/);
+  assert.match(sheet, /Production margin by client · 2 months/);
   assert.match(sheet, /Client 1/);
   assert.ok(sheet.includes(`<v>${pl.totals.ebc}</v>`), "EBITDA cash total exported as a number");
 });
@@ -377,7 +377,7 @@ test("P&L has a leave line in indirect costs", () => {
   const plan = computePlan(H, forecastMonths(), 18, 2026);
   const pl = computePl(plan, H, Array(12).fill(null));
   const labels = plRows(pl).map((r) => r.label);
-  assert.equal(labels[labels.indexOf("Temps collaborateurs en bench") + 1], "Congés et provision CP");
+  assert.equal(labels[labels.indexOf("Staff time on the bench") + 1], "Leave and paid-leave provision");
   pl.series.idc.forEach((v, m) => near(v, pl.series.tBench[m] + pl.series.tConges[m]));
 });
 

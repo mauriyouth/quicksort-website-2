@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { type Job, type Row } from "@quicksort/hr-db";
 import { Tabs, TabsList, TabsTrigger } from "@quicksort-sas/ui";
+import { t } from "@quicksort/i18n";
 import { CvAnalyzer } from "../CvAnalyzer";
 import { AnalysisHistory } from "../AnalysisHistory";
 
 type AnalyzerView = "analyze" | "history";
 const VIEWS: { key: AnalyzerView; label: string }[] = [
-  { key: "analyze", label: "Analyze CVs" },
-  { key: "history", label: "Analysis history" },
+  { key: "analyze", label: t("Analyze CVs") },
+  { key: "history", label: t("Analysis history") },
 ];
 
 /**
@@ -29,7 +30,7 @@ export function Analyzer({
   return (
     <>
       <Tabs value={view} onValueChange={(next) => setView(next as AnalyzerView)} className="mb-6">
-        <TabsList variant="line" aria-label="CV analyzer views" className="h-10 w-full justify-start gap-5 overflow-x-auto border-b border-border">
+        <TabsList variant="line" aria-label={t("CV analyzer views")} className="h-10 w-full justify-start gap-5 overflow-x-auto border-b border-border">
           {VIEWS.map((v) => (
             <TabsTrigger key={v.key} value={v.key} className="flex-none group-data-horizontal/tabs:after:bottom-0">
               {v.label}

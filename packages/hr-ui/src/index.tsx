@@ -24,9 +24,10 @@ import {
 } from "lucide-react";
 import { db, configured, errorMessage } from "@quicksort/hr-db";
 import type { AuthState } from "@quicksort/hr-db/auth";
+import { formatDate as formatLocaleDate, t } from "@quicksort/i18n";
 export function Brand() {
   return (
-    <a className="brand" href="/" aria-label="Quicksort OS home">
+    <a className="brand" href="/" aria-label={t("Quicksort OS home")}>
       {/* Exact geometry and lettering from the live Quicksort.fr header. */}
       <span className="brand-word">Quicksort</span>
       <span className="brand-symbol" aria-hidden="true">
@@ -71,8 +72,58 @@ export function Empty({
     </div>
   );
 }
+/** Display labels for record statuses and roles. The stored value stays
+ *  as is (English shows it unchanged); unknown values show raw. */
+const STATUS_LABELS: Record<string, string> = {
+  published: t("published||status"),
+  draft: t("draft||status"),
+  pending: t("pending||status"),
+  approved: t("approved||status"),
+  declined: t("declined||status"),
+  rejected: t("rejected||status"),
+  revoked: t("revoked||status"),
+  submitted: t("submitted||status"),
+  pending_approval: t("pending_approval||status"),
+  filled: t("filled||status"),
+  cancelled: t("cancelled||status"),
+  closed: t("closed||status"),
+  open: t("open||status"),
+  resolved: t("resolved||status"),
+  active: t("active||status"),
+  "in review": t("in review||status"),
+  owner: t("owner||status"),
+  admin: t("admin||status"),
+  hr: t("hr||status"),
+  sales: t("sales||status"),
+  employee: t("employee||status"),
+  candidate: t("candidate||status"),
+  alumni: t("alumni||status"),
+  pending_direction: t("pending_direction||status"),
+  shared: t("shared||status"),
+  accepted: t("accepted||status"),
+  expired: t("expired||status"),
+  completed: t("completed||status"),
+  hired: t("hired||status"),
+  withdrawn: t("withdrawn||status"),
+  preboarding: t("preboarding||status"),
+  offboarding: t("offboarding||status"),
+  ended: t("ended||status"),
+  proposed: t("proposed||status"),
+  reserved: t("reserved||status"),
+  confirmed: t("confirmed||status"),
+  // Hiring pipeline stages
+  application: t("application||status"),
+  screening: t("screening||status"),
+  hr_interview: t("hr_interview||status"),
+  technical_interview: t("technical_interview||status"),
+  offer: t("offer||status"),
+};
+/** A status or role value as shown to people. */
+export function statusLabel(status: string) {
+  return STATUS_LABELS[status] ?? status;
+}
 export function Pill({ status }: { status: string }) {
-  return <span className={`pill ${status}`}>{status}</span>;
+  return <span className={`pill ${status}`}>{statusLabel(status)}</span>;
 }
 export function Stat({
   label,
@@ -107,7 +158,7 @@ function currentLabel(nav: ShellNavItem[], current: string) {
   const top = nav.find((n) => n.id === current);
   if (top) return top.label;
   const child = nav.flatMap((n) => n.children ?? []).find((c) => c.id === current);
-  return child?.label ?? "Page not found";
+  return child?.label ?? t("Page not found");
 }
 export function Shell({
   portal,
@@ -168,15 +219,15 @@ export function Shell({
             className="sidebar-toggle"
             onClick={toggleCollapsed}
             aria-expanded={!collapsed}
-            aria-label={collapsed ? "Expand menu" : "Collapse menu"}
-            title={collapsed ? "Expand menu" : "Collapse menu"}
+            aria-label={collapsed ? t("Expand menu") : t("Collapse menu")}
+            title={collapsed ? t("Expand menu") : t("Collapse menu")}
           >
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
         </div>
-        <div className="portal-label">{portal} workspace</div>
+        <div className="portal-label">{t("{portal} workspace", { portal })}</div>
         {sidebarAction}
-        <nav className="nav" aria-label="Main navigation">
+        <nav className="nav" aria-label={t("Main navigation")}>
           {nav.map((item) => {
             const sectionActive = !!item.children?.some(
               (child) => child.id === current,
@@ -203,14 +254,14 @@ export function Shell({
         <div className="sidebar-bottom">
           <ShieldCheck size={22} />
           <p className="sidebar-bottom-text">
-            Your Quicksort workspace.
+            {t("Your Quicksort workspace.")}
             <br />
-            Connected, from day one.
+            {t("Connected, from day one.")}
           </p>
           <p className="sidebar-bottom-text">{email}</p>
           <button onClick={signOut}>
             <LogOut size={15} />
-            <span className="sidebar-bottom-text">Sign out</span>
+            <span className="sidebar-bottom-text">{t("Sign out")}</span>
           </button>
         </div>
       </aside>
@@ -223,7 +274,7 @@ export function Shell({
           <div className="topbar-actions">
             <ThemeToggle size="sm" />
             <button className="link-button" onClick={signOut}>
-              Sign out
+              {t("Sign out")}
             </button>
           </div>
         </header>
@@ -231,7 +282,7 @@ export function Shell({
         <main className="content">
           <Notice error>{error}</Notice>
           {submenu && (
-            <nav className="submenu" aria-label={`${submenu.label} sections`}>
+            <nav className="submenu" aria-label={t("{label} sections", { label: submenu.label })}>
               {submenu.children!.map((child) => (
                 <a
                   href={child.href}
@@ -249,7 +300,7 @@ export function Shell({
               ))}
             </nav>
           )}
-          {current === 'not-found' ? <Empty title="Page not found" action={<a href={nav[0].href}>Return to your workspace</a>}>Choose a section from the navigation.</Empty> : children}
+          {current === 'not-found' ? <Empty title={t("Page not found")} action={<a href={nav[0].href}>{t("Return to your workspace")}</a>}>{t("Choose a section from the navigation.")}</Empty> : children}
         </main>
       </div>
     </div>
@@ -290,17 +341,16 @@ export function AuthGate({
   if (!configured)
     return (
       <AuthLayout admin={admin}>
-        <h2>Workspace coming online</h2>
+        <h2>{t("Workspace coming online")}</h2>
         <p className="muted">
-          This portal is not connected yet. Please contact Quicksort to complete
-          setup.
+          {t("This portal is not connected yet. Please contact Quicksort to complete setup.")}
         </p>
       </AuthLayout>
     );
   if (auth.loading)
     return (
       <div className="loading" role="status">
-        Opening your workspace…
+        {t("Opening your workspace…")}
       </div>
     );
   if (auth.error)
@@ -308,9 +358,9 @@ export function AuthGate({
       <AuthLayout admin={admin}>
         <Notice error>{auth.error}</Notice>
         <button className="btn" onClick={() => location.reload()}>
-          Retry
+          {t("Retry")}
         </button>
-        <button className="link-button" onClick={() => clerk.signOut()}>Sign out</button>
+        <button className="link-button" onClick={() => clerk.signOut()}>{t("Sign out")}</button>
       </AuthLayout>
     );
   if (!auth.session) return <AuthLayout admin={admin}><AuthForm admin={admin} /></AuthLayout>;
@@ -329,19 +379,19 @@ function AuthLayout({
       <section className="auth-story">
         <Brand />
         <div>
-          <div className="eyebrow">Human + AI. Better, together.</div>
+          <div className="eyebrow">{t("Human + AI. Better, together.")}</div>
           <h1>
-            {admin ? "Great teams." : "Your next chapter."}
+            {admin ? t("Great teams.") : t("Your next chapter.")}
             <br />
-            <span>{admin ? "Start here." : "Starts here."}</span>
+            <span>{admin ? t("Start here.") : t("Starts here.")}</span>
           </h1>
           <p>
             {admin
-              ? "Bring the right people on board. Manage opportunities, documents and access from your team’s workspace."
-              : "Get ready for your first day. Share your documents, review your contracts and get the tools you need."}
+              ? t("Bring the right people on board. Manage opportunities, documents and access from your team’s workspace.")
+              : t("Get ready for your first day. Share your documents, review your contracts and get the tools you need.")}
           </p>
         </div>
-        <div className="eyebrow">Quicksort · Paris, France</div>
+        <div className="eyebrow">{t("Quicksort · Paris, France")}</div>
       </section>
       <section className="auth-main">
         <div className="auth-box">{children}</div>
@@ -350,17 +400,18 @@ function AuthLayout({
   );
 }
 function AuthForm({ admin }: { admin: boolean }) {
-  return <><div className="eyebrow">{admin ? "Admin" : "HR"} portal</div>
-    <h2>Welcome to Quicksort.</h2><p className="muted">{admin ? "Continue with Google. Workspace access requires owner approval." : "Continue with Google to follow your application, view your contracts and start onboarding."}</p>
+  return <><div className="eyebrow">{admin ? t("Admin portal") : t("HR portal")}</div>
+    <h2>{t("Welcome to Quicksort.")}</h2><p className="muted">{admin ? t("Continue with Google. Workspace access requires owner approval.") : t("Continue with Google to follow your application, view your contracts and start onboarding.")}</p>
     <SignIn routing="hash" forceRedirectUrl={location.origin + location.pathname + location.search} signUpForceRedirectUrl={location.origin + location.pathname + location.search} />
   </>;
 }
 export function AccountSecurity() {
   const clerk = useClerk();
-  return <><h2>Your account</h2><p className="muted">Manage your Google connection and active sessions.</p><button className="btn" onClick={() => clerk.openUserProfile()}>Manage account</button></>;
+  return <><h2>{t("Your account")}</h2><p className="muted">{t("Manage your Google connection and active sessions.")}</p><button className="btn" onClick={() => clerk.openUserProfile()}>{t("Manage account")}</button></>;
 }
+/** A date in the page's language, e.g. "15 Dec 2026" / "15 déc. 2026". */
 export function formatDate(value: string) {
-  return new Date(value).toLocaleDateString(undefined, {
+  return formatLocaleDate(value, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -372,5 +423,5 @@ function AdminAccessPending({userId}:{userId:string}){
   const [status,setStatus]=useState<string|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   useEffect(()=>{let active=true;db().from("admin_access_requests").select("status").eq("user_id",userId).maybeSingle().then(({data,error})=>{if(active){setStatus(data?.status??null);if(error)setError(error.message)}});return()=>{active=false}},[userId]);
   async function request(){setBusy(true);setError("");const {error}=await db().from("admin_access_requests").insert({user_id:userId});if(error&&error.code!=="23505")setError(error.message);else setStatus("pending");setBusy(false)}
-  return <><div className="eyebrow">Admin access</div><h2>{status==="pending"?"Awaiting approval.":status==="revoked"?"Access revoked.":status==="rejected"?"Request not approved.":"Approval required."}</h2><p className="muted">You are signed in. Only accounts approved by Quicksort’s owners can enter the admin workspace.</p><Notice error>{error}</Notice>{status?<p className="muted">{status==="pending"?"Your request is with the owners. This page checks for approval automatically.":"Contact a workspace owner to discuss your access."}</p>:<button className="btn" disabled={busy} onClick={request}>{busy?"Sending…":"Request admin access"}</button>}<button className="link-button" style={{marginTop:24,display:"block"}} onClick={()=>clerk.signOut()}>Sign out</button></>;
+  return <><div className="eyebrow">{t("Admin access")}</div><h2>{status==="pending"?t("Awaiting approval."):status==="revoked"?t("Access revoked."):status==="rejected"?t("Request not approved."):t("Approval required.")}</h2><p className="muted">{t("You are signed in. Only accounts approved by Quicksort’s owners can enter the admin workspace.")}</p><Notice error>{error}</Notice>{status?<p className="muted">{status==="pending"?t("Your request is with the owners. This page checks for approval automatically."):t("Contact a workspace owner to discuss your access.")}</p>:<button className="btn" disabled={busy} onClick={request}>{busy?t("Sending…"):t("Request admin access")}</button>}<button className="link-button" style={{marginTop:24,display:"block"}} onClick={()=>clerk.signOut()}>{t("Sign out")}</button></>;
 }

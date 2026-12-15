@@ -28,35 +28,43 @@ import {
 import { cardKey, useAssistantInternal, type GmailState } from "./AssistantProvider.tsx";
 import { ActionCard } from "./ActionCard.tsx";
 import { Composer } from "./Composer.tsx";
+import { formatDate, formatNumber, t, tn } from "@quicksort/i18n";
+import { localise } from "./display.ts";
 import { parseMentionTokens } from "./mentions.ts";
 import { proposalSchema, type Proposal } from "./proposal.ts";
 
-const EMPLOYEE_SUGGESTIONS = ["How many leave days are left?", "Who is free next month?"];
+const EMPLOYEE_SUGGESTIONS = [t("How many leave days are left?"), t("Who is free next month?")];
 
 type Out = Record<string, unknown> & { error?: unknown };
 const count = (o: unknown) => (Array.isArray(o) ? o.length : 0);
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const monthLabel = (m: unknown) =>
   typeof m === "string" && /^\d{4}-\d{2}$/.test(m)
-    ? new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" })
-    : "the month";
+    ? formatDate(`${m}-01T00:00:00Z`, { month: "short", year: "numeric", timeZone: "UTC" })
+    : t("the month");
 function balances(o: Out) {
-  if (o.accrues_leave === false) return "no CP or RTT";
+  if (o.accrues_leave === false) return t("no CP or RTT");
   const list = Array.isArray(o.balances) ? (o.balances as { kind?: string; available?: number }[]) : [];
-  return list.map((b) => `${String(b.kind).toUpperCase()} ${b.available}`).join(" · ");
+  return list.map((b) => `${String(b.kind).toUpperCase()} ${typeof b.available === "number" ? formatNumber(b.available) : b.available}`).join(" · ");
 }
 
+/** The page name pages register is English data; the default one is shown in the page's language. */
+const pageLabel = (page: string) => (page === "Workspace" ? t("Workspace") : page);
+
 /** Present tense while running, then a one-line summary of what came back. */
-const GMAIL_READ = { running: "Reading Gmail…", done: () => "Read Gmail" };
+const GMAIL_READ = { running: t("Reading Gmail…"), done: () => t("Read Gmail") };
+const employeeName = (o: Out) => (o.person as { full_name?: string } | undefined)?.full_name;
 const READS: Record<string, { running: string; done: (o: Out) => string }> = {
-  search_employees: { running: "Searching employees…", done: (o) => `Found ${plural(count(o), "person", "people")}` },
-  get_employee: { running: "Reading the employee record…", done: (o) => `Read ${(o.person as { full_name?: string } | undefined)?.full_name ?? "the employee"}'s record` },
-  get_leave_balances: { running: "Reading leave balances…", done: (o) => [`Read leave balances · ${o.full_name ?? ""}`, balances(o)].filter(Boolean).join(" · ") },
-  get_cra_month: { running: "Reading the CRA…", done: (o) => `Read the CRA · ${monthLabel(o.month)}` },
-  get_assignments: { running: "Reading assignments…", done: (o) => `Read ${plural(count(o.assignments), "assignment", "assignments")} · ${o.allocation_today_pct ?? 0}% allocated today` },
-  search_projects: { running: "Searching projects…", done: (o) => `Found ${plural(count(o), "project", "projects")}` },
-  propose_leave: { running: "Preparing the leave cards…", done: () => "" },
-  propose_assignment: { running: "Preparing the staffing card…", done: () => "" },
+  search_employees: { running: t("Searching employees…"), done: (o) => tn(count(o), "Found {count} person", "Found {count} people") },
+  get_employee: { running: t("Reading the employee record…"), done: (o) => (employeeName(o) ? t("Read {name}'s record", { name: employeeName(o) }) : t("Read the employee's record")) },
+  get_leave_balances: { running: t("Reading leave balances…"), done: (o) => [t("Read leave balances · {name}", { name: String(o.full_name ?? "") }), balances(o)].filter(Boolean).join(" · ") },
+  get_cra_month: { running: t("Reading the CRA…"), done: (o) => t("Read the CRA · {month}", { month: monthLabel(o.month) }) },
+  get_assignments: {
+    running: t("Reading assignments…"),
+    done: (o) => tn(count(o.assignments), "Read {count} assignment · {pct}% allocated today", "Read {count} assignments · {pct}% allocated today", { pct: Number(o.allocation_today_pct ?? 0) }),
+  },
+  search_projects: { running: t("Searching projects…"), done: (o) => tn(count(o), "Found {count} project", "Found {count} projects") },
+  propose_leave: { running: t("Preparing the leave cards…"), done: () => "" },
+  propose_assignment: { running: t("Preparing the staffing card…"), done: () => "" },
 };
 
 type Part = UIMessage["parts"][number];
@@ -66,19 +74,19 @@ type ToolPart = Extract<Part, { state: string; toolCallId: string }>;
 function proposalsOf(part: ToolPart): { proposals: Proposal[] } | { error: string } | null {
   if (!getToolName(part).startsWith("propose_") || part.state !== "output-available") return null;
   const output = part.output as unknown;
-  if (output && typeof output === "object" && "error" in output) return { error: String((output as Out).error) };
+  if (output && typeof output === "object" && "error" in output) return { error: localise(String((output as Out).error)) };
   const list = (Array.isArray(output) ? output : [output]).map((p) => proposalSchema.safeParse(p));
-  if (list.some((r) => !r.success)) return { error: "The card came back in an unexpected shape. Ask again." };
+  if (list.some((r) => !r.success)) return { error: t("The card came back in an unexpected shape. Ask again.") };
   return { proposals: list.map((r) => r.data as Proposal) };
 }
 
 function StepLine({ part }: { part: ToolPart }) {
   const name = getToolName(part);
-  const read = READS[name] ?? (name.startsWith("gmail_") ? GMAIL_READ : { running: "Working…", done: () => "Done" });
+  const read = READS[name] ?? (name.startsWith("gmail_") ? GMAIL_READ : { running: t("Working…"), done: () => t("Done") });
   if (part.state === "output-available") {
     const output = (part.output ?? {}) as Out;
     if (output && typeof output === "object" && "error" in output) {
-      return <li data-step="error" className="flex items-start gap-1.5"><X className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden />{String(output.error)}</li>;
+      return <li data-step="error" className="flex items-start gap-1.5"><X className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden />{localise(String(output.error))}</li>;
     }
     const line = read.done(output);
     if (!line) return null;
@@ -206,7 +214,7 @@ function PanelBody() {
     });
     flush("end");
     if (message.id === lastWithCards) {
-      out.push(<p key="note" className="text-xs text-muted-foreground">Nothing changes until you approve.</p>);
+      out.push(<p key="note" className="text-xs text-muted-foreground">{t("Nothing changes until you approve.")}</p>);
     }
     return <div key={message.id} className="flex flex-col gap-3">{out}</div>;
   }
@@ -214,7 +222,7 @@ function PanelBody() {
   const showEmployeeSuggestions = a.record?.type === "employee" || a.page === "People";
   return (
     <aside
-      aria-label="Assistant"
+      aria-label={t("Assistant")}
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.defaultPrevented) {
           e.preventDefault();
@@ -231,13 +239,13 @@ function PanelBody() {
         <span className="flex size-[22px] items-center justify-center rounded-md bg-muted">
           <Sparkles className="size-3.5" aria-hidden />
         </span>
-        <h2 className="text-[15px] font-medium">Assistant</h2>
+        <h2 className="text-[15px] font-medium">{t("Assistant")}</h2>
         <span className="flex-1" />
         <GmailControl gmail={a.gmail} onConnect={a.connectGmail} onDisconnect={a.disconnectGmail} />
-        <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat" onClick={a.newChat}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("New chat")} title={t("New chat")} onClick={a.newChat}>
           <Plus />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Close" title="Close" onClick={a.close}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("Close")} title={t("Close")} onClick={a.close}>
           <X />
         </Button>
       </header>
@@ -259,7 +267,7 @@ function PanelBody() {
         employees={a.employees}
         projects={a.projects}
         suggestions={a.messages.length === 0 && showEmployeeSuggestions ? EMPLOYEE_SUGGESTIONS : []}
-        context={a.record ? `${a.page} · ${a.record.label}` : a.page}
+        context={a.record ? `${pageLabel(a.page)} · ${a.record.label}` : pageLabel(a.page)}
         onRemoveRecord={a.record ? a.removeRecord : undefined}
         busy={a.busy}
         pivot={!firstOpen}
@@ -276,25 +284,25 @@ function GmailControl({ gmail, onConnect, onDisconnect }: { gmail: GmailState; o
   if (gmail.status === "busy") return <Spinner className="size-4" aria-label="Gmail" />;
   if (gmail.status === "disconnected") {
     return (
-      <Button variant="outline" size="xs" onClick={onConnect} title="Sign in with Google so the assistant can read your email (read-only)">
-        <Mail /> Connect Gmail
+      <Button variant="outline" size="xs" onClick={onConnect} title={t("Sign in with Google so the assistant can read your email (read-only)")}>
+        <Mail /> {t("Connect Gmail")}
       </Button>
     );
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="xs" aria-label={`Gmail connected as ${gmail.email ?? ""}`} />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="xs" aria-label={t("Gmail connected as {email}", { email: gmail.email ?? "" })} />}>
         <Mail /> Gmail <span className="size-1.5 rounded-full bg-success" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="font-normal">
-            <span className="block text-xs text-muted-foreground">Connected · read-only</span>
+            <span className="block text-xs text-muted-foreground">{t("Connected · read-only")}</span>
             <span className="block truncate">{gmail.email}</span>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onDisconnect}>Disconnect Gmail</DropdownMenuItem>
+        <DropdownMenuItem onClick={onDisconnect}>{t("Disconnect Gmail")}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

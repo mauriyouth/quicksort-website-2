@@ -1,4 +1,5 @@
 import { db, getSessionToken, saveBlob, type DocumentAlert, type DocumentOwnerKind, type DocumentRecord, type DocumentTypeRecord } from "@quicksort/hr-db";
+import { formatDate, locale, t } from "@quicksort/i18n";
 import { expiryLabel, parisToday } from "./expiry";
 
 export { parisToday, expiryState, expiryLabel, type ExpiryState } from "./expiry";
@@ -31,7 +32,7 @@ export type DocumentMetadata = {
 
 async function request<T>(body: Record<string, unknown>): Promise<T> {
   const token = await getSessionToken();
-  if (!token) throw new Error("Sign in again to manage documents.");
+  if (!token) throw new Error(t("Sign in again to manage documents."));
   const response = await fetch("/api/documents", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -39,7 +40,7 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   });
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
-    throw new Error(result.error || "The document request failed.");
+    throw new Error(result.error || t("The document request failed."));
   }
   return (response.headers.get("content-type") || "").includes("application/json")
     ? ((await response.json()) as T)
@@ -66,12 +67,12 @@ function putBytes(url: string, headers: Record<string, string>, body: Blob, onPr
       reject(
         /storageQuotaExceeded|do not have storage quota/i.test(detail)
           ? new Error(
-              "Google Drive refuses the upload: a service account has no storage quota. Move the documents folder into a Shared Drive and add the service account as a DIRECT member (Content manager) — a group membership is not enough. See Settings → Google Drive.",
+              t("Google Drive refuses the upload: a service account has no storage quota. Move the documents folder into a Shared Drive and add the service account as a DIRECT member (Content manager) — a group membership is not enough. See Settings → Google Drive."),
             )
-          : new Error(detail ? `The upload failed (${xhr.status}): ${detail}` : `The upload failed (${xhr.status}).`),
+          : new Error(detail ? t("The upload failed ({status}): {detail}", { status: xhr.status, detail }) : t("The upload failed ({status}).", { status: xhr.status })),
       );
     };
-    xhr.onerror = () => reject(new Error("The upload failed — the connection dropped."));
+    xhr.onerror = () => reject(new Error(t("The upload failed — the connection dropped.")));
     xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
     if (signal) {
       if (signal.aborted) {
@@ -102,7 +103,7 @@ export async function uploadDocument(owner: DocumentOwner, file: File, meta: Doc
   });
   const body = await putBytes(prepared.upload.uploadUrl, prepared.upload.headers, file, onProgress, signal);
   const fileId = prepared.upload.fileId ?? ((JSON.parse(body || "{}") as { id?: string }).id);
-  if (!fileId) throw new Error("Storage did not confirm the upload.");
+  if (!fileId) throw new Error(t("Storage did not confirm the upload."));
   const { document } = await request<{ document: DocumentRecord }>({ action: "register", owner, folderId: prepared.folder.id, fileId, requestId, ...meta });
   return document;
 }
@@ -317,22 +318,22 @@ export function documentFlag(alerts: DocumentAlert[]) {
     .slice(0, 2)
     .map(alert =>
       alert.severity === "missing"
-        ? `${alert.title} not filed`
+        ? t("{title} not filed", { title: alert.title })
         : `${alert.title} ${expiryLabel({ tone: alert.severity, daysLeft: alert.days_left }).toLowerCase()}`,
     )
     .join(" · ");
 }
 
 export const formatDay = (iso: string | null) =>
-  iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+  iso ? formatDate(`${iso}T12:00:00`) : "";
 
 /** Compact byte size for file meta, e.g. "860 KB". */
 export const formatBytes = (bytes: number | null) => {
   if (bytes === null || bytes === undefined) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
+  if (bytes < 1024) return `${bytes} ${t("B||bytes")}`;
+  const units = [t("KB"), t("MB"), t("GB")];
   let value = bytes;
-  let unit = "B";
+  let unit = t("B||bytes");
   for (const next of units) {
     if (value < 1024) break;
     value /= 1024;
@@ -343,4 +344,4 @@ export const formatBytes = (bytes: number | null) => {
 
 /** "30 Oct, 16:42" for the activity feed. */
 export const formatDateTime = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(iso).toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

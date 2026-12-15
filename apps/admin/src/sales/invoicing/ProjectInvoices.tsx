@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, X } from "lucide-react";
 import { cn } from "cn";
+import { t, tNode } from "@quicksort/i18n";
 import {
   Alert,
   AlertDescription,
@@ -84,7 +85,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
       setData(res);
       setError("");
       onTotalsRef.current?.(Number(res.totals.invoicedHt));
-    } catch (e) { setError(errorText(e, "Could not load the project's invoices.")); }
+    } catch (e) { setError(errorText(e, t("Could not load the project's invoices."))); }
   }, [api, projectId]);
 
   useEffect(() => { void load(); }, [load]);
@@ -93,8 +94,8 @@ export function ProjectInvoices({ projectId, onTotals }: {
   const allInvoices = data?.invoices ?? [];
   const tabs = profileTabs([...allInvoices, ...pending].map((x) => x.profile), data?.profiles ?? []);
   // No named profile → nothing to split by: one plain list, no tab bar.
-  const tabbed = tabs.some((t) => t !== null);
-  const activeTab = tab !== null && tabs.some((t) => profileKey(t) === tab) ? tab : profileKey(tabs[0] ?? null);
+  const tabbed = tabs.some((name) => name !== null);
+  const activeTab = tab !== null && tabs.some((name) => profileKey(name) === tab) ? tab : profileKey(tabs[0] ?? null);
   const inTab = (x: { profile: string | null }) => !tabbed || profileKey(x.profile) === activeTab;
   const invoices = allInvoices.filter(inTab);
   const pendingInTab = pending.filter(inTab);
@@ -106,7 +107,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
     try {
       const res = await api.post<DraftResponse>("create_draft", { projectId, employeeId: r.employeeId, month });
       setPanel({ invoiceId: res.invoice.id, craChanged: false, warning: res.warning ?? "" });
-      if (res.existing) setMessage("A draft already existed for this consultant-month; it is open now.");
+      if (res.existing) setMessage(t("A draft already existed for this consultant-month; it is open now."));
       await load();
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(null); }
@@ -115,8 +116,8 @@ export function ProjectInvoices({ projectId, onTotals }: {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-col gap-1">
-        <h2 className="m-0 font-heading text-xl leading-tight font-medium tracking-[-0.02em]">Invoices</h2>
-        <p className="m-0 text-sm text-muted-foreground">Monthly régie invoices for this project, created from CRA.</p>
+        <h2 className="m-0 font-heading text-xl leading-tight font-medium tracking-[-0.02em]">{t("Invoices")}</h2>
+        <p className="m-0 text-sm text-muted-foreground">{t("Monthly régie invoices for this project, created from CRA.")}</p>
       </div>
 
       {(error || warning || message) && (
@@ -128,11 +129,11 @@ export function ProjectInvoices({ projectId, onTotals }: {
       )}
 
       {!data ? (
-        !error && <p className="m-0 text-sm text-muted-foreground">Loading invoices…</p>
+        !error && <p className="m-0 text-sm text-muted-foreground">{t("Loading invoices…")}</p>
       ) : (
         <>
           <dl className="m-0 grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {([["Invoiced HT", data.totals.invoicedHt], ["Paid", data.totals.paidTtc], ["Outstanding", data.totals.outstandingTtc]] as const).map(([label, value]) => (
+            {([[t("Invoiced HT"), data.totals.invoicedHt], [t("Paid||amount"), data.totals.paidTtc], [t("Outstanding"), data.totals.outstandingTtc]] as const).map(([label, value]) => (
               <div key={label} className="flex flex-col gap-1 rounded-lg bg-muted/50 px-3.5 py-3">
                 <dt className="label-mono text-muted-foreground">{label}</dt>
                 <dd className="num m-0 text-lg font-medium">{money(value)}</dd>
@@ -142,15 +143,15 @@ export function ProjectInvoices({ projectId, onTotals }: {
 
           {tabbed && (
             <Tabs value={activeTab} onValueChange={(next) => { setTab(String(next)); setAssigning(null); setLinking(null); }}>
-              <TabsList variant="line" aria-label="Profiles" className="h-10 w-full justify-start gap-5 overflow-x-auto border-b border-border">
-                {tabs.map((t) => {
-                  const count = allInvoices.filter((i) => i.profile === t).length;
-                  const todo = pending.filter((r) => r.profile === t).length;
+              <TabsList variant="line" aria-label={t("Profiles")} className="h-10 w-full justify-start gap-5 overflow-x-auto border-b border-border">
+                {tabs.map((name) => {
+                  const count = allInvoices.filter((i) => i.profile === name).length;
+                  const todo = pending.filter((r) => r.profile === name).length;
                   return (
-                    <TabsTrigger key={profileKey(t)} value={profileKey(t)} className={cn("flex-none gap-1.5 group-data-horizontal/tabs:after:bottom-0", t === null && "text-muted-foreground")}>
-                      {t ?? "No profile"}
+                    <TabsTrigger key={profileKey(name)} value={profileKey(name)} className={cn("flex-none gap-1.5 group-data-horizontal/tabs:after:bottom-0", name === null && "text-muted-foreground")}>
+                      {name ?? t("No profile")}
                       <span className="num text-xs text-muted-foreground">{count}</span>
-                      {todo > 0 && <Badge variant="secondary" className="num" aria-label={`${todo} not invoiced yet`}>{todo} to invoice</Badge>}
+                      {todo > 0 && <Badge variant="secondary" className="num" aria-label={t("{count} not invoiced yet", { count: todo })}>{t("{count} to invoice", { count: todo })}</Badge>}
                     </TabsTrigger>
                   );
                 })}
@@ -159,11 +160,11 @@ export function ProjectInvoices({ projectId, onTotals }: {
           )}
 
           {invoices.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">{tabbed ? "No invoices for this profile yet." : "No invoices yet."}</p>
+            <p className="m-0 text-sm text-muted-foreground">{tabbed ? t("No invoices for this profile yet.") : t("No invoices yet.")}</p>
           ) : (
-            <Table aria-label="Project invoices">
+            <Table aria-label={t("Project invoices")}>
               <TableHeader>
-                <TableRow><TableHead>Invoice</TableHead><TableHead>Consultant</TableHead><TableHead>Period</TableHead><TableHead>Due</TableHead><TableHead numeric>Total TTC</TableHead></TableRow>
+                <TableRow><TableHead>{t("Invoice")}</TableHead><TableHead>{t("Consultant")}</TableHead><TableHead>{t("Period")}</TableHead><TableHead>{t("Due")}</TableHead><TableHead numeric>{t("Total TTC")}</TableHead></TableRow>
               </TableHeader>
               <TableBody>
                 {invoices.map((i) => {
@@ -171,7 +172,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
                   const assignable = i.source === "imported" && !i.employee_id && i.status !== "canceled";
                   return (
                     <Fragment key={i.id}>
-                    <TableRow className={cn("cursor-pointer", busy !== null && "cursor-default")} aria-label={`Open ${i.number || "draft invoice"}`}
+                    <TableRow className={cn("cursor-pointer", busy !== null && "cursor-default")} aria-label={i.number ? t("Open {number}", { number: i.number }) : t("Open draft invoice")}
                       {...rowOpener(() => setPanel({ invoiceId: i.id, craChanged: false, warning: "" }), busy !== null)}>
                       <TableCell>
                         <div className="flex flex-col items-start gap-1">
@@ -182,9 +183,9 @@ export function ProjectInvoices({ projectId, onTotals }: {
                       <TableCell className="whitespace-normal">
                         {assignable ? (
                           <Button variant="outline" size="xs" aria-expanded={assigning === i.id}
-                            aria-label={`Assign a consultant to ${i.number || "this invoice"}`} disabled={busy !== null}
+                            aria-label={i.number ? t("Assign a consultant to {number}", { number: i.number }) : t("Assign a consultant to this invoice")} disabled={busy !== null}
                             onClick={() => setAssigning(assigning === i.id ? null : i.id)}>
-                            <Plus data-icon="inline-start" /> Assign consultant
+                            <Plus data-icon="inline-start" /> {t("Assign consultant")}
                           </Button>
                         ) : (i.consultant_name || "—")}
                       </TableCell>
@@ -197,7 +198,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
                         <TableCell colSpan={5} className="whitespace-normal">
                           <AssignConsultantStrip api={api} projectId={projectId} invoice={i} consultants={data.consultants}
                             onClose={() => setAssigning(null)}
-                            onDone={() => { setAssigning(null); setMessage(`${i.number || "The invoice"} is now assigned.`); void load(); }} />
+                            onDone={() => { setAssigning(null); setMessage(i.number ? t("{number} is now assigned.", { number: i.number }) : t("The invoice is now assigned.")); void load(); }} />
                         </TableCell>
                       </TableRow>
                     )}
@@ -210,10 +211,10 @@ export function ProjectInvoices({ projectId, onTotals }: {
 
           {pendingInTab.length > 0 && (
             <>
-              <h3 className="m-0 mt-2 text-[15px] font-medium">Not invoiced yet</h3>
-              <Table aria-label="Not invoiced yet">
+              <h3 className="m-0 mt-2 text-[15px] font-medium">{t("Not invoiced yet")}</h3>
+              <Table aria-label={t("Not invoiced yet")}>
                 <TableHeader>
-                  <TableRow><TableHead>Consultant</TableHead><TableHead>Period</TableHead><TableHead numeric>Days</TableHead><TableHead numeric>Amount HT</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Action</span></TableHead></TableRow>
+                  <TableRow><TableHead>{t("Consultant")}</TableHead><TableHead>{t("Period")}</TableHead><TableHead numeric>{t("Days")}</TableHead><TableHead numeric>{t("Amount HT")}</TableHead><TableHead>{t("Status")}</TableHead><TableHead><span className="sr-only">{t("Action")}</span></TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
                   {pendingInTab.map((r) => {
@@ -230,7 +231,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
                         <TableCell className="whitespace-normal">
                           <Badge variant="secondary" className="gap-1.5">
                             <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-                            Not invoiced
+                            {t("Not invoiced")}
                           </Badge>
                           {[...r.blockers, ...r.warnings].map((b) => (
                             <Link key={b}
@@ -243,11 +244,11 @@ export function ProjectInvoices({ projectId, onTotals }: {
                         <TableCell className="text-right">
                           <div className="flex flex-col items-end gap-1">
                             <Button variant="outline" size="sm" disabled={busy !== null || !ready} onClick={() => void create(r)}>
-                              {busy === k ? "Creating…" : "Create draft"}
+                              {busy === k ? t("Creating…") : t("Create draft")}
                             </Button>
                             <Button variant="link" size="xs" className="h-auto px-0 text-muted-foreground" disabled={busy !== null} aria-expanded={linking === k}
                               onClick={() => setLinking(linking === k ? null : k)}>
-                              Link invoice
+                              {t("Link invoice")}
                             </Button>
                           </div>
                         </TableCell>
@@ -256,7 +257,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
                         <TableRow className="hover:bg-transparent">
                           <TableCell colSpan={6} className="whitespace-normal">
                             <LinkInvoiceStrip api={api} month={month} disabled={busy !== null} target={r} onClose={() => setLinking(null)}
-                              onLinked={(inv) => { setLinking(null); setMessage(`${inv.number || "The invoice"} now covers this CRA.`); void load(); }} />
+                              onLinked={(inv) => { setLinking(null); setMessage(inv.number ? t("{number} now covers this CRA.", { number: inv.number }) : t("The invoice now covers this CRA.")); void load(); }} />
                           </TableCell>
                         </TableRow>
                       )}
@@ -314,25 +315,25 @@ function AssignConsultantStrip({
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm">
       {consultants.length === 0 ? (
-        <span className="text-muted-foreground">Nobody is staffed on this project yet.</span>
+        <span className="text-muted-foreground">{t("Nobody is staffed on this project yet.")}</span>
       ) : (
         <>
-          <span className="text-muted-foreground">Assign <strong className="font-medium text-foreground">{invoice.number || "this invoice"}</strong> to</span>
-          <NativeSelect size="sm" className="max-w-full" aria-label="Consultant" autoFocus value={employeeId} disabled={busy} onChange={(e) => setEmployeeId(e.target.value)}>
-            <NativeSelectOption value="">Choose a consultant</NativeSelectOption>
+          <span className="text-muted-foreground">{tNode("Assign {invoice} to", { invoice: <strong className="font-medium text-foreground">{invoice.number || t("this invoice")}</strong> })}</span>
+          <NativeSelect size="sm" className="max-w-full" aria-label={t("Consultant")} autoFocus value={employeeId} disabled={busy} onChange={(e) => setEmployeeId(e.target.value)}>
+            <NativeSelectOption value="">{t("Choose a consultant")}</NativeSelectOption>
             {consultants.map((c) => <NativeSelectOption key={c.id} value={c.id}>{c.name}</NativeSelectOption>)}
           </NativeSelect>
-          <span className="text-muted-foreground">for</span>
-          <NativeSelect size="sm" className="max-w-full" aria-label="Billing month" value={month} disabled={busy} onChange={(e) => setMonth(e.target.value)}>
+          <span className="text-muted-foreground">{t("for||month")}</span>
+          <NativeSelect size="sm" className="max-w-full" aria-label={t("Billing month")} value={month} disabled={busy} onChange={(e) => setMonth(e.target.value)}>
             {billingMonthOptions(invoice.issue_date, month).map((m) => <NativeSelectOption key={m} value={m}>{monthLabel(m)}</NativeSelectOption>)}
           </NativeSelect>
           <Button size="sm" disabled={busy || !employeeId || !month} onClick={() => void save()}>
-            {busy ? "Saving…" : "Assign"}
+            {busy ? t("Saving…") : t("Assign")}
           </Button>
         </>
       )}
       {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
-      <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Close" disabled={busy} onClick={onClose}><X /></Button>
+      <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={t("Close")} disabled={busy} onClick={onClose}><X /></Button>
     </div>
   );
 }

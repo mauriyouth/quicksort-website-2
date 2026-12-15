@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { t } from "@quicksort/i18n";
 
 export const assistanceRequestSchema = z.object({
   kind: z.enum(["interview_prep", "onboarding_plan", "staffing_match", "handover", "alumni_reconnect"]),
@@ -35,7 +36,7 @@ export async function generateSuggestion({ token, ...input }: AssistanceRequest 
   const result: unknown = await response.json();
   if (!response.ok) {
     const failure = z.object({ error: z.string() }).safeParse(result);
-    throw new Error(failure.success ? failure.data.error : "The suggestion could not be generated.");
+    throw new Error(failure.success ? failure.data.error : t("The suggestion could not be generated."));
   }
   return assistanceResponseSchema.parse(result);
 }

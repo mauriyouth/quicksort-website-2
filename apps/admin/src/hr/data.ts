@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { db } from "@quicksort/hr-db";
+import { t } from "@quicksort/i18n";
 import { experienceItemSchema, MAX_EXPERIENCE_ITEMS } from "../candidate-intake";
 import type { CommandResult, Requirement, Workspace } from "./domain";
 export type * from "./domain";
@@ -314,7 +315,7 @@ const commandSchemas = {
  complete_onboarding:z.object({kind:z.literal('complete_onboarding'),employee_id:uuid,...version}),
  cancel_hire:z.object({kind:z.literal('cancel_hire'),employee_id:uuid,...version,rationale:text.trim().min(1)}),
  update_employment:z.object({kind:z.literal('update_employment'),employee_id:uuid,...version,manager_email:text.optional(),parrain:text.optional(),contract_type:z.enum(['CDI','CDD','Freelance','Internship','Apprenticeship']).optional(),nationality:z.string().regex(/^([A-Z]{2})?$/).optional()}),
- save_salary:z.object({kind:z.literal('save_salary'),employee_id:uuid,salary_id:uuid.optional(),expected_version:z.number().int().positive().optional(),rate_kind:z.enum(['monthly','daily']).optional(),salary_monthly:z.number().nonnegative().optional(),daily_rate:z.number().nonnegative().optional(),start_date:date,end_date:nullableDate,rationale:text.optional()}).refine(c => (c.rate_kind ?? 'monthly') === 'daily' ? c.daily_rate != null : c.salary_monthly != null, { message: 'A daily entry needs a daily rate; a monthly entry needs a monthly salary.' }),
+ save_salary:z.object({kind:z.literal('save_salary'),employee_id:uuid,salary_id:uuid.optional(),expected_version:z.number().int().positive().optional(),rate_kind:z.enum(['monthly','daily']).optional(),salary_monthly:z.number().nonnegative().optional(),daily_rate:z.number().nonnegative().optional(),start_date:date,end_date:nullableDate,rationale:text.optional()}).refine(c => (c.rate_kind ?? 'monthly') === 'daily' ? c.daily_rate != null : c.salary_monthly != null, { message: t('A daily entry needs a daily rate; a monthly entry needs a monthly salary.') }),
  save_task:z.object({kind:z.literal('save_task'),employee_id:uuid,task_id:uuid.optional(),expected_version:z.number().int().positive().optional(),phase:journeyTaskSchema.shape.phase,title:text.trim().min(1),assignee:text,due_date:nullableDate,required:z.boolean().optional(),dependency_id:uuid.nullable().optional(),evidence:text.optional()}),
  complete_task:z.object({kind:z.literal('complete_task'),task_id:uuid,...version,evidence:text.trim().min(1)}),
  schedule_review:z.object({kind:z.literal('schedule_review'),employee_id:uuid,review_kind:reviewSchema.shape.kind,due_date:date}),
@@ -364,7 +365,7 @@ async function syncPersonFolder(personId: string) {
  try {
   await (await import('../documents/client')).placePersonFolder(personId);
  } catch(e) {
-  throw new Error(`Saved, but the person's Drive folder could not be moved: ${e instanceof Error ? e.message : String(e)}`);
+  throw new Error(t("Saved, but the person's Drive folder could not be moved: {error}", { error: e instanceof Error ? e.message : String(e) }));
  }
 }
 export async function loadRequirements(applicationId: string,toStage: string): Promise<Requirement[]> {

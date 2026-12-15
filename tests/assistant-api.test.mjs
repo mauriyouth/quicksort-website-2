@@ -111,6 +111,19 @@ test('rejects sales with 403 before calling the model', async () => {
   assert.equal(app.calls.length, 0);
 });
 
+test('the reply language follows the app: French when asked, English by default or on a bad value', async () => {
+  const systemFor = async lang => {
+    const app = assistant();
+    const body = validBody();
+    if (lang !== undefined) body.context.lang = lang;
+    await app.run(body);
+    return app.calls[0].system;
+  };
+  assert.match(await systemFor('fr'), /always reply in French/);
+  assert.match(await systemFor(undefined), /always reply in English/);
+  assert.match(await systemFor('de'), /always reply in English/);
+});
+
 test('401 without bearer', async () => {
   const app = assistant();
   const res = await app.run(validBody(), {});

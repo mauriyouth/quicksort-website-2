@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@quicksort-sas/ui";
 import { errorMessage } from "@quicksort/hr-db";
+import { t, tn } from "@quicksort/i18n";
 import { PageAlerts, PageHeading, linkButton } from "../ui";
 import { readPayslipDrop, payslipTitle } from "./read.browser";
 import { matchPayslips, preferredEmployment, type FiledPayslip, type MatchEmployee, type ReviewRow, type ReviewStatus } from "./match";
@@ -33,13 +34,13 @@ type Item = { row: ReviewRow; personId: string | null; confirmed: boolean; overw
 
 type Tone = "success" | "warning" | "secondary" | "destructive";
 const CHIP: Record<ReviewStatus, { label: string; tone: Tone }> = {
-  matched: { label: "Matched", tone: "success" },
-  changed: { label: "Changed", tone: "success" },
-  confirm: { label: "Confirm", tone: "warning" },
-  unknown: { label: "Unknown", tone: "warning" },
-  "already-filed": { label: "Already filed", tone: "secondary" },
-  duplicate: { label: "Duplicate", tone: "secondary" },
-  unreadable: { label: "Unreadable", tone: "destructive" },
+  matched: { label: t("Matched||payslip"), tone: "success" },
+  changed: { label: t("Changed"), tone: "success" },
+  confirm: { label: t("Confirm||status"), tone: "warning" },
+  unknown: { label: t("Unknown"), tone: "warning" },
+  "already-filed": { label: t("Already filed"), tone: "secondary" },
+  duplicate: { label: t("Duplicate"), tone: "secondary" },
+  unreadable: { label: t("Unreadable"), tone: "destructive" },
 };
 const NOTE = "m-0 text-xs text-muted-foreground";
 const NEEDS_CONFIRMATION = (s: ReviewStatus) => s === "confirm" || s === "unknown";
@@ -125,10 +126,10 @@ export function PayslipImport() {
   return (
     <div className="@container flex flex-col gap-6">
       <Link to="/hr/payslips" className={cn(linkButton({ variant: "ghost", size: "sm" }), "-ml-2 self-start")}>
-        <ArrowLeft data-icon="inline-start" aria-hidden="true" /> All payslips
+        <ArrowLeft data-icon="inline-start" aria-hidden="true" /> {t("All payslips")}
       </Link>
-      <PageHeading title="Import payslips">
-        Drop the Silae export. Each payslip is matched to its employee, then filed in their Documents.
+      <PageHeading title={t("Import payslips")}>
+        {t("Drop the Silae export. Each payslip is matched to its employee, then filed in their Documents.")}
       </PageHeading>
       <PageAlerts error={error} />
 
@@ -142,18 +143,18 @@ export function PayslipImport() {
         onDrop={onDrop}
       >
         <Upload className="size-5 text-muted-foreground" aria-hidden="true" />
-        <p className="m-0 text-sm">{reading ? "Reading payslips…" : "Drop a zip or PDF payslips here"}</p>
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>Choose files</Button>
-        <input ref={input} type="file" multiple accept=".zip,.pdf,application/pdf,application/zip" aria-label="Payslip files" hidden
+        <p className="m-0 text-sm">{reading ? t("Reading payslips…") : t("Drop a zip or PDF payslips here")}</p>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>{t("Choose files")}</Button>
+        <input ref={input} type="file" multiple accept=".zip,.pdf,application/pdf,application/zip" aria-label={t("Payslip files")} hidden
           onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ""; void read(list); }} />
       </div>
 
       {items.length > 0 && (
-        <Card role="region" aria-label="Review">
+        <Card role="region" aria-label={t("Review||import")}>
           <CardContent className="px-0">
             <Table className="[&_tr>*:first-child]:pl-6 [&_tr>*:last-child]:pr-6">
               <TableHeader>
-                <TableRow><TableHead>File</TableHead><TableHead>Name as printed</TableHead><TableHead>Employee</TableHead><TableHead>Period</TableHead><TableHead>Status</TableHead></TableRow>
+                <TableRow><TableHead>{t("File")}</TableHead><TableHead>{t("Name as printed")}</TableHead><TableHead>{t("Employee")}</TableHead><TableHead>{t("Period")}</TableHead><TableHead>{t("Status")}</TableHead></TableRow>
               </TableHeader>
               <TableBody>
                 {items.map((item, i) => {
@@ -169,25 +170,25 @@ export function PayslipImport() {
                         <div className="flex flex-col gap-1.5">
                           {NEEDS_CONFIRMATION(row.status) && item.state !== "done" ? (
                             <>
-                              <NativeSelect size="sm" className="w-full" aria-label={`Employee for ${row.file.fileName}`} value={item.personId ?? ""} disabled={busy}
+                              <NativeSelect size="sm" className="w-full" aria-label={t("Employee for {file}", { file: row.file.fileName })} value={item.personId ?? ""} disabled={busy}
                                 onChange={(e) => patch(i, { personId: e.target.value || null, confirmed: false, overwrite: false })}>
-                                <NativeSelectOption value="">Choose an employee…</NativeSelectOption>
+                                <NativeSelectOption value="">{t("Choose an employee…")}</NativeSelectOption>
                                 {people.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>)}
                               </NativeSelect>
-                              <CheckRow id={`payslip-confirm-${i}`} checked={item.confirmed} disabled={busy || !item.personId} ariaLabel={`Confirm ${row.file.fileName}`}
+                              <CheckRow id={`payslip-confirm-${i}`} checked={item.confirmed} disabled={busy || !item.personId} ariaLabel={t("Confirm {file}", { file: row.file.fileName })}
                                 onChange={(checked) => patch(i, { confirmed: checked })}>
-                                Confirm
+                                {t("Confirm||verb")}
                               </CheckRow>
                             </>
                           ) : (
                             personName(item.personId)
                           )}
-                          {conflictOf(item)?.identical && item.state !== "done" && <p className={NOTE}>Already filed for {personName(item.personId)}</p>}
-                          {supersedesOf(item) && NEEDS_CONFIRMATION(row.status) && item.state !== "done" && <p className={NOTE}>Replaces the payslip already filed for {personName(item.personId)}</p>}
+                          {conflictOf(item)?.identical && item.state !== "done" && <p className={NOTE}>{t("Already filed for {name}", { name: personName(item.personId) })}</p>}
+                          {supersedesOf(item) && NEEDS_CONFIRMATION(row.status) && item.state !== "done" && <p className={NOTE}>{t("Replaces the payslip already filed for {name}", { name: personName(item.personId) })}</p>}
                           {row.warning && <p className={NOTE}>{row.warning}</p>}
                           {replaced && item.state !== "done" && (
                             <CheckRow id={`payslip-replace-${i}`} checked={item.overwrite} disabled={busy} onChange={(checked) => patch(i, { overwrite: checked })}>
-                              Replace matricule {replaced} with {matricule}
+                              {t("Replace matricule {old} with {new}", { old: replaced, new: matricule })}
                             </CheckRow>
                           )}
                           {"error" in row.file && <p className={NOTE}>{row.file.error}</p>}
@@ -197,7 +198,7 @@ export function PayslipImport() {
                       <TableCell className="num whitespace-nowrap text-xs">{periodLabel(row)}</TableCell>
                       <TableCell>
                         <Badge variant={item.state === "done" ? "success" : chip.tone}>
-                          {item.state === "done" ? "Filed" : item.state === "filing" ? "Filing…" : chip.label}
+                          {item.state === "done" ? t("Filed") : item.state === "filing" ? t("Filing…") : chip.label}
                         </Badge>
                       </TableCell>
                     </TableRow>
@@ -207,9 +208,9 @@ export function PayslipImport() {
             </Table>
           </CardContent>
           <CardFooter className="flex flex-wrap items-center justify-end gap-3 border-t border-border py-4">
-            {progress && <span role="status" className="num text-sm text-muted-foreground">Filing {Math.min(progress.done + 1, progress.total)} of {progress.total}…</span>}
+            {progress && <span role="status" className="num text-sm text-muted-foreground">{t("Filing {current} of {total}…", { current: Math.min(progress.done + 1, progress.total), total: progress.total })}</span>}
             <Button type="button" disabled={busy || queue.length === 0} onClick={() => void fileAll()}>
-              File {queue.length} payslip{queue.length === 1 ? "" : "s"}
+              {tn(queue.length, "File {count} payslip", "File {count} payslips")}
             </Button>
           </CardFooter>
         </Card>

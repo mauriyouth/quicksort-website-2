@@ -6,6 +6,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@quicksort-sas/ui";
+import { formatDate, t, tn } from "@quicksort/i18n";
 import type { MoveLine } from "./ops/business-plan/actuals";
 import type { Turnover } from "./ops/business-plan/turnover";
 import {
@@ -20,7 +21,7 @@ export type SalesChurnTab = "sales" | "churn";
 
 const shortDate = (key: string) => {
   const [y, m, d] = key.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+  return formatDate(new Date(y, m - 1, d), {
     day: "numeric",
     month: "short",
   });
@@ -61,33 +62,34 @@ export function SalesChurnPanel({
     if (el && scroller.current)
       scroller.current.scrollTo({ top: el.offsetTop, behavior: "smooth" });
   };
-  const noun = (n: number) =>
-    sales ? (n === 1 ? "sale" : "sales") : n === 1 ? "exit" : "exits";
+  const countNoun = (n: number) =>
+    sales
+      ? tn(n, "{count} sale", "{count} sales")
+      : tn(n, "{count} exit", "{count} exits");
 
   return (
     <SheetContent side="right" className="w-full gap-0 sm:max-w-[480px]">
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
         <SheetHeader className="gap-4 border-b border-border pr-6">
           <div className="flex flex-col gap-1.5 pr-8">
-            <span className="label-mono">Business plan · {year}</span>
-            <SheetTitle className="text-2xl">Sales vs churn</SheetTitle>
+            <span className="label-mono">{t("Business plan · {year}", { year })}</span>
+            <SheetTitle className="text-2xl">{t("Sales vs churn")}</SheetTitle>
             <SheetDescription>
               {sales
-                ? "Mission starts of employees and freelancers (interns excluded)."
-                : "Exits of employees and freelancers (interns excluded), shown on their last project."}{" "}
-              Closed months are measured, open months come from the business
-              plan.
+                ? t("Mission starts of employees and freelancers (interns excluded).")
+                : t("Exits of employees and freelancers (interns excluded), shown on their last project.")}{" "}
+              {t("Closed months are measured, open months come from the business plan.")}
             </SheetDescription>
           </div>
           <div
             role="tablist"
-            aria-label="Sales or churn"
+            aria-label={t("Sales or churn")}
             className="flex gap-1 rounded-[10px] border border-border bg-card p-1"
           >
             {(
               [
-                ["sales", "Sales", `+${moves.sales}`],
-                ["churn", "Churn", `−${moves.churn}`],
+                ["sales", t("Sales"), `+${moves.sales}`],
+                ["churn", t("Churn"), `−${moves.churn}`],
               ] as const
             ).map(([id, label, count]) => (
               <button
@@ -112,16 +114,16 @@ export function SalesChurnPanel({
           <dl className="m-0 grid grid-cols-3 gap-2">
             <PanelStat
               value={String(done)}
-              label="To date"
+              label={t("To date")}
               note={
-                target > 0 ? `${Math.round(share * 100)} % of plan` : undefined
+                target > 0 ? t("{percent} % of plan", { percent: Math.round(share * 100) }) : undefined
               }
               tone={alert ? "warning" : undefined}
             />
-            <PanelStat value={String(target)} label={`Target ${year}`} />
+            <PanelStat value={String(target)} label={t("Target {year}", { year })} />
             <PanelStat
               value={String(Math.max(0, target - done))}
-              label={sales ? "Still to sign" : "Still planned"}
+              label={sales ? t("Still to sign") : t("Still planned")}
             />
           </dl>
 
@@ -129,7 +131,7 @@ export function SalesChurnPanel({
             <div className="flex flex-col gap-1.5">
               <div
                 role="meter"
-                aria-label={`${sales ? "Sales" : "Churn"}: ${done} of ${target}`}
+                aria-label={t("{label}: {done} of {target}", { label: sales ? t("Sales") : t("Churn"), done, target })}
                 aria-valuemin={0}
                 aria-valuemax={Math.max(target, done)}
                 aria-valuenow={done}
@@ -148,12 +150,12 @@ export function SalesChurnPanel({
                 )}
               </div>
               <p className="m-0 text-xs text-muted-foreground">
-                Tick: expected by now ({closedCount} of 12 months closed).{" "}
+                {t("Tick: expected by now ({closed} of 12 months closed).", { closed: closedCount })}{" "}
                 {alert && (
                   <span className="text-warning">
                     {sales
-                      ? "Behind the year's pace."
-                      : "Ahead of the plan for the year."}
+                      ? t("Behind the year's pace.")
+                      : t("Ahead of the plan for the year.")}
                   </span>
                 )}
               </p>
@@ -167,14 +169,16 @@ export function SalesChurnPanel({
             onSelect={jumpTo}
             disableEmpty
             label={(m) =>
-              `${MONTHS[m]}: ${byMonth[m] ?? 0} ${noun(byMonth[m] ?? 0)}${byMonth[m] ? ", jump to the list" : ""}`
+              `${MONTHS[m]}: ${countNoun(byMonth[m] ?? 0)}${byMonth[m] ? t(", jump to the list") : ""}`
             }
           />
         </SheetHeader>
 
         {!months.length && (
           <p className="m-0 p-6 text-sm text-muted-foreground">
-            {sales ? "No sales" : "No exits"} on file or planned for {year}.
+            {sales
+              ? t("No sales on file or planned for {year}.", { year })
+              : t("No exits on file or planned for {year}.", { year })}
           </p>
         )}
         {months.map((g) => (
@@ -184,11 +188,11 @@ export function SalesChurnPanel({
                 <span className="label-mono text-foreground">
                   {MONTHS[g.m]}
                 </span>
-                {!g.closed && <Badge variant="outline">Plan</Badge>}
+                {!g.closed && <Badge variant="outline">{t("Plan")}</Badge>}
               </span>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {sales ? "+" : "−"}
-                {g.count} {noun(g.count)}
+                {countNoun(g.count)}
               </span>
             </div>
             {g.lines.map((l, i) => (
@@ -200,8 +204,9 @@ export function SalesChurnPanel({
             ))}
             {!g.closed && g.count > g.lines.length && (
               <p className="m-0 border-b border-border px-6 py-2.5 text-xs text-muted-foreground">
-                {g.count - g.lines.length} more {noun(g.count - g.lines.length)}{" "}
-                forecast, not yet on file.
+                {sales
+                  ? tn(g.count - g.lines.length, "{count} more sale forecast, not yet on file.", "{count} more sales forecast, not yet on file.")
+                  : tn(g.count - g.lines.length, "{count} more exit forecast, not yet on file.", "{count} more exits forecast, not yet on file.")}
               </p>
             )}
           </section>
@@ -218,7 +223,7 @@ function MoveRow({
   line: MoveLine;
   onOpenProject: (projectId: string) => void;
 }) {
-  const name = displayName(line.name || "Consultant");
+  const name = displayName(line.name || t("Consultant"));
   const where = [line.project, line.client].filter(Boolean).join(" · ");
   return (
     <button
@@ -226,7 +231,7 @@ function MoveRow({
       disabled={!line.projectId}
       onClick={() => line.projectId && onOpenProject(line.projectId)}
       aria-label={
-        line.projectId ? `${name}, open project ${line.project}` : name
+        line.projectId ? t("{name}, open project {project}", { name, project: line.project }) : name
       }
       className="flex w-full items-center gap-3.5 border-b border-border px-6 py-3 text-left transition-colors hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent"
     >
@@ -242,8 +247,8 @@ function MoveRow({
             <span className="truncate text-[15px] font-medium text-foreground">
               {name}
             </span>
-            {line.freelance && <Badge variant="outline">Freelance</Badge>}
-            {line.planned && <Badge variant="outline">Planned</Badge>}
+            {line.freelance && <Badge variant="outline">{t("Freelance")}</Badge>}
+            {line.planned && <Badge variant="outline">{t("Planned")}</Badge>}
           </span>
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {shortDate(line.date)}
@@ -253,7 +258,7 @@ function MoveRow({
           {where ? (
             <span className="font-mono text-[12px]">{line.project}</span>
           ) : (
-            "No project on file"
+            t("No project on file")
           )}
           {line.project && line.client && <span> · {line.client}</span>}
         </span>

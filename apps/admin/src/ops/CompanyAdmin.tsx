@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@quicksort-sas/ui";
 import { getSessionToken } from "@quicksort/hr-db";
 import { DocumentsPanel } from "../documents/DocumentsPanel";
 import { COMPANY_OWNER } from "../documents/client";
+import { t, tNode } from "@quicksort/i18n";
 import { PageHeading } from "../ui";
 
 /**
@@ -34,16 +35,16 @@ export function CompanyAdmin() {
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
-      <PageHeading title="Company documents">
-        Attestations, Kbis, insurance and bilans, ready to send to a client or a tender. Renew a paper before it expires; the
-        previous version stays in the history.
+      <PageHeading title={t("Company documents")}>
+        {t("Attestations, Kbis, insurance and bilans, ready to send to a client or a tender. Renew a paper before it expires; the previous version stays in the history.")}
       </PageHeading>
       {folder && !folder.name && (
         <Alert>
-          <AlertTitle>No company folder yet</AlertTitle>
+          <AlertTitle>{t("No company folder yet")}</AlertTitle>
           <AlertDescription>
-            Set the company documents folder in <Link to="/settings/drive">Settings → Google Drive contracts</Link> before
-            uploading.
+            {tNode("Set the company documents folder in {link} before uploading.", {
+              link: <Link to="/settings/drive">{t("Settings → Google Drive contracts")}</Link>,
+            })}
           </AlertDescription>
         </Alert>
       )}

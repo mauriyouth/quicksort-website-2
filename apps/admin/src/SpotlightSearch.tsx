@@ -21,6 +21,8 @@ import {
   CommandShortcut,
   Kbd,
 } from "@quicksort-sas/ui";
+import { t } from "@quicksort/i18n";
+import { statusLabel } from "@quicksort/hr-ui";
 import { norm } from "./assistant/mentions.ts";
 import { useAssistant } from "./assistant/AssistantProvider.tsx";
 
@@ -96,6 +98,18 @@ const GROUP_ORDER = [
   "Job posts",
   "Tool requests",
 ];
+
+/** Group headings as shown; the English names above stay the group keys. */
+const GROUP_LABELS: Record<string, string> = {
+  Pages: t("Pages"),
+  Contacts: t("Contacts"),
+  Employees: t("Employees"),
+  Candidates: t("Candidates"),
+  Opportunities: t("Opportunities"),
+  Projects: t("Projects"),
+  "Job posts": t("Job posts"),
+  "Tool requests": t("Tool requests"),
+};
 
 
 /**
@@ -195,7 +209,7 @@ export function SpotlightSearch({
         group: "Contacts",
         title: p.name,
         sub: p.email || undefined,
-        meta: "Sales",
+        meta: t("Sales"),
         haystack: `${p.name} ${p.email ?? ""} ${p.clientName ?? ""}`,
         icon: Users,
         target: "sales-people",
@@ -214,7 +228,7 @@ export function SpotlightSearch({
         group: "Candidates",
         title: c.full_name,
         sub: c.email,
-        meta: c.stage,
+        meta: statusLabel(c.stage),
         haystack: `${c.full_name} ${c.email} ${c.stage}`,
         icon: GraduationCap,
         // Person records live under /hr/people/<personId> — spotlight lands
@@ -229,7 +243,7 @@ export function SpotlightSearch({
         group: "Employees",
         title: e.full_name,
         sub: e.email,
-        meta: e.status === "ended" ? "Alumni" : e.stage,
+        meta: e.status === "ended" ? t("Alumni||person") : statusLabel(e.stage),
         haystack: `${e.full_name} ${e.email} ${e.stage}`,
         icon: UserCheck,
         target: "hr-people",
@@ -242,7 +256,7 @@ export function SpotlightSearch({
         group: "Opportunities",
         title: o.title,
         sub: o.client_need,
-        meta: o.status,
+        meta: statusLabel(o.status),
         haystack: `${o.title} ${o.client_need} ${o.status}`,
         icon: Target,
         target: "recruiting",
@@ -255,7 +269,7 @@ export function SpotlightSearch({
         group: "Projects",
         title: p.title,
         sub: p.clientName,
-        meta: p.status,
+        meta: statusLabel(p.status),
         haystack: `${p.title} ${p.clientName} ${p.status}`,
         icon: FolderKanban,
         target: "sales-projects",
@@ -277,7 +291,7 @@ export function SpotlightSearch({
         key: `request:${r.id}`,
         group: "Tool requests",
         title: r.tool_name,
-        meta: r.status,
+        meta: statusLabel(r.status),
         haystack: `${r.tool_name} ${r.status}`,
         icon: Wrench,
         target: "requests",
@@ -323,12 +337,12 @@ export function SpotlightSearch({
   }
 
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search workspace" description="Search pages, contacts, candidates, opportunities and projects.">
+    <CommandDialog open={open} onOpenChange={onOpenChange} title={t("Search workspace")} description={t("Search pages, contacts, candidates, opportunities and projects.")}>
       <Command shouldFilter={false} loop>
         <CommandInput
           value={query}
           onValueChange={setQuery}
-          placeholder="Search pages, contacts, candidates, opportunities, projects…"
+          placeholder={t("Search pages, contacts, candidates, opportunities, projects…")}
           spellCheck={false}
           // The legacy global input:focus-visible rule (hr-ui styles) would
           // draw a lime border + ring on this borderless field.
@@ -336,7 +350,7 @@ export function SpotlightSearch({
         />
         <CommandList className="max-h-[min(60vh,28rem)]">
           {assistant.enabled && asked && (
-            <CommandGroup heading="Ask the assistant">
+            <CommandGroup heading={t("Ask the assistant")}>
               <CommandItem
                 value="assistant:ask"
                 onSelect={() => {
@@ -345,19 +359,19 @@ export function SpotlightSearch({
                 }}
               >
                 <Sparkles />
-                <span className="min-w-0 flex-1 truncate">“{asked}” — ask the assistant</span>
+                <span className="min-w-0 flex-1 truncate">{t("“{question}” — ask the assistant", { question: asked })}</span>
                 <CommandShortcut>↵</CommandShortcut>
               </CommandItem>
             </CommandGroup>
           )}
           <CommandEmpty>
             <div className="flex flex-col gap-1">
-              <span className="font-medium text-foreground">No results for "{query.trim()}"</span>
-              <span>Check the spelling or search for a page, name or title</span>
+              <span className="font-medium text-foreground">{t("No results for \"{query}\"", { query: query.trim() })}</span>
+              <span>{t("Check the spelling or search for a page, name or title")}</span>
             </div>
           </CommandEmpty>
           {groups.map((group, g) => (
-            <CommandGroup key={`${group.name}-${g}`} heading={group.name}>
+            <CommandGroup key={`${group.name}-${g}`} heading={GROUP_LABELS[group.name] ?? group.name}>
               {group.items.map((item) => (
                 <CommandItem key={item.key} value={item.key} onSelect={() => pick(item)}>
                   <item.icon />
@@ -372,9 +386,9 @@ export function SpotlightSearch({
           ))}
         </CommandList>
         <div className="flex items-center gap-4 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5"><Kbd>↑↓</Kbd> Navigate</span>
-          <span className="flex items-center gap-1.5"><Kbd>↵</Kbd> Open</span>
-          <span className="flex items-center gap-1.5"><Kbd>esc</Kbd> Close</span>
+          <span className="flex items-center gap-1.5"><Kbd>↑↓</Kbd> {t("Navigate")}</span>
+          <span className="flex items-center gap-1.5"><Kbd>↵</Kbd> {t("Open")}</span>
+          <span className="flex items-center gap-1.5"><Kbd>esc</Kbd> {t("Close")}</span>
         </div>
       </Command>
     </CommandDialog>

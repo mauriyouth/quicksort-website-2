@@ -1,6 +1,7 @@
 import { useClerk } from "@clerk/react";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@quicksort-sas/ui";
+import { t } from "@quicksort/i18n";
 import { SettingsCard, SettingsRow } from "./settings-ui";
 import { AiSettings } from "./AiSettings";
 import { GoogleDriveSettings } from "./GoogleDriveSettings";
@@ -42,15 +43,15 @@ function AccountCard({ email }: { email: string }) {
   const clerk = useClerk();
   return (
     <SettingsCard
-      title="Account"
-      description="Manage your Google connection and active sessions."
+      title={t("Account")}
+      description={t("Manage your Google connection and active sessions.")}
       action={
         <Button variant="outline" size="sm" onClick={() => clerk.openUserProfile()}>
-          Manage account <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
+          {t("Manage account")} <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
         </Button>
       }
     >
-      <SettingsRow label="Signed in as">
+      <SettingsRow label={t("Signed in as")}>
         <span className="num text-sm">{email}</span>
       </SettingsRow>
     </SettingsCard>

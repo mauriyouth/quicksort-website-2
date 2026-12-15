@@ -18,6 +18,7 @@
  * forecast months split the Plan's average consultant (TACI + `pctBizdev`). EBITDA cash = Plan EBITDA − depreciation.
  */
 
+import { t } from "@quicksort/i18n";
 import { socialChargesOf, type ClientWork, type FreelanceLine, type InvoiceLine, type PersonTime, type SalaryLine } from "./actuals.ts";
 import { chargesTotal, type Hypotheses, type PlanResult, type PlanRow, type RowKind } from "./model.ts";
 
@@ -201,44 +202,44 @@ export function plRows(r: PlResult): PlanRow[] {
   const sec = (label: string): PlanRow => ({ kind: "section", label, values: [], total: null });
   const ind = { indicator: true };
   return [
-    line("key", "Chiffre d’affaires", "ca", { key: "ca" }),
-    sec("Coûts directs (DC)"),
-    line("line", "Temps collaborateurs en prod", "tProd", { key: "tProd" }),
-    line("line", "Freelances", "free", { key: "free" }),
-    line("line", "Déplacements", "fdp", { key: "deplacements" }),
-    line("total", "Total coûts directs", "dc"),
-    line("key", "Marge de production", "mp"),
-    line("pct", "Taux de marge de production", "mpp"),
-    sec("Coûts indirects (IDC)"),
-    line("line", "Temps collaborateurs en bench", "tBench", { key: "tBench" }),
-    line("line", "Congés et provision CP", "tConges", { key: "tConges" }),
-    line("total", "Total coûts indirects", "idc"),
-    line("key", "Marge brute", "mb"),
-    line("pct", "Taux de marge brute", "mbp"),
-    sec("Business development (BDC)"),
-    line("line", "Temps collaborateurs en biz dev", "tBiz", { key: "tBiz" }),
-    line("line", "Marketing", "fm", { key: "marketing" }),
-    line("line", "Primes IC", "pic"),
-    line("line", "Primes chasseurs", "ch"),
-    line("total", "Total business development", "bdc"),
-    sec("Coûts de structure (SFC)"),
-    line("line", "Salaires chargés structure", "fs", { key: "fsCharged" }),
-    line("line", "Salaire chargé président", "fpr"),
-    line("line", "Loyer et locaux", "fl", { key: "loyer" }),
-    line("line", "Honoraires", "fh", { key: "honoraires" }),
-    line("line", "Outils, cloud et licences IA", "fo", { key: "outils" }),
-    line("line", "Divers", "fd", { key: "divers" }),
-    line("line", "Commission factor", "fac"),
-    line("line", "Amortissements", "da"),
-    line("total", "Total coûts de structure", "sfc"),
-    line("key", "EBITDA cash", "ebc"),
-    line("pct", "Taux d’EBITDA cash", "ebcp"),
-    sec("Indicateurs"),
-    line("line", "Jours en prod", "dProd", ind),
-    line("line", "Jours en bench", "dBench", ind),
-    line("line", "Jours en biz dev", "dBiz", ind),
-    line("line", "CJM moyen", "cjm", ind),
-    line("line", "TJM moyen réalisé", "tjmR", ind),
+    line("key", t("Revenue"), "ca", { key: "ca" }),
+    sec(t("Direct costs (DC)")),
+    line("line", t("Staff time on client work"), "tProd", { key: "tProd" }),
+    line("line", t("Freelancers"), "free", { key: "free" }),
+    line("line", t("Travel"), "fdp", { key: "deplacements" }),
+    line("total", t("Total direct costs"), "dc"),
+    line("key", t("Production margin"), "mp"),
+    line("pct", t("Production margin rate"), "mpp"),
+    sec(t("Indirect costs (IDC)")),
+    line("line", t("Staff time on the bench"), "tBench", { key: "tBench" }),
+    line("line", t("Leave and paid-leave provision"), "tConges", { key: "tConges" }),
+    line("total", t("Total indirect costs"), "idc"),
+    line("key", t("Gross margin"), "mb"),
+    line("pct", t("Gross margin rate"), "mbp"),
+    sec(t("Business development (BDC)")),
+    line("line", t("Staff time on biz dev"), "tBiz", { key: "tBiz" }),
+    line("line", t("Marketing"), "fm", { key: "marketing" }),
+    line("line", t("Sales rep bonuses"), "pic"),
+    line("line", t("Recruiter bonuses"), "ch"),
+    line("total", t("Total business development"), "bdc"),
+    sec(t("Overhead costs (SFC)")),
+    line("line", t("Overhead loaded salaries"), "fs", { key: "fsCharged" }),
+    line("line", t("President's loaded salary"), "fpr"),
+    line("line", t("Rent and premises"), "fl", { key: "loyer" }),
+    line("line", t("Fees"), "fh", { key: "honoraires" }),
+    line("line", t("Tools, cloud and AI licences"), "fo", { key: "outils" }),
+    line("line", t("Miscellaneous"), "fd", { key: "divers" }),
+    line("line", t("Factoring commission"), "fac"),
+    line("line", t("Depreciation"), "da"),
+    line("total", t("Total overhead costs"), "sfc"),
+    line("key", t("Cash EBITDA"), "ebc"),
+    line("pct", t("Cash EBITDA margin"), "ebcp"),
+    sec(t("Indicators")),
+    line("line", t("Days on client work"), "dProd", ind),
+    line("line", t("Days on the bench"), "dBench", ind),
+    line("line", t("Days on biz dev"), "dBiz", ind),
+    line("line", t("Average CJM"), "cjm", ind),
+    line("line", t("Average realised daily rate"), "tjmR", ind),
   ];
 }
 
@@ -281,7 +282,7 @@ export type ClientMarginInput = {
 };
 export type ClientMargins = { rows: ClientMargin[]; total: ClientMargin; months: number };
 
-export const UNKNOWN_CLIENT = "Client inconnu";
+export const UNKNOWN_CLIENT = t("Unknown client");
 const cell = (): MarginCell => ({ days: 0, ca: 0, cost: 0 });
 const margin = (): Margin => ({ interne: cell(), externe: cell(), nonAffecte: 0, total: cell() });
 const add = (a: MarginCell, b: MarginCell) => { a.days += b.days; a.ca += b.ca; a.cost += b.cost; };
@@ -348,7 +349,7 @@ export function clientMargins(input: ClientMarginInput): ClientMargins {
       }
     }
   }
-  const all: ClientMargin = { ...margin(), clientId: null, client: "Total", via: [], channels: [] };
+  const all: ClientMargin = { ...margin(), clientId: null, client: t("Total"), via: [], channels: [] };
   const out: ClientMargin[] = [];
   for (const acc of rows.values()) {
     const channels = [...acc.channels.values()].sort(

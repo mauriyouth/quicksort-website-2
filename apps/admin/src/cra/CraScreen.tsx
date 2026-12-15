@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertDialog, AlertDialogAction, AlertDialogCan
 import { cn } from 'cn';
 import { useAssistant, useAssistantPage } from '../assistant/AssistantProvider';
 import { errorMessage } from '@quicksort/hr-db';
+import { formatDate, locale, t, tn } from '@quicksort/i18n';
 import { z } from 'zod';
 import { EmptyState, PageAlerts } from '../ui';
 import { loadContext, loadMonth, saveMonth } from './data';
@@ -37,10 +38,10 @@ function storeDraft(key: string, value: z.infer<typeof draftSchema> | null) {
   } catch { return false; }
 }
 
-const DURATIONS: { id: Part; name: string; plural: string }[] = [
-  { id: 'full', name: 'Full day', plural: 'full days' },
-  { id: 'am', name: 'Morning', plural: 'mornings' },
-  { id: 'pm', name: 'Afternoon', plural: 'afternoons' },
+const DURATIONS: { id: Part; name: string; count: (n: number) => string }[] = [
+  { id: 'full', name: t('Full day'), count: n => tn(n, '{count} full day', '{count} full days') },
+  { id: 'am', name: t('Morning'), count: n => tn(n, '{count} morning', '{count} mornings') },
+  { id: 'pm', name: t('Afternoon'), count: n => tn(n, '{count} afternoon', '{count} afternoons') },
 ];
 
 type Activity = 'client' | 'internal' | 'cp' | 'rtt' | 'css' | 'empty';
@@ -82,13 +83,13 @@ function activityLabel(value: ActivityValue, projects: Assignment[], labels: Sta
   return project?.client_name || labels.client_project;
 }
 function activityName(value: ActivityValue, projects: Assignment[], labels: StatusLabels): string {
-  if (!value) return 'not filled';
-  if (value === 'internal') return 'Internal';
+  if (!value) return t('not filled');
+  if (value === 'internal') return t('Internal||activity');
   if (value === 'paid_leave') return labels.paid_leave;
   if (value === 'rtt') return labels.rtt;
   if (value === 'unpaid_leave') return labels.unpaid_leave;
   const project = projects.find(item => `project:${item.project_id}` === value);
-  return project ? `Client Project ${project.title} (${project.client_name})` : 'Client Project';
+  return project ? t('Client Project {title} ({client})', { title: project.title, client: project.client_name }) : t('Client Project');
 }
 
 export function CraScreen({ audience, draftOwner, linkBase, fixedEmployeeId, basePath, reloadSignal }: { audience: 'admin' | 'employee'; draftOwner: string; linkBase?: string; fixedEmployeeId?: string; basePath?: string; reloadSignal?: number }) {
@@ -225,13 +226,13 @@ export function CraScreen({ audience, draftOwner, linkBase, fixedEmployeeId, bas
     {manageUrl && <CraAssistantPage reload={() => setRetry(value => value + 1)} />}
     {error && <div className="flex flex-col items-start gap-3">
       <PageAlerts error={error} />
-      <Button variant="outline" onClick={() => setRetry(value => value + 1)}>Retry loading CRA</Button>
+      <Button variant="outline" onClick={() => setRetry(value => value + 1)}>{t('Retry loading CRA')}</Button>
     </div>}
-    {!context && !error && <p className="m-0 text-sm text-muted-foreground" role="status">Loading CRA…</p>}
-    {context && !context.employees.length && <EmptyState title="No employee record linked">{audience === 'admin' ? 'Create an employment record in HR before filling a CRA.' : 'Ask HR to link your account to your employee record.'}</EmptyState>}
+    {!context && !error && <p className="m-0 text-sm text-muted-foreground" role="status">{t('Loading CRA…')}</p>}
+    {context && !context.employees.length && <EmptyState title={t('No employee record linked')}>{audience === 'admin' ? t('Create an employment record in HR before filling a CRA.') : t('Ask HR to link your account to your employee record.')}</EmptyState>}
     {context && employee && <>
       {!fixedEmployeeId && <Field className="max-w-xl gap-1.5">
-        <FieldLabel htmlFor="cra-employee">Employee</FieldLabel>
+        <FieldLabel htmlFor="cra-employee">{t('Employee')}</FieldLabel>
         <EmployeePicker employees={context.employees} selectedId={employeeId} onSelect={selectEmployee} />
       </Field>}
       <MonthEditor key={`${employeeId}:${month}`} employee={employee} month={month} months={monthChoices} onMonth={changeMonth} assignments={context.assignments} draftOwner={draftOwner} audience={audience} />
@@ -281,15 +282,15 @@ function EmployeePicker({ employees, selectedId, onSelect }: { employees: Employ
       id="cra-employee"
       type="search"
       role="combobox"
-      aria-label="Employee"
+      aria-label={t('Employee')}
       aria-autocomplete="list"
       aria-haspopup="listbox"
       aria-expanded={open}
       aria-controls="cra-employee-options"
       aria-activedescendant={open && results[highlight] ? `cra-employee-option-${results[highlight].id}` : undefined}
       autoComplete="off"
-      placeholder="Search employees…"
-      value={open ? query : selected ? `${selected.full_name} · ${selected.role || 'Employee'}` : ''}
+      placeholder={t('Search employees…')}
+      value={open ? query : selected ? `${selected.full_name} · ${selected.role || t('Employee')}` : ''}
       onFocus={() => { setQuery(''); setHighlight(0); setOpen(true); }}
       onChange={event => { setQuery(event.target.value); setHighlight(0); setOpen(true); }}
       onKeyDown={event => {
@@ -305,14 +306,14 @@ function EmployeePicker({ employees, selectedId, onSelect }: { employees: Employ
       }}
     />
     </InputGroup>
-    {open && <ul className="absolute inset-x-0 top-full z-30 m-0 mt-1 max-h-[min(320px,50vh)] list-none overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg" id="cra-employee-options" role="listbox" aria-label="Employees">
+    {open && <ul className="absolute inset-x-0 top-full z-30 m-0 mt-1 max-h-[min(320px,50vh)] list-none overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg" id="cra-employee-options" role="listbox" aria-label={t('Employees')}>
       {results.length ? results.map((employee, index) => <li key={employee.id}>
         <button id={`cra-employee-option-${employee.id}`} type="button" role="option" aria-selected={employee.id === selectedId}
           className={cn('flex min-h-11 w-full cursor-pointer flex-col items-start justify-center gap-0.5 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-selected:font-medium', index === highlight && 'bg-accent')}
           onPointerMove={() => setHighlight(index)} onClick={() => choose(employee.id)}>
-          <span>{employee.full_name}</span><small className="text-xs font-normal text-muted-foreground">{employee.role || 'Employee'} · Started {employee.start_date}</small>
+          <span>{employee.full_name}</span><small className="text-xs font-normal text-muted-foreground">{t('{role} · Started {date}', { role: employee.role || t('Employee'), date: employee.start_date })}</small>
         </button>
-      </li>) : <li className="px-3 py-2.5 text-xs text-muted-foreground" role="status">No employees match "{query}".</li>}
+      </li>) : <li className="px-3 py-2.5 text-xs text-muted-foreground" role="status">{t('No employees match "{query}".', { query })}</li>}
     </ul>}
   </div>;
 }
@@ -365,7 +366,7 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
   const invoiced = !!snapshot?.invoiced;
   const invoiceLocked = invoiced && audience === 'employee';
   const dirty = !!snapshot && JSON.stringify(entries) !== JSON.stringify(snapshot.entries);
-  const monthLabel = new Date(`${month}-01T12:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const monthLabel = formatDate(`${month}-01T12:00:00`, { month: 'long', year: 'numeric' });
   // Six-month window strip (design): the viewed month sits near the middle,
   // the round buttons slide the window. Remounts on month change re-center it.
   const monthIndex = months.indexOf(month);
@@ -400,7 +401,7 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
       if (cancelled) return;
       const draft = readDraft(draftKey);
       setSnapshot(result); setEntries(draft?.entries || result.entries); setVersion(draft?.version ?? result.version);
-      if (draft) setMessage(draft.version === result.version ? 'Unsaved draft restored from this browser.' : 'Your draft was restored, but another person has saved this month. Discard the draft and reload before editing.');
+      if (draft) setMessage(draft.version === result.version ? t('Unsaved draft restored from this browser.') : t('Your draft was restored, but another person has saved this month. Discard the draft and reload before editing.'));
     }).catch(error => { if (!cancelled) setError(errorMessage(error)); });
     return () => { cancelled = true; };
   }, [employee.id, month, draftKey, reload]);
@@ -507,15 +508,15 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
     .filter((assignment, index, all) => all.findIndex(item => item.project_id === assignment.project_id) === index);
   const monthProjects = employeeProjects.filter(assignment => days.some(day => day.day >= assignment.start_date && (!assignment.end_date || day.day <= assignment.end_date)));
   const defaultProject = monthProjects.find(assignment => ['active', 'confirmed'].includes(assignment.status)) ?? monthProjects[0];
-  const projectBrushes = employeeProjects.map(assignment => ({ value: `project:${assignment.project_id}` as ActivityValue, label: assignment.client_name, sub: `Client project · ${assignment.title}`, cls: 'client' }));
+  const projectBrushes = employeeProjects.map(assignment => ({ value: `project:${assignment.project_id}` as ActivityValue, label: assignment.client_name, sub: t('Client project · {title}', { title: assignment.title }), cls: 'client' }));
   const plainBrushes: { value: ActivityValue; label: string; sub: string; cls: string }[] = [
-    { value: 'internal', label: labels.internal, sub: 'Non-billable', cls: 'internal' },
+    { value: 'internal', label: labels.internal, sub: t('Non-billable'), cls: 'internal' },
     ...(freelance ? [
-      { value: 'unpaid_leave' as const, label: labels.unpaid_leave, sub: 'Not worked, not billed', cls: 'css' },
+      { value: 'unpaid_leave' as const, label: labels.unpaid_leave, sub: t('Not worked, not billed'), cls: 'css' },
     ] : [
-      { value: 'paid_leave' as const, label: labels.paid_leave, sub: 'Paid leave', cls: 'cp' },
-      { value: 'rtt' as const, label: labels.rtt, sub: 'Reduced working time', cls: 'rtt' },
-      { value: 'unpaid_leave' as const, label: labels.unpaid_leave, sub: 'Unpaid leave', cls: 'css' },
+      { value: 'paid_leave' as const, label: labels.paid_leave, sub: t('Paid leave'), cls: 'cp' },
+      { value: 'rtt' as const, label: labels.rtt, sub: t('Reduced working time'), cls: 'rtt' },
+      { value: 'unpaid_leave' as const, label: labels.unpaid_leave, sub: t('Unpaid leave'), cls: 'css' },
     ]),
   ];
 
@@ -553,9 +554,9 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
     }
     changeEntries(next);
     setSelected([]); anchorRef.current = null;
-    const plural = DURATIONS.find(item => item.id === duration)?.plural ?? 'days';
-    const units = applied === 1 ? plural.replace(/s$/, '') : plural;
-    setMessage(applied ? (value ? `${applied} ${units} set to ${label}${skipped ? ` · ${skipped} skipped (project not assigned on those dates)` : ''}.` : `${applied} ${units} cleared.`) : 'No days updated. The project is not assigned on the selected dates.');
+    const units = (DURATIONS.find(item => item.id === duration) ?? DURATIONS[0]).count(applied);
+    const skippedNote = skipped ? ` · ${tn(skipped, '{count} skipped (project not assigned on those dates)||one', '{count} skipped (project not assigned on those dates)||other')}` : '';
+    setMessage(applied ? (value ? t('{days} set to {label}{skipped}.', { days: units, label, skipped: skippedNote }) : t('{days} cleared.', { days: units })) : t('No days updated. The project is not assigned on the selected dates.'));
   }
   function selectEmpty() {
     const empty: string[] = [];
@@ -581,12 +582,14 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
       added++;
     }
     changeEntries(next);
-    setMessage(added ? `${added} empty working days filled with ${defaultProject.client_name} · ${defaultProject.title}. Existing entries were kept.` : 'No empty working days can take this project. Check assignment dates.');
+    setMessage(added ? t('{count} empty working days filled with {client} · {title}. Existing entries were kept.', { count: added, client: defaultProject.client_name, title: defaultProject.title }) : t('No empty working days can take this project. Check assignment dates.'));
   }
 
   const selectedSet = new Set(selected);
-  const unit = duration === 'full' ? 'day' : 'half-day';
-  const statusLabel = busy ? 'Saving…' : dirty ? draftStored ? 'Unsaved changes · draft kept in this browser' : 'Unsaved changes · save before leaving' : snapshot?.updated_at ? `Saved by ${snapshot.updated_by || 'your team'} on ${new Date(snapshot.updated_at).toLocaleString('en-GB')}` : 'No entries saved yet';
+  const selectedText = duration === 'full'
+    ? tn(selected.length, '{count} day selected', '{count} days selected')
+    : tn(selected.length, '{count} half-day selected', '{count} half-days selected');
+  const statusLabel = busy ? t('Saving…') : dirty ? draftStored ? t('Unsaved changes · draft kept in this browser') : t('Unsaved changes · save before leaving') : snapshot?.updated_at ? t('Saved by {name} on {date}', { name: snapshot.updated_by || t('your team'), date: new Date(snapshot.updated_at).toLocaleString(locale) }) : t('No entries saved yet');
   // The duration radios follow the radio-group keyboard pattern: arrows move
   // the choice (and never reach the window-level month shortcut).
   function durationKey(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
@@ -601,38 +604,38 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
   const gridColumns = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
   return <>
     <PageAlerts error={error} />
-    {!snapshot && !error && <p role="status" className="m-0 text-sm text-muted-foreground">Loading {monthLabel}…</p>}
-    {!snapshot && error && <Button variant="outline" className="self-start" onClick={discard}>Retry loading month</Button>}
+    {!snapshot && !error && <p role="status" className="m-0 text-sm text-muted-foreground">{t('Loading {month}…', { month: monthLabel })}</p>}
+    {!snapshot && error && <Button variant="outline" className="self-start" onClick={discard}>{t('Retry loading month')}</Button>}
     {snapshot && <>
       {invoiceLocked && <Alert>
         <Lock aria-hidden="true" />
-        <AlertDescription>This month has been invoiced and is locked. Ask an admin to change it.</AlertDescription>
+        <AlertDescription>{t('This month has been invoiced and is locked. Ask an admin to change it.')}</AlertDescription>
       </Alert>}
       {audience === 'admin' && <Suspense fallback={null}><CraInvoices employeeId={employee.id} month={month} entries={snapshot.entries} /></Suspense>}
 
-      <section className="flex items-center gap-2" aria-label="Months">
-        <Button variant="outline" size="icon" aria-label="Earlier months" disabled={windowStart <= 0 || busy} onClick={() => setWindowStart(value => value - 1)}><ChevronLeft aria-hidden="true" /></Button>
+      <section className="flex items-center gap-2" aria-label={t('Months')}>
+        <Button variant="outline" size="icon" aria-label={t('Earlier months')} disabled={windowStart <= 0 || busy} onClick={() => setWindowStart(value => value - 1)}><ChevronLeft aria-hidden="true" /></Button>
         <div className="grid min-w-0 flex-1 grid-cols-3 gap-1 @lg:grid-cols-6">
           {months.slice(windowStart, windowStart + MONTH_WINDOW).map((choice, index) => {
             const active = choice === month;
             const date = new Date(`${choice}-01T12:00:00`);
             const showYear = index === 0 || choice.endsWith('-01');
             const tally = active ? { filled, workdays: workdays.length } : monthTallies[choice];
-            const status = !tally || tally.filled === 0 ? '—' : tally.filled >= tally.workdays ? 'Complete' : `${fmtDays(tally.filled)} / ${tally.workdays}`;
+            const status = !tally || tally.filled === 0 ? '—' : tally.filled >= tally.workdays ? t('Complete') : `${fmtDays(tally.filled)} / ${tally.workdays}`;
             return <button key={choice} type="button"
               className={cn('flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 text-sm font-medium transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @lg:h-14', active && 'bg-foreground text-background hover:bg-foreground')}
-              aria-pressed={active} aria-label={`${date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}${status !== '—' ? `, ${status}` : ''}`} onClick={() => onMonth(choice)}>
-              <span className="max-w-full truncate">{date.toLocaleDateString('en-GB', { month: 'short' })}{showYear ? ` ${choice.slice(0, 4)}` : ''}</span>
+              aria-pressed={active} aria-label={`${formatDate(date, { month: 'long', year: 'numeric' })}${status !== '—' ? `, ${status}` : ''}`} onClick={() => onMonth(choice)}>
+              <span className="max-w-full truncate">{formatDate(date, { month: 'short' })}{showYear ? ` ${choice.slice(0, 4)}` : ''}</span>
               <span className={cn('max-w-full truncate text-xs font-normal', active ? 'text-background/65' : 'text-muted-foreground')}>{status}</span>
             </button>;
           })}
         </div>
-        <Button variant="outline" size="icon" aria-label="Later months" disabled={windowStart + MONTH_WINDOW >= months.length || busy} onClick={() => setWindowStart(value => value + 1)}><ChevronRight aria-hidden="true" /></Button>
+        <Button variant="outline" size="icon" aria-label={t('Later months')} disabled={windowStart + MONTH_WINDOW >= months.length || busy} onClick={() => setWindowStart(value => value + 1)}><ChevronRight aria-hidden="true" /></Button>
       </section>
 
-      <section className="flex flex-wrap items-center justify-between gap-3" aria-label="CRA toolbar">
-        <p className="m-0 text-sm text-muted-foreground">{workdays.length} working days{holidayCount ? ` · ${holidayCount} public ${holidayCount === 1 ? 'holiday' : 'holidays'}` : ''}{defaultProject ? ` · Default ${defaultProject.client_name} · ${defaultProject.title}` : ''}</p>
-        {defaultProject && remaining > 0 && !invoiceLocked && <Button variant="outline" disabled={busy} onClick={fillDefault}>Fill {fmtDays(remaining)} empty</Button>}
+      <section className="flex flex-wrap items-center justify-between gap-3" aria-label={t('CRA toolbar')}>
+        <p className="m-0 text-sm text-muted-foreground">{t('{count} working days', { count: workdays.length })}{holidayCount ? ` · ${tn(holidayCount, '{count} public holiday', '{count} public holidays')}` : ''}{defaultProject ? ` · ${t('Default {client} · {title}', { client: defaultProject.client_name, title: defaultProject.title })}` : ''}</p>
+        {defaultProject && remaining > 0 && !invoiceLocked && <Button variant="outline" disabled={busy} onClick={fillDefault}>{t('Fill {days} empty', { days: fmtDays(remaining) })}</Button>}
       </section>
 
       {/* Sticky save bar: Save/Discard stay reachable while scrolling the month,
@@ -642,35 +645,35 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
         <span className="mr-auto min-w-0 flex-[1_1_220px] text-[13px] leading-normal text-foreground [overflow-wrap:anywhere] empty:hidden" role="status">{message}</span>
         <span className="max-w-[340px] text-[13px] leading-normal text-muted-foreground [overflow-wrap:anywhere]" role="status">{statusLabel}</span>
         <div className="flex flex-wrap items-center gap-2">
-          {dirty && <Button variant="outline" disabled={busy} onClick={discard}><RefreshCw data-icon="inline-start" aria-hidden="true" />Discard</Button>}
-          <Button disabled={busy || !dirty || invoiceLocked} onClick={() => { if (invoiced) setConfirmInvoiced(true); else void save(); }}><Save data-icon="inline-start" aria-hidden="true" />{busy ? 'Saving…' : 'Save'}</Button>
+          {dirty && <Button variant="outline" disabled={busy} onClick={discard}><RefreshCw data-icon="inline-start" aria-hidden="true" />{t('Discard')}</Button>}
+          <Button disabled={busy || !dirty || invoiceLocked} onClick={() => { if (invoiced) setConfirmInvoiced(true); else void save(); }}><Save data-icon="inline-start" aria-hidden="true" />{busy ? t('Saving…') : t('Save')}</Button>
         </div>
       </div>
 
       <AlertDialog open={confirmInvoiced} onOpenChange={setConfirmInvoiced}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>This month is already invoiced</AlertDialogTitle>
-            <AlertDialogDescription>A validated invoice covers {monthLabel}. Saving changes the CRA only: the invoice will not be updated.</AlertDialogDescription>
+            <AlertDialogTitle>{t('This month is already invoiced')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('A validated invoice covers {month}. Saving changes the CRA only: the invoice will not be updated.', { month: monthLabel })}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { setConfirmInvoiced(false); void save(); }}>Save anyway</AlertDialogAction>
+            <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setConfirmInvoiced(false); void save(); }}>{t('Save anyway')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      <section className="flex flex-col gap-3" aria-label="Month summary">
+      <section className="flex flex-col gap-3" aria-label={t('Month summary')}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <div className="flex items-baseline gap-0.5">
             <span className="text-xl leading-none font-medium">{fmtDays(filled)}</span>
-            <span className="text-sm text-muted-foreground"> / {workdays.length} days filled{remaining ? '' : ' · Complete'}</span>
+            <span className="text-sm text-muted-foreground"> / {t('{total} days filled', { total: workdays.length })}{remaining ? '' : ` · ${t('Complete')}`}</span>
           </div>
           <div className="text-[13px] text-muted-foreground">
-            {noLeave ? breakdown : <>{balanceError ? `Solde indisponible · ${balanceError}` : `Solde CP ${fmtDays(cpLeft)} j · RTT ${fmtDays(rttLeft)} j`}{!balanceError && breakdown ? ` · ${breakdown}` : ''}</>}
+            {noLeave ? breakdown : <>{balanceError ? t('Solde indisponible · {error}', { error: balanceError }) : t('Solde CP {cp} j · RTT {rtt} j', { cp: fmtDays(cpLeft), rtt: fmtDays(rttLeft) })}{!balanceError && breakdown ? ` · ${breakdown}` : ''}</>}
           </div>
         </div>
-        <div role="progressbar" aria-label="Days filled" aria-valuemin={0} aria-valuemax={workdays.length} aria-valuenow={filled} className="h-0.5 overflow-hidden rounded-full bg-border">
+        <div role="progressbar" aria-label={t('Days filled')} aria-valuemin={0} aria-valuemax={workdays.length} aria-valuenow={filled} className="h-0.5 overflow-hidden rounded-full bg-border">
           <div className="h-full rounded-full bg-foreground transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${workdays.length ? Math.round((filled / workdays.length) * 100) : 0}%` }} />
         </div>
       </section>
@@ -678,29 +681,31 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
       {/* Side by side once the screen itself has room (≥ 48rem); the apply
           panel stacks under the calendar on narrow screens. */}
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_17rem] @5xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <section className={cn('flex min-w-0 flex-col gap-2', employee.id === highlight && 'bg-pivot/5 shadow-[inset_2px_0_0_var(--pivot)]')} aria-label="Calendar">
+        <section className={cn('flex min-w-0 flex-col gap-2', employee.id === highlight && 'bg-pivot/5 shadow-[inset_2px_0_0_var(--pivot)]')} aria-label={t('Calendar')}>
           <div className="grid gap-1.5 px-1 text-xs font-medium text-muted-foreground @lg:gap-2" style={gridColumns}>
-            <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div>
-            {weekends && <><div>Sat</div><div>Sun</div></>}
+            <div>{t('Mon')}</div><div>{t('Tue')}</div><div>{t('Wed')}</div><div>{t('Thu')}</div><div>{t('Fri')}</div>
+            {weekends && <><div>{t('Sat')}</div><div>{t('Sun')}</div></>}
           </div>
           <div className="grid gap-1.5 select-none @lg:gap-2" style={gridColumns} onPointerMove={dragMove}>
             {cells.map(cell => {
               if (cell.out) {
-                return <button key={cell.iso} type="button" className={cn(CELL, 'border-transparent')} disabled aria-label={`Activity for ${cell.iso}: outside this month`}><span className={cn(CELL_NUM, 'text-faint')}>{cell.num}</span></button>;
+                return <button key={cell.iso} type="button" className={cn(CELL, 'border-transparent')} disabled aria-label={t('Activity for {date}: outside this month', { date: cell.iso })}><span className={cn(CELL_NUM, 'text-faint')}>{cell.num}</span></button>;
               }
               if (cell.holiday) {
-                return <button key={cell.iso} type="button" className={cn(CELL, 'border-dashed')} disabled aria-label={`Activity for ${cell.iso}: public holiday`} title={cell.holiday}><span className={cn(CELL_NUM, 'text-faint')}>{cell.num}</span><span className="hidden truncate text-xs text-muted-foreground @lg:block">{cell.holiday}</span></button>;
+                return <button key={cell.iso} type="button" className={cn(CELL, 'border-dashed')} disabled aria-label={t('Activity for {date}: public holiday', { date: cell.iso })} title={cell.holiday}><span className={cn(CELL_NUM, 'text-faint')}>{cell.num}</span><span className="hidden truncate text-xs text-muted-foreground @lg:block">{cell.holiday}</span></button>;
               }
               const halves = dayHalves(entries, cell.iso);
               const whole = halves.am === halves.pm;
               const has = !!(halves.am || halves.pm);
-              const aria = `Activity for ${cell.iso}: ${whole ? `${activityName(halves.am, employeeProjects, labels)}, full day` : `morning ${activityName(halves.am, employeeProjects, labels)}, afternoon ${activityName(halves.pm, employeeProjects, labels)}`}`;
+              const aria = whole
+                ? t('Activity for {date}: {activity}, full day', { date: cell.iso, activity: activityName(halves.am, employeeProjects, labels) })
+                : t('Activity for {date}: morning {am}, afternoon {pm}', { date: cell.iso, am: activityName(halves.am, employeeProjects, labels), pm: activityName(halves.pm, employeeProjects, labels) });
               const lines: { key: string; tag: string; text: string; cls: Activity }[] = [];
               if (whole) {
                 if (halves.am) lines.push({ key: 'day', tag: '', text: activityLabel(halves.am, employeeProjects, labels), cls: activityClass(halves.am) });
               } else {
-                if (halves.am) lines.push({ key: 'am', tag: 'AM', text: activityLabel(halves.am, employeeProjects, labels), cls: activityClass(halves.am) });
-                if (halves.pm) lines.push({ key: 'pm', tag: 'PM', text: activityLabel(halves.pm, employeeProjects, labels), cls: activityClass(halves.pm) });
+                if (halves.am) lines.push({ key: 'am', tag: t('AM'), text: activityLabel(halves.am, employeeProjects, labels), cls: activityClass(halves.am) });
+                if (halves.pm) lines.push({ key: 'pm', tag: t('PM'), text: activityLabel(halves.pm, employeeProjects, labels), cls: activityClass(halves.pm) });
               }
               const isSelected = selectedSet.has(cell.iso);
               return <button key={cell.iso} type="button"
@@ -711,7 +716,7 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
                 disabled={cell.locked || busy || invoiceLocked}
                 aria-pressed={isSelected}
                 aria-label={aria}
-                title={!withinEmployment(employee, cell.iso) ? 'Outside employment period' : undefined}
+                title={!withinEmployment(employee, cell.iso) ? t('Outside employment period') : undefined}
                 data-day={cell.iso}
                 onPointerDown={event => pressDay(cell.iso, event)}
                 onClick={event => { if (event.detail === 0) keyToggle(cell.iso); }}>
@@ -725,17 +730,17 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
               </button>;
             })}
           </div>
-          {invalidDays.length > 0 && <p className="m-0 mt-2 px-1 text-[13px] leading-relaxed text-destructive">{invalidDays.length} {invalidDays.length === 1 ? 'entry' : 'entries'} use a project that is no longer assigned ({invalidDays.map(entry => entry.day).join(', ')}). Choose a current assignment or another activity before saving.</p>}
+          {invalidDays.length > 0 && <p className="m-0 mt-2 px-1 text-[13px] leading-relaxed text-destructive">{tn(invalidDays.length, '{count} entry uses a project that is no longer assigned ({days}). Choose a current assignment or another activity before saving.', '{count} entries use a project that is no longer assigned ({days}). Choose a current assignment or another activity before saving.', { days: invalidDays.map(entry => entry.day).join(', ') })}</p>}
         </section>
 
-        <aside className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-4" aria-label="Apply to selected days">
+        <aside className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-4" aria-label={t('Apply to selected days')}>
           <div className="flex items-baseline justify-between gap-3">
-            <span className="text-sm font-medium">{selected.length ? `${selected.length} ${unit}${selected.length === 1 ? '' : 's'} selected` : 'Select days to fill'}</span>
+            <span className="text-sm font-medium">{selected.length ? selectedText : t('Select days to fill')}</span>
             {selected.length
-              ? <Button variant="link" size="sm" className="h-auto px-0 text-muted-foreground" onClick={() => { setSelected([]); anchorRef.current = null; }}>Clear</Button>
-              : <Button variant="link" size="sm" className="h-auto px-0 text-muted-foreground" onClick={selectEmpty}>Select empty</Button>}
+              ? <Button variant="link" size="sm" className="h-auto px-0 text-muted-foreground" onClick={() => { setSelected([]); anchorRef.current = null; }}>{t('Clear')}</Button>
+              : <Button variant="link" size="sm" className="h-auto px-0 text-muted-foreground" onClick={selectEmpty}>{t('Select empty')}</Button>}
           </div>
-          <div className={SEG_TRACK} role="radiogroup" aria-label="Duration">
+          <div className={SEG_TRACK} role="radiogroup" aria-label={t('Duration')}>
             {DURATIONS.map((item, index) => <button key={item.id} type="button" role="radio" aria-checked={duration === item.id} tabIndex={duration === item.id ? 0 : -1} className={SEG_ITEM} onClick={() => setDuration(item.id)} onKeyDown={event => durationKey(event, index)}>{item.name}</button>)}
           </div>
           <div className={cn('flex flex-col transition-opacity', !selected.length && 'opacity-40')}>
@@ -745,13 +750,13 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
                 <span className="truncate text-sm font-medium">{brush.label}</span>
                 <span className="truncate text-xs text-muted-foreground">{brush.sub}</span>
               </span>
-              <span className="flex-none text-xs text-muted-foreground">{valueCounts.get(brush.value) ? `${fmtDays(valueCounts.get(brush.value)!)} d` : ''}</span>
+              <span className="flex-none text-xs text-muted-foreground">{valueCounts.get(brush.value) ? t('{days} d', { days: fmtDays(valueCounts.get(brush.value)!) }) : ''}</span>
             </button>)}
-            <button type="button" className={cn(BRUSH, 'min-h-11 text-[13px] text-muted-foreground enabled:hover:bg-transparent enabled:hover:text-foreground')} disabled={!selected.length || busy || invoiceLocked} onClick={() => applyBrush('', 'Clear entries')}>Clear entries</button>
+            <button type="button" className={cn(BRUSH, 'min-h-11 text-[13px] text-muted-foreground enabled:hover:bg-transparent enabled:hover:text-foreground')} disabled={!selected.length || busy || invoiceLocked} onClick={() => applyBrush('', t('Clear entries'))}>{t('Clear entries')}</button>
           </div>
-          <div className={SEG_TRACK} role="group" aria-label="Days shown">
-            <button type="button" aria-pressed={!weekends} className={SEG_ITEM} onClick={() => setWeekends(false)}>Mon–Fri</button>
-            <button type="button" aria-pressed={weekends} className={SEG_ITEM} onClick={() => setWeekends(true)}>Mon–Sun</button>
+          <div className={SEG_TRACK} role="group" aria-label={t('Days shown')}>
+            <button type="button" aria-pressed={!weekends} className={SEG_ITEM} onClick={() => setWeekends(false)}>{t('Mon–Fri')}</button>
+            <button type="button" aria-pressed={weekends} className={SEG_ITEM} onClick={() => setWeekends(true)}>{t('Mon–Sun')}</button>
           </div>
         </aside>
       </div>

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { Check, ExternalLink, FileText, TriangleAlert } from 'lucide-react';
 import { Button } from '@quicksort-sas/ui';
 import { db } from '@quicksort/hr-db';
+import { t, tn } from '@quicksort/i18n';
 import { linkButton } from '../ui';
 import { useInvoicingApi } from '../sales/invoicing/api';
 import { InvoiceDraftPanel } from '../sales/invoicing/InvoiceDraftPanel';
@@ -46,13 +47,13 @@ function craDays(entries: Entry[], projectId: string | null): number {
 function DaysCheck({ invoice, entries }: { invoice: CraInvoice; entries: Entry[] }) {
   const billed = invoicedDays(invoice);
   const worked = craDays(entries, invoice.project_id);
-  if (billed === null) return <span className="text-muted-foreground">{fmtDays(worked)} CRA days · no day lines on the invoice</span>;
+  if (billed === null) return <span className="text-muted-foreground">{t('{days} CRA days · no day lines on the invoice', { days: fmtDays(worked) })}</span>;
   // Compare in half-days so 0.1 float noise never reads as a mismatch.
   if (Math.round(billed * 2) === Math.round(worked * 2)) return <span className="inline-flex items-center gap-1 text-success">
-    <Check aria-hidden="true" className="size-4" />{fmtDays(billed)} days, matches the CRA
+    <Check aria-hidden="true" className="size-4" />{t('{days} days, matches the CRA', { days: fmtDays(billed) })}
   </span>;
   return <span className="inline-flex items-center gap-1 text-warning">
-    <TriangleAlert aria-hidden="true" className="size-4" />{fmtDays(billed)} days invoiced, {fmtDays(worked)} in the CRA
+    <TriangleAlert aria-hidden="true" className="size-4" />{t('{billed} days invoiced, {worked} in the CRA', { billed: fmtDays(billed), worked: fmtDays(worked) })}
   </span>;
 }
 
@@ -88,22 +89,22 @@ export default function CraInvoices({ employeeId, month, entries }: { employeeId
   }, [load, tick]);
 
   if (!invoices.length) return null;
-  return <section className="flex flex-col gap-2 rounded-lg border border-border px-4 py-3" aria-label="Invoices for this month">
-    <h3 className="m-0 text-sm font-medium">{invoices.length === 1 ? 'Invoice' : 'Invoices'} for this month</h3>
+  return <section className="flex flex-col gap-2 rounded-lg border border-border px-4 py-3" aria-label={t('Invoices for this month')}>
+    <h3 className="m-0 text-sm font-medium">{tn(invoices.length, 'Invoice for this month', 'Invoices for this month')}</h3>
     <ul className="m-0 flex list-none flex-col gap-1 p-0">
       {invoices.map(invoice => <li key={invoice.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <FileText aria-hidden="true" className="size-4 text-muted-foreground" />
-        <span className="font-medium">{invoice.number || 'Draft'}</span>
+        <span className="font-medium">{invoice.number || t('Draft||invoice')}</span>
         <InvoiceStatusBadge label={invoiceRowLabel(invoice)} />
         {invoice.sales_projects?.title && <span className="text-muted-foreground">{invoice.sales_projects.title}</span>}
         {invoice.issue_date && <span className="text-muted-foreground">{shortDate(invoice.issue_date)}</span>}
-        <span className="tabular-nums">{money(invoice.total_ht, invoice.currency)} HT</span>
+        <span className="tabular-nums">{t('{amount} HT', { amount: money(invoice.total_ht, invoice.currency) })}</span>
         <DaysCheck invoice={invoice} entries={entries} />
         <span className="ml-auto flex items-center gap-1">
           {invoice.invoice_url && <a className={linkButton({ variant: 'ghost', size: 'sm' })} href={invoice.invoice_url} target="_blank" rel="noreferrer">
             <ExternalLink data-icon="inline-start" aria-hidden="true" />{providerName(invoice.provider)}
           </a>}
-          <Button variant="outline" size="sm" onClick={() => setOpen(invoice.id)}>Open</Button>
+          <Button variant="outline" size="sm" onClick={() => setOpen(invoice.id)}>{t('Open||verb')}</Button>
         </span>
       </li>)}
     </ul>

@@ -3,6 +3,7 @@
  * comparison goes through atNoon so the time of day (midnight cells vs noon
  * bounds) never shifts a day in or out of the allowed range.
  */
+import { lang, locale, t } from "@quicksort/i18n";
 
 export function toISO(d: Date): string {
   const y = d.getFullYear();
@@ -36,3 +37,34 @@ export function isOutOfRange(day: Date, min: Date | null, max: Date | null): boo
   const d = atNoon(day);
   return (min !== null && d < atNoon(min)) || (max !== null && d > atNoon(max));
 }
+
+const capitalize = (s: string) => s.charAt(0).toLocaleUpperCase(locale) + s.slice(1);
+
+/**
+ * Month captions and weekday headers in the page's language. English keeps
+ * the calendar's own defaults ("December 2026", "Mo"); French reads
+ * "Décembre 2026", "Lu".
+ */
+export const calendarFormatters =
+  lang === "fr"
+    ? {
+        formatCaption: (month: Date) => capitalize(month.toLocaleDateString(locale, { month: "long", year: "numeric" })),
+        formatWeekdayName: (weekday: Date) =>
+          capitalize(weekday.toLocaleDateString(locale, { weekday: "short" }).replace(".", "").slice(0, 2)),
+      }
+    : undefined;
+
+/** The calendar's screen-reader labels in the page's language. */
+export const calendarLabels = {
+  labelNext: () => t("Go to the Next Month"),
+  labelPrevious: () => t("Go to the Previous Month"),
+  ...(lang === "fr"
+    ? {
+        labelDayButton: (date: Date, modifiers: { today?: boolean; selected?: boolean }) => {
+          const day = date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+          const label = modifiers.today ? t("Today, {date}", { date: day }) : day;
+          return modifiers.selected ? t("{date}, selected", { date: label }) : label;
+        },
+      }
+    : {}),
+};

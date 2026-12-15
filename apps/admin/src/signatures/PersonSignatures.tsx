@@ -26,6 +26,7 @@ import {
 } from "@quicksort-sas/ui";
 import { formatDay, loadDocumentTypes, loadOwnerDocuments, previewDocument } from "../documents/client";
 import { PageAlerts } from "../ui";
+import { t } from "@quicksort/i18n";
 import {
   postSignatures,
   SIGNER_LABELS,
@@ -39,20 +40,20 @@ import {
 
 /** Custom PDFs travel base64-encoded in a JSON body, under Vercel's ~4.5 MB request cap. */
 const MAX_CUSTOM_PDF_BYTES = 3 * 1024 * 1024;
-const TOO_LARGE = "This PDF is larger than 3 MB. Compress it, or send it from Youtrust directly.";
+const TOO_LARGE = t("This PDF is larger than 3 MB. Compress it, or send it from Youtrust directly.");
 /** Hiring requires one of these; an application only sends contracts. */
 const HIRING_CONTRACT_TYPES = ["EMPLOYMENT_CONTRACT", "FREELANCE_CONTRACT"];
 
 const STATUS: Record<RequestStatus, { label: string; variant: "default" | "secondary" | "outline" | "success" | "warning" | "destructive" }> = {
-  draft: { label: "Draft", variant: "outline" },
-  sending: { label: "Sending", variant: "warning" },
-  sent: { label: "Sent", variant: "warning" },
-  signed_by_person: { label: "Signed by person", variant: "warning" },
-  completed: { label: "Signed", variant: "success" },
-  declined: { label: "Declined", variant: "destructive" },
-  expired: { label: "Expired", variant: "secondary" },
-  cancelled: { label: "Cancelled", variant: "secondary" },
-  error: { label: "Error", variant: "destructive" },
+  draft: { label: t("Draft||signature"), variant: "outline" },
+  sending: { label: t("Sending||signature"), variant: "warning" },
+  sent: { label: t("Sent||signature"), variant: "warning" },
+  signed_by_person: { label: t("Signed by person"), variant: "warning" },
+  completed: { label: t("Signed||signature"), variant: "success" },
+  declined: { label: t("Declined||signature"), variant: "destructive" },
+  expired: { label: t("Expired||signature"), variant: "secondary" },
+  cancelled: { label: t("Cancelled||signature"), variant: "secondary" },
+  error: { label: t("Error||signature"), variant: "destructive" },
 };
 const CANCELLABLE: RequestStatus[] = ["draft", "sending", "sent", "signed_by_person", "error"];
 
@@ -92,7 +93,7 @@ export function PersonSignatures({
     setRequests(null);
     reload().catch((e) => {
       setRequests([]);
-      setError(errorText(e, "Could not load the signature requests."));
+      setError(errorText(e, t("Could not load the signature requests.")));
     });
   }, [reload]);
 
@@ -105,7 +106,7 @@ export function PersonSignatures({
       await reload();
       setMessage(done);
     } catch (e) {
-      setError(errorText(e, "The signature request failed."));
+      setError(errorText(e, t("The signature request failed.")));
       // A failed action may still have changed the row (e.g. a new error message).
       await reload().catch(() => undefined);
     } finally {
@@ -119,7 +120,7 @@ export function PersonSignatures({
     try {
       await previewDocument({ id: row.signed_document_id, file_name: `${row.title}.pdf` });
     } catch (e) {
-      setError(errorText(e, "Could not open the signed document."));
+      setError(errorText(e, t("Could not open the signed document.")));
     }
   }
 
@@ -129,24 +130,24 @@ export function PersonSignatures({
       <AlertDialog open={!!confirmCancel} onOpenChange={(open) => !open && setConfirmCancel(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel “{confirmCancel?.title}”?</AlertDialogTitle>
+            <AlertDialogTitle>{t("Cancel “{title}”?", { title: confirmCancel?.title })}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmCancel?.youtrust_request_id && confirmCancel.status !== "error"
-                ? "The request is withdrawn in Youtrust, and the signers can no longer sign it."
-                : "The request is closed. Nothing has been signed."}
+                ? t("The request is withdrawn in Youtrust, and the signers can no longer sign it.")
+                : t("The request is closed. Nothing has been signed.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogCancel>{t("Keep it")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
                 const row = confirmCancel;
                 setConfirmCancel(null);
-                if (row) void act(row, "cancel", "Signature request cancelled.");
+                if (row) void act(row, "cancel", t("Signature request cancelled."));
               }}
             >
-              Cancel request
+              {t("Cancel request")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -154,17 +155,17 @@ export function PersonSignatures({
 
       {requests === null ? (
         <p role="status" className="m-0 text-[13px] text-muted-foreground">
-          Loading signature requests…
+          {t("Loading signature requests…")}
         </p>
       ) : requests.length ? (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Document</TableHead>
-              <TableHead>Sent</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead>{t("Document")}</TableHead>
+              <TableHead>{t("Sent||column")}</TableHead>
+              <TableHead>{t("Status")}</TableHead>
               <TableHead className="text-right">
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">{t("Actions")}</span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -182,7 +183,7 @@ export function PersonSignatures({
                     {row.error && <div className={`text-xs ${filed ? "text-muted-foreground" : "text-destructive"}`}>{row.error}</div>}
                   </TableCell>
                   <TableCell className="text-[13px] text-muted-foreground">
-                    {row.status === "draft" ? "Not sent" : formatDay(row.created_at.slice(0, 10))}
+                    {row.status === "draft" ? t("Not sent") : formatDay(row.created_at.slice(0, 10))}
                   </TableCell>
                   <TableCell>
                     <Badge variant={STATUS[row.status]?.variant ?? "secondary"}>{STATUS[row.status]?.label ?? row.status}</Badge>
@@ -191,22 +192,22 @@ export function PersonSignatures({
                     <div className="flex flex-wrap justify-end gap-1">
                       {signed && (
                         <Button variant="outline" size="xs" onClick={() => void openSigned(row)}>
-                          Open signed document
+                          {t("Open signed document")}
                         </Button>
                       )}
                       {canRefresh && (
-                        <Button variant="ghost" size="xs" disabled={busy} onClick={() => void act(row, "refresh", "Status refreshed from Youtrust.")}>
-                          Refresh
+                        <Button variant="ghost" size="xs" disabled={busy} onClick={() => void act(row, "refresh", t("Status refreshed from Youtrust."))}>
+                          {t("Refresh")}
                         </Button>
                       )}
                       {row.status === "error" && (
-                        <Button variant="ghost" size="xs" disabled={busy} onClick={() => void act(row, "send", "Sent again for signature.")}>
-                          Send again
+                        <Button variant="ghost" size="xs" disabled={busy} onClick={() => void act(row, "send", t("Sent again for signature."))}>
+                          {t("Send again")}
                         </Button>
                       )}
                       {CANCELLABLE.includes(row.status) && (
                         <Button variant="ghost" size="xs" className="text-destructive" disabled={busy} onClick={() => setConfirmCancel(row)}>
-                          Cancel
+                          {t("Cancel")}
                         </Button>
                       )}
                     </div>
@@ -217,7 +218,7 @@ export function PersonSignatures({
           </TableBody>
         </Table>
       ) : (
-        <p className="m-0 text-[13px] text-muted-foreground">No signature requests yet.</p>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("No signature requests yet.")}</p>
       )}
 
       {composing ? (
@@ -228,7 +229,7 @@ export function PersonSignatures({
           onClose={() => setComposing(false)}
           onSent={(email) => {
             setComposing(false);
-            setMessage(email ? `Sent to ${email} for signature.` : "Sent for signature.");
+            setMessage(email ? t("Sent to {email} for signature.", { email }) : t("Sent for signature."));
             void reload().catch(() => undefined);
           }}
         />
@@ -243,7 +244,7 @@ export function PersonSignatures({
               setComposing(true);
             }}
           >
-            Send for signature
+            {t("Send for signature")}
           </Button>
         </div>
       )}
@@ -257,7 +258,7 @@ function base64Of(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
-    reader.onerror = () => reject(new Error("Could not read the PDF."));
+    reader.onerror = () => reject(new Error(t("Could not read the PDF.")));
     reader.readAsDataURL(file);
   });
 }
@@ -299,11 +300,11 @@ function SendPanel({
   useEffect(() => {
     const offered = (code: string) => !applicationId || HIRING_CONTRACT_TYPES.includes(code);
     postSignatures<{ templates: SignatureTemplate[] }>({ action: "list-templates" }).then(
-      (r) => setTemplates(r.templates.filter((t) => t.active && offered(t.type_code))),
-      (e) => setError(errorText(e, "Could not load the templates.")),
+      (r) => setTemplates(r.templates.filter((tpl) => tpl.active && offered(tpl.type_code))),
+      (e) => setError(errorText(e, t("Could not load the templates."))),
     );
     loadDocumentTypes().then(
-      (all) => setTypes(all.filter((t) => t.owner_kinds.includes("person") && offered(t.code))),
+      (all) => setTypes(all.filter((tpl) => tpl.owner_kinds.includes("person") && offered(tpl.code))),
       () => setTypes([]),
     );
     loadOwnerDocuments({ kind: "person", id: personId }).then(setDocuments, () => setDocuments([]));
@@ -313,7 +314,7 @@ function SendPanel({
   useEffect(() => () => { if (draft) URL.revokeObjectURL(draft.pdfUrl); }, [draft]);
 
   const custom = choice === "custom";
-  const template = templates.find((t) => t.id === choice);
+  const template = templates.find((tpl) => tpl.id === choice);
   const typeCode = custom ? customType : template?.type_code || "";
   const replaceable = useMemo(
     () => documents.filter((d) => d.status === "active" && d.type_code === typeCode),
@@ -348,7 +349,7 @@ function SendPanel({
           await discardDraft();
         } catch (e) {
           // Keep the current choice: its draft is still live.
-          setError(errorText(e, "Could not discard the current preview."));
+          setError(errorText(e, t("Could not discard the current preview.")));
           return;
         }
       }
@@ -370,7 +371,7 @@ function SendPanel({
       setFields(prepared.fields);
       setSigners(prepared.signers);
     } catch (e) {
-      setError(errorText(e, "Could not prepare the template."));
+      setError(errorText(e, t("Could not prepare the template.")));
     } finally {
       setBusy("");
     }
@@ -413,7 +414,7 @@ function SendPanel({
       setDraft({ requestId: result.request.id, previewUrl: result.previewUrl, pdfUrl });
       setStale(false);
     } catch (e) {
-      setError(errorText(e, "Could not build the preview."));
+      setError(errorText(e, t("Could not build the preview.")));
     } finally {
       setBusy("");
     }
@@ -427,7 +428,7 @@ function SendPanel({
       await postSignatures({ action: "send", requestId: draft.requestId });
       onSent(person?.email || "");
     } catch (e) {
-      setError(errorText(e, "Could not send the request."));
+      setError(errorText(e, t("Could not send the request.")));
       setBusy("");
     }
   }
@@ -439,7 +440,7 @@ function SendPanel({
       await discardDraft();
       onClose();
     } catch (e) {
-      setError(errorText(e, "Could not discard the draft."));
+      setError(errorText(e, t("Could not discard the draft.")));
       setBusy("");
     }
   }
@@ -454,45 +455,45 @@ function SendPanel({
   };
 
   return (
-    <section aria-label="Send for signature" className="flex flex-col gap-5 rounded-lg border border-border p-4">
+    <section aria-label={t("Send for signature")} className="flex flex-col gap-5 rounded-lg border border-border p-4">
       <PageAlerts error={error} />
-      <Step n={1} title="Document">
+      <Step n={1} title={t("Document")}>
         <Field>
-          <FieldLabel htmlFor="signature-template">Template</FieldLabel>
+          <FieldLabel htmlFor="signature-template">{t("Template")}</FieldLabel>
           <NativeSelect id="signature-template" value={choice} disabled={!!busy} onChange={(e) => void choose(e.target.value)}>
-            <NativeSelectOption value="">Choose a template</NativeSelectOption>
-            {templates.map((t) => (
-              <NativeSelectOption key={t.id} value={t.id}>
-                {t.name}
+            <NativeSelectOption value="">{t("Choose a template")}</NativeSelectOption>
+            {templates.map((tpl) => (
+              <NativeSelectOption key={tpl.id} value={tpl.id}>
+                {tpl.name}
               </NativeSelectOption>
             ))}
-            <NativeSelectOption value="custom">Custom PDF</NativeSelectOption>
+            <NativeSelectOption value="custom">{t("Custom PDF")}</NativeSelectOption>
           </NativeSelect>
         </Field>
         {custom && (
           <div className="grid gap-4 md:grid-cols-2">
             <Field className="md:col-span-2">
-              <FieldLabel htmlFor="signature-pdf">PDF file</FieldLabel>
+              <FieldLabel htmlFor="signature-pdf">{t("PDF file")}</FieldLabel>
               <Input id="signature-pdf" type="file" accept="application/pdf" onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
-              <FieldDescription>Up to 3 MB.</FieldDescription>
+              <FieldDescription>{t("Up to 3 MB.")}</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="signature-title">Title</FieldLabel>
+              <FieldLabel htmlFor="signature-title">{t("Title")}</FieldLabel>
               <Input id="signature-title" value={title} onChange={(e) => { edited(); setTitle(e.target.value); }} required />
             </Field>
             <Field>
-              <FieldLabel htmlFor="signature-type">Document type</FieldLabel>
+              <FieldLabel htmlFor="signature-type">{t("Document type")}</FieldLabel>
               <NativeSelect id="signature-type" value={customType} onChange={(e) => { edited(); setCustomType(e.target.value); setSupersedes(""); }}>
-                <NativeSelectOption value="">Choose a type</NativeSelectOption>
-                {types.map((t) => (
-                  <NativeSelectOption key={t.code} value={t.code}>
-                    {t.label}
+                <NativeSelectOption value="">{t("Choose a type")}</NativeSelectOption>
+                {types.map((tpl) => (
+                  <NativeSelectOption key={tpl.code} value={tpl.code}>
+                    {tpl.label}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </Field>
             <Field>
-              <FieldLabel htmlFor="signature-signers">Signers</FieldLabel>
+              <FieldLabel htmlFor="signature-signers">{t("Signers")}</FieldLabel>
               <NativeSelect id="signature-signers" value={customSigners} onChange={(e) => { edited(); setCustomSigners(e.target.value as SignerKind); }}>
                 {(Object.keys(SIGNER_LABELS) as SignerKind[]).map((kind) => (
                   <NativeSelectOption key={kind} value={kind}>
@@ -507,12 +508,12 @@ function SendPanel({
 
       {busy === "prepare" && (
         <p role="status" className="m-0 text-[13px] text-muted-foreground">
-          Reading the template…
+          {t("Reading the template…")}
         </p>
       )}
 
       {choice && busy !== "prepare" && (custom || !!fields) && (
-        <Step n={2} title="Values">
+        <Step n={2} title={t("Values")}>
           {!!fields?.length && (
             <div className="grid gap-4 md:grid-cols-2">
               {fields.map((f) => (
@@ -527,7 +528,7 @@ function SendPanel({
                     aria-invalid={!f.value.trim() || undefined}
                     onChange={(e) => setField(f.name, e.target.value)}
                   />
-                  {!f.known && <FieldDescription>Not on the record. Fill it in.</FieldDescription>}
+                  {!f.known && <FieldDescription>{t("Not on the record. Fill it in.")}</FieldDescription>}
                 </Field>
               ))}
             </div>
@@ -536,53 +537,53 @@ function SendPanel({
             {personSigns && (
               <>
                 <Field>
-                  <FieldLabel htmlFor="signature-signer-name">Signer name</FieldLabel>
+                  <FieldLabel htmlFor="signature-signer-name">{t("Signer name")}</FieldLabel>
                   <Input id="signature-signer-name" value={person?.name || ""} onChange={(e) => setPerson({ name: e.target.value })} required />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="signature-signer-email">Signer email</FieldLabel>
+                  <FieldLabel htmlFor="signature-signer-email">{t("Signer email")}</FieldLabel>
                   <Input id="signature-signer-email" type="email" value={person?.email || ""} onChange={(e) => setPerson({ email: e.target.value })} required />
                 </Field>
               </>
             )}
             <Field className={personSigns ? "md:col-span-2" : undefined}>
-              <FieldLabel htmlFor="signature-replaces">Replaces</FieldLabel>
+              <FieldLabel htmlFor="signature-replaces">{t("Replaces")}</FieldLabel>
               <NativeSelect id="signature-replaces" value={supersedes} onChange={(e) => { edited(); setSupersedes(e.target.value); }}>
-                <NativeSelectOption value="">Nothing</NativeSelectOption>
+                <NativeSelectOption value="">{t("Nothing")}</NativeSelectOption>
                 {replaceable.map((d) => (
                   <NativeSelectOption key={d.id} value={d.id}>
                     {d.title || d.file_name}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
-              <FieldDescription>Once signed, the new copy supersedes this document.</FieldDescription>
+              <FieldDescription>{t("Once signed, the new copy supersedes this document.")}</FieldDescription>
             </Field>
           </div>
           {(quicksort || (custom && customSigners !== "person")) && (
             <p className="m-0 text-[13px] text-muted-foreground">
-              {quicksort ? `Then ${quicksort.name || "the Quicksort signatory"} signs for Quicksort.` : "Then the Quicksort signatory signs."}
+              {quicksort ? (quicksort.name ? t("Then {name} signs for Quicksort.", { name: quicksort.name }) : t("Then the Quicksort signatory signs for Quicksort.")) : t("Then the Quicksort signatory signs.")}
             </p>
           )}
         </Step>
       )}
 
       {choice && (
-        <Step n={3} title="Preview">
+        <Step n={3} title={t("Preview")}>
           <div>
             <Button variant="outline" disabled={!complete || !!busy} onClick={() => void buildPreview()}>
-              {busy === "preview" ? "Building…" : draft ? "Build preview again" : "Build preview"}
+              {busy === "preview" ? t("Building…") : draft ? t("Build preview again") : t("Build preview")}
             </Button>
           </div>
           {draft && (
             <div className="flex flex-col gap-2">
-              <object type="application/pdf" data={draft.pdfUrl} aria-label="Preview of the PDF to sign" className="h-[32rem] w-full rounded-md border border-border">
-                <p className="m-0 p-4 text-[13px] text-muted-foreground">This browser can't show the PDF here. Open it in Drive.</p>
+              <object type="application/pdf" data={draft.pdfUrl} aria-label={t("Preview of the PDF to sign")} className="h-[32rem] w-full rounded-md border border-border">
+                <p className="m-0 p-4 text-[13px] text-muted-foreground">{t("This browser can't show the PDF here. Open it in Drive.")}</p>
               </object>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
                 <a href={draft.previewUrl} target="_blank" rel="noreferrer" className="underline">
-                  Open in Drive
+                  {t("Open in Drive")}
                 </a>
-                {stale && <span className="text-muted-foreground">Values changed. Build the preview again before sending.</span>}
+                {stale && <span className="text-muted-foreground">{t("Values changed. Build the preview again before sending.")}</span>}
               </div>
             </div>
           )}
@@ -591,10 +592,10 @@ function SendPanel({
 
       <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
         <Button variant="ghost" disabled={!!busy} onClick={() => void discard()}>
-          {busy === "discard" ? "Discarding…" : "Discard"}
+          {busy === "discard" ? t("Discarding…") : t("Discard")}
         </Button>
         <Button variant="pivot" disabled={!complete || !draft || stale || !!busy} onClick={() => void send()}>
-          {busy === "send" ? "Sending…" : "Send for signature"}
+          {busy === "send" ? t("Sending…") : t("Send for signature")}
         </Button>
       </div>
     </section>

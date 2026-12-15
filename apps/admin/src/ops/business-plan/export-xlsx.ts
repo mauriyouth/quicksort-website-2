@@ -8,6 +8,7 @@
  * hypotheses the forecast months were computed from.
  */
 import { strToU8, zipSync } from "fflate";
+import { formatDate, t, tn } from "@quicksort/i18n";
 import { MONTH_NAMES, planRows, type Hypotheses, type HypothesisKey, type PlanResult, type PlanRow, type RowKind } from "./model.ts";
 import { plRows, type ClientMargin, type ClientMargins, type MarginCell, type PlResult } from "./pl.ts";
 
@@ -203,7 +204,7 @@ export type ExportYear = {
 
 /** The monthly P&L grid of one year, as on screen. */
 function gridSheet({ year, plan }: ExportYear): Sheet {
-  return monthlySheet(`Business plan ${year}`, `Business plan ${year} · € HT`, year, plan.actual, planRows(plan), (r) => r.values === plan.series.cons);
+  return monthlySheet(t("Business plan {year}", { year }), t("Business plan {year} · € excl. VAT", { year }), year, plan.actual, planRows(plan), (r) => r.values === plan.series.cons);
 }
 
 /** A monthly grid: header, Réel / Prévisionnel status, one row per plan row. */
@@ -212,10 +213,10 @@ function monthlySheet(name: string, title: string, year: number, actual: boolean
   const header: Cell[] = [{ v: title, s: HEAD.label }];
   const status: Cell[] = [{ v: "", s: STATUS.blank }];
   for (let m = 0; m < months; m++) {
-    header.push({ v: `${MONTH_NAMES[m]} ${year}`, s: HEAD.col });
-    status.push(actual[m] ? { v: "Réel", s: STATUS.actual } : { v: "Prévisionnel", s: STATUS.forecast });
+    header.push({ v: t("{month} {year}", { month: MONTH_NAMES[m], year }), s: HEAD.col });
+    status.push(actual[m] ? { v: t("Actual"), s: STATUS.actual } : { v: t("Forecast"), s: STATUS.forecast });
   }
-  header.push({ v: `Total ${year}`, s: HEAD.total });
+  header.push({ v: t("Total {year}", { year }), s: HEAD.total });
   status.push({ v: "", s: STATUS.total });
 
   const rows: Cell[][] = [header, status];
@@ -248,25 +249,25 @@ function monthlySheet(name: string, title: string, year: number, actual: boolean
 
 /** The P&L view: margin cascade by month, then production margin by client on the closed months. */
 function plSheet(y: ExportYear & { pl: PlResult }): Sheet {
-  const sheet = monthlySheet(`P&L ${y.year}`, `P&L ${y.year} · cascade de marges · € HT`, y.year, y.pl.actual, plRows(y.pl));
-  sheet.rows.push([{ v: "" }], [{ v: "L’EBITDA cash inclut les amortissements (en coûts de structure) : il correspond à l’EBIT du business plan.", s: NOTE }]);
+  const sheet = monthlySheet(t("P&L {year}", { year: y.year }), t("P&L {year} · margin cascade · € excl. VAT", { year: y.year }), y.year, y.pl.actual, plRows(y.pl));
+  sheet.rows.push([{ v: "" }], [{ v: t("Cash EBITDA includes depreciation (in overhead costs): it matches the business plan’s EBIT."), s: NOTE }]);
   const mg = y.margins;
   if (!mg || mg.months === 0 || !mg.rows.length) return sheet;
   const heights = (sheet.heights ??= []);
   const width = y.pl.actual.length + 1;
-  const SUB = ["Jours", "CA", "TJM", "CJM", "Marge"];
+  const SUB = [t("Days"), t("Revenue||short"), t("TJM"), t("CJM"), t("Margin")];
   sheet.rows.push([{ v: "" }]);
   sheet.rows.push([
-    { v: `Marge de production par client · ${mg.months} mois`, s: SECTION },
+    { v: tn(mg.months, "Production margin by client · {count} month", "Production margin by client · {count} months"), s: SECTION },
     ...Array.from({ length: width }, (_, i) => ({ v: null, s: i === width - 1 ? SECTION_TOTAL : SECTION })),
   ]);
   heights[sheet.rows.length - 1] = 22;
   sheet.rows.push([
-    { v: "Client", s: HEAD.label },
-    ...SUB.map((s) => ({ v: `Interne · ${s}`, s: HEAD.col })),
-    ...SUB.map((s) => ({ v: `Externe · ${s}`, s: HEAD.col })),
-    { v: "Non affecté", s: HEAD.col },
-    ...[...SUB, "Marge %"].map((s) => ({ v: `Total · ${s}`, s: HEAD.total })),
+    { v: t("Client"), s: HEAD.label },
+    ...SUB.map((s) => ({ v: t("Salaried · {column}", { column: s }), s: HEAD.col })),
+    ...SUB.map((s) => ({ v: t("Freelance · {column}", { column: s }), s: HEAD.col })),
+    { v: t("Unassigned||margin"), s: HEAD.col },
+    ...[...SUB, t("Margin %")].map((s) => ({ v: t("Total · {column}", { column: s }), s: HEAD.total })),
   ]);
   heights[sheet.rows.length - 1] = 30;
   const cells = (c: MarginCell, kind: Kind, withPct = false): Cell[] => [
@@ -287,7 +288,7 @@ function plSheet(y: ExportYear & { pl: PlResult }): Sheet {
   for (const r of mg.rows) {
     const broken = r.via.length > 0;
     sheet.rows.push(line(r.client, r, broken ? "total" : "line"));
-    if (broken) for (const c of r.channels) sheet.rows.push(line(c.via ? `via ${c.via}` : "en direct", c, "sub"));
+    if (broken) for (const c of r.channels) sheet.rows.push(line(c.via ? t("via {name}", { name: c.via }) : t("direct"), c, "sub"));
   }
   sheet.rows.push(line(mg.total.client, mg.total, "key"));
   return sheet;
@@ -295,8 +296,6 @@ function plSheet(y: ExportYear & { pl: PlResult }): Sheet {
 
 const ratio = (a: number, b: number) => (b ? a / b : 0);
 const total = (ys: ExportYear[], f: (y: ExportYear) => number) => ys.reduce((a, y) => a + f(y), 0);
-const frDate = (d: Date) =>
-  `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 
 /** Yearly figures side by side, with a cumulative column when there are several years. */
 function summarySheet(ys: ExportYear[], exportedAt: Date): Sheet {
@@ -312,44 +311,44 @@ function summarySheet(ys: ExportYear[], exportedAt: Date): Sheet {
   const actualMonths = (y: ExportYear) => y.plan.actual.filter(Boolean).length;
   const blocks: { title: string; lines: Line[] }[] = [
     {
-      title: "Compte de résultat",
+      title: t("Income statement"),
       lines: [
-        flow("Chiffre d’affaires", (y) => T(y).ca, "key"),
-        flow("Marge brute", (y) => T(y).mb),
-        rate("Taux de marge brute", (y) => T(y).mbPct, (y) => T(y).mb),
-        flow("EBITDA (EBE)", (y) => T(y).eb, "key"),
-        rate("Taux d’EBITDA", (y) => T(y).ebPct, (y) => T(y).eb),
-        flow("EBIT (résultat d’exploitation)", (y) => T(y).ex),
-        rate("Marge d’exploitation", (y) => T(y).exPct, (y) => T(y).ex),
-        flow("Impôt sur les sociétés", (y) => T(y).is),
-        { ...flow("Résultat net", (y) => T(y).rn, "key"), pivot: true },
+        flow(t("Revenue"), (y) => T(y).ca, "key"),
+        flow(t("Gross margin"), (y) => T(y).mb),
+        rate(t("Gross margin rate"), (y) => T(y).mbPct, (y) => T(y).mb),
+        flow(t("EBITDA"), (y) => T(y).eb, "key"),
+        rate(t("EBITDA margin"), (y) => T(y).ebPct, (y) => T(y).eb),
+        flow(t("EBIT"), (y) => T(y).ex),
+        rate(t("Operating margin"), (y) => T(y).exPct, (y) => T(y).ex),
+        flow(t("Corporate tax"), (y) => T(y).is),
+        { ...flow(t("Net income"), (y) => T(y).rn, "key"), pivot: true },
       ],
     },
     {
-      title: "Activité",
+      title: t("Activity"),
       lines: [
-        { label: "Consultants staffés en fin d’année", kind: "line", fmt: FMT.dec, get: (y) => T(y).consFin, all: () => T(last).consFin },
-        { label: "Ventes (nouvelles missions)", kind: "line", fmt: FMT.dec, get: (y) => T(y).ventes, all: () => total(ys, (y) => T(y).ventes) },
-        { label: "Départs", kind: "line", fmt: FMT.dec, get: (y) => T(y).departs, all: () => total(ys, (y) => T(y).departs) },
+        { label: t("Staffed consultants at year end"), kind: "line", fmt: FMT.dec, get: (y) => T(y).consFin, all: () => T(last).consFin },
+        { label: t("Sales (new missions)"), kind: "line", fmt: FMT.dec, get: (y) => T(y).ventes, all: () => total(ys, (y) => T(y).ventes) },
+        { label: t("Departures"), kind: "line", fmt: FMT.dec, get: (y) => T(y).departs, all: () => total(ys, (y) => T(y).departs) },
       ],
     },
     {
-      title: "Trésorerie",
+      title: t("Cash"),
       lines: [
-        { label: "Trésorerie fin d’année", kind: "key", fmt: FMT.int, get: (y) => T(y).treso, all: () => T(last).treso },
-        { label: "Trésorerie minimale", kind: "line", fmt: FMT.int, get: (y) => T(y).tresoMin, all: () => Math.min(...ys.map((y) => T(y).tresoMin)) },
+        { label: t("Year-end cash"), kind: "key", fmt: FMT.int, get: (y) => T(y).treso, all: () => T(last).treso },
+        { label: t("Minimum cash"), kind: "line", fmt: FMT.int, get: (y) => T(y).tresoMin, all: () => Math.min(...ys.map((y) => T(y).tresoMin)) },
       ],
     },
     {
-      title: "Données",
-      lines: [{ label: "Mois réels", kind: "line", fmt: "0", get: actualMonths, all: () => total(ys, actualMonths) }],
+      title: t("Data"),
+      lines: [{ label: t("Actual months"), kind: "line", fmt: "0", get: actualMonths, all: () => total(ys, actualMonths) }],
     },
   ];
   const width = ys.length + (multi ? 1 : 0);
   const rows: Cell[][] = [[
-    { v: `Synthèse ${multi ? span : ys[0].year} · € HT`, s: HEAD.label },
+    { v: t("Summary {period} · € excl. VAT", { period: multi ? span : ys[0].year }), s: HEAD.label },
     ...ys.map((y) => ({ v: String(y.year), s: multi ? HEAD.col : HEAD.total })),
-    ...(multi ? [{ v: `Total ${span}`, s: HEAD.total }] : []),
+    ...(multi ? [{ v: t("Total {year}", { year: span }), s: HEAD.total }] : []),
   ]];
   const heights = [26];
   for (const b of blocks) {
@@ -372,11 +371,11 @@ function summarySheet(ys: ExportYear[], exportedAt: Date): Sheet {
     }
   }
   rows.push([{ v: "" }], [{
-    v: `Exporté le ${frDate(exportedAt)}. Mois réels : données mesurées (facturation, banque) ; autres mois : prévisionnel calculé à partir des hypothèses.`,
+    v: t("Exported on {date}. Actual months: measured data (invoicing, bank); other months: forecast computed from the hypotheses.", { date: formatDate(exportedAt, { day: "2-digit", month: "2-digit", year: "numeric" }) }),
     s: NOTE,
   }]);
   return {
-    name: "Synthèse", rows, heights, tab: C.ink,
+    name: t("Summary"), rows, heights, tab: C.ink,
     widths: [40, ...ys.map(() => 16), ...(multi ? [18] : [])], freeze: { cols: 1, rows: 1 },
   };
 }
@@ -391,9 +390,9 @@ const HYP = {
 function hypothesesSheet(ys: ExportYear[], groups: ExportGroup[]): Sheet {
   const pad = ys.length + 1;
   const rows: Cell[][] = [[
-    { v: "Hypothèse", s: HEAD.label },
-    ...ys.map((y) => ({ v: ys.length > 1 ? String(y.year) : "Valeur", s: HEAD.col })),
-    { v: "Unité", s: HYP.headUnit },
+    { v: t("Hypothesis"), s: HEAD.label },
+    ...ys.map((y) => ({ v: ys.length > 1 ? String(y.year) : t("Value"), s: HEAD.col })),
+    { v: t("Unit"), s: HYP.headUnit },
   ]];
   const heights = [26];
   for (const g of groups) {
@@ -402,8 +401,8 @@ function hypothesesSheet(ys: ExportYear[], groups: ExportGroup[]): Sheet {
     for (const f of g.fields)
       rows.push([{ v: f.label, s: labelSty("line") }, ...ys.map((y) => ({ v: y.h[f.key], s: HYP.value })), { v: f.unit, s: HYP.unit }]);
   }
-  rows.push([{ v: "" }], [{ v: "S’appliquent aux mois prévisionnels ; les mois réels viennent des données mesurées.", s: NOTE }]);
-  return { name: "Hypothèses", rows, heights, tab: C.line2, widths: [46, ...ys.map(() => 14), 12], freeze: { cols: 1, rows: 1 } };
+  rows.push([{ v: "" }], [{ v: t("Apply to forecast months; actual months come from measured data."), s: NOTE }]);
+  return { name: t("Hypotheses"), rows, heights, tab: C.line2, widths: [46, ...ys.map(() => 14), 12], freeze: { cols: 1, rows: 1 } };
 }
 
 /** The business plan of one or several consecutive years as an .xlsx file. */

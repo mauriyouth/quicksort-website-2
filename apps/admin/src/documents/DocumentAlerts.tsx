@@ -24,6 +24,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@quicksort-sas/ui";
+import { t, tn } from "@quicksort/i18n";
 import { EmptyState, PageAlerts, PageHeading, linkButton } from "../ui";
 import { db, errorMessage, isMissingRelationError, type DocumentAlert } from "@quicksort/hr-db";
 import { expiryLabel, formatDay, loadAlerts } from "./client";
@@ -39,7 +40,7 @@ type Filter = "all" | "expired" | "expiring" | "missing";
 type Row = DocumentAlert & { ownerName: string; ownerDetail: string; href: string };
 
 const RANK = { expired: 0, missing: 1, expiring: 2 } as const;
-const SEVERITY_LABEL = { expired: "Expired", expiring: "Expiring", missing: "Missing" } as const;
+const SEVERITY_LABEL = { expired: t("Expired||alert"), expiring: t("Expiring||alert"), missing: t("Missing||alert") } as const;
 const SEVERITY_BADGE = { expired: "destructive", expiring: "warning", missing: "secondary" } as const;
 
 async function ownerNames(alerts: DocumentAlert[]) {
@@ -72,14 +73,14 @@ export function DocumentAlerts() {
       const names = await ownerNames(alerts);
       const next = alerts.map((alert): Row => {
         if (alert.person_id)
-          return { ...alert, ownerName: names.people.get(alert.person_id) || "Person", ownerDetail: "Employee", href: `/hr/people/${alert.person_id}/employments` };
+          return { ...alert, ownerName: names.people.get(alert.person_id) || t("Person"), ownerDetail: t("Employee"), href: `/hr/people/${alert.person_id}/employments` };
         if (alert.owner_kind === "company")
-          return { ...alert, ownerName: "Quicksort", ownerDetail: "Company", href: "/operations/admin" };
+          return { ...alert, ownerName: "Quicksort", ownerDetail: t("Company"), href: "/operations/admin" };
         if (alert.project_id) {
           const project = names.projects.get(alert.project_id);
-          return { ...alert, ownerName: project?.title || "Project", ownerDetail: project?.client ? `Project · ${project.client}` : "Project", href: `/sales/projects/${alert.project_id}` };
+          return { ...alert, ownerName: project?.title || t("Project"), ownerDetail: project?.client ? t("Project · {client}", { client: project.client }) : t("Project"), href: `/sales/projects/${alert.project_id}` };
         }
-        return { ...alert, ownerName: names.clients.get(alert.client_id || "") || "Client", ownerDetail: "Client", href: `/sales/clients/${alert.client_id}` };
+        return { ...alert, ownerName: names.clients.get(alert.client_id || "") || t("Client"), ownerDetail: t("Client"), href: `/sales/clients/${alert.client_id}` };
       });
       next.sort((a, b) => RANK[a.severity] - RANK[b.severity] || (a.days_left ?? 0) - (b.days_left ?? 0) || a.ownerName.localeCompare(b.ownerName));
       if (!cancelled) setRows(next);
@@ -111,26 +112,26 @@ export function DocumentAlerts() {
     (!needle || `${r.title} ${r.type_label} ${r.ownerName} ${r.ownerDetail}`.toLowerCase().includes(needle)));
 
   const kpis = [
-    { label: "Expired", value: counts.expired, sub: "Renew now", strong: counts.expired > 0 },
-    { label: "Expiring in 30 days", value: counts.soon, sub: `${counts.expiring} inside their warning window`, strong: false },
-    { label: "Missing", value: counts.missing, sub: "Required but not filed", strong: false },
+    { label: t("Expired||alert"), value: counts.expired, sub: t("Renew now"), strong: counts.expired > 0 },
+    { label: t("Expiring in 30 days"), value: counts.soon, sub: tn(counts.expiring, "{count} inside its warning window", "{count} inside their warning window"), strong: false },
+    { label: t("Missing||alert"), value: counts.missing, sub: t("Required but not filed"), strong: false },
   ];
   const tabs: [Filter, string, number][] = [
-    ["all", "All", counts.all],
-    ["expired", "Expired", counts.expired],
-    ["expiring", "Expiring", counts.expiring],
-    ["missing", "Missing", counts.missing],
+    ["all", t("All"), counts.all],
+    ["expired", t("Expired||alert"), counts.expired],
+    ["expiring", t("Expiring||alert"), counts.expiring],
+    ["missing", t("Missing||alert"), counts.missing],
   ];
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeading title="Documents">
-        Identity papers, contracts and certificates that expired, expire soon or are still missing.
+      <PageHeading title={t("Documents")}>
+        {t("Identity papers, contracts and certificates that expired, expire soon or are still missing.")}
       </PageHeading>
       <PageAlerts error={error} />
-      {notReady && <PageAlerts message="The documents registry is not set up yet. Apply the documents migrations (supabase db push)." />}
+      {notReady && <PageAlerts message={t("The documents registry is not set up yet. Apply the documents migrations (supabase db push).")} />}
 
-      <Card aria-label="Summary">
+      <Card aria-label={t("Summary")}>
         <CardContent>
           <StatGroup>
             {kpis.map(k => (
@@ -144,10 +145,10 @@ export function DocumentAlerts() {
         </CardContent>
       </Card>
 
-      <Card aria-label="Document alerts">
+      <Card aria-label={t("Document alerts")}>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
-            <TabsList variant="line" aria-label="Alert filters">
+            <TabsList variant="line" aria-label={t("Alert filters")}>
               {tabs.map(([id, label, count]) => (
                 <TabsTrigger key={id} value={id} className="gap-1.5">
                   {label}
@@ -158,25 +159,25 @@ export function DocumentAlerts() {
           </Tabs>
           <InputGroup className="w-full sm:w-72">
             <InputGroupAddon><Search /></InputGroupAddon>
-            <InputGroupInput value={search} onChange={e => setSearch(e.target.value)} placeholder="Search person, project or document" aria-label="Search alerts" />
+            <InputGroupInput value={search} onChange={e => setSearch(e.target.value)} placeholder={t("Search person, project or document")} aria-label={t("Search alerts")} />
           </InputGroup>
         </CardHeader>
         <CardContent>
-          {rows === null && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+          {rows === null && <p role="status" className="text-sm text-muted-foreground">{t("Loading…")}</p>}
           {rows !== null && !visible.length && (
-            <EmptyState title={rows.length ? "No alert matches this filter" : "Nothing to renew"}>
-              {rows.length ? "Try another filter or search." : "Every required document is filed and valid."}
+            <EmptyState title={rows.length ? t("No alert matches this filter") : t("Nothing to renew")}>
+              {rows.length ? t("Try another filter or search.") : t("Every required document is filed and valid.")}
             </EmptyState>
           )}
           {!!visible.length && (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-28">Status</TableHead>
-                  <TableHead>Document</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead>Due</TableHead>
-                  <TableHead className="w-24"><span className="sr-only">Action</span></TableHead>
+                  <TableHead className="w-28">{t("Status")}</TableHead>
+                  <TableHead>{t("Document")}</TableHead>
+                  <TableHead>{t("Owner||document")}</TableHead>
+                  <TableHead>{t("Due")}</TableHead>
+                  <TableHead className="w-24"><span className="sr-only">{t("Action")}</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -193,7 +194,7 @@ export function DocumentAlerts() {
                     </TableCell>
                     <TableCell>
                       {r.severity === "missing" ? (
-                        <span className="text-xs text-muted-foreground">Not filed</span>
+                        <span className="text-xs text-muted-foreground">{t("Not filed")}</span>
                       ) : (
                         <>
                           <div>{expiryLabel({ tone: r.severity, daysLeft: r.days_left })}</div>
@@ -203,7 +204,7 @@ export function DocumentAlerts() {
                     </TableCell>
                     <TableCell className="text-right">
                       <Link className={linkButton({ variant: "outline", size: "sm" })} to={r.href}>
-                        {r.severity === "missing" ? "Upload" : "Renew"}
+                        {r.severity === "missing" ? t("Upload") : t("Renew")}
                       </Link>
                     </TableCell>
                   </TableRow>
@@ -238,7 +239,7 @@ export function DocumentAlertsQueue({ onOpenPerson }: { onOpenPerson: (personId:
     };
   }, []);
   if (!alerts) return null;
-  if (!alerts.length) return <p className="docs-empty">Every required employee document is filed and valid.</p>;
+  if (!alerts.length) return <p className="docs-empty">{t("Every required employee document is filed and valid.")}</p>;
   return (
     <div className="hr-queue">
       {alerts.slice(0, 6).map(alert => (
@@ -246,18 +247,18 @@ export function DocumentAlertsQueue({ onOpenPerson }: { onOpenPerson: (personId:
           <div>
             <strong>{alert.title}</strong>
             <p>
-              {names.get(alert.person_id || "") || "Employee"} ·{" "}
-              {alert.severity === "missing" ? "not filed" : expiryLabel({ tone: alert.severity, daysLeft: alert.days_left }).toLowerCase()}
+              {names.get(alert.person_id || "") || t("Employee")} ·{" "}
+              {alert.severity === "missing" ? t("not filed") : expiryLabel({ tone: alert.severity, daysLeft: alert.days_left }).toLowerCase()}
             </p>
           </div>
           {alert.person_id && (
             <button className="btn secondary" onClick={() => onOpenPerson(alert.person_id!)}>
-              {alert.severity === "missing" ? "Upload" : "Renew"}
+              {alert.severity === "missing" ? t("Upload") : t("Renew")}
             </button>
           )}
         </div>
       ))}
-      {alerts.length > 6 && <Link className="docs-more" to="/hr/documents">See all {alerts.length} alerts</Link>}
+      {alerts.length > 6 && <Link className="docs-more" to="/hr/documents">{t("See all {count} alerts", { count: alerts.length })}</Link>}
     </div>
   );
 }

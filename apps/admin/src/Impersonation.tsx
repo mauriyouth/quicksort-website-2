@@ -21,6 +21,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@quicksort-sas/ui";
+import { t, tNode } from "@quicksort/i18n";
 import { PageAlerts, StatusBadge } from "./ui";
 
 /* Admin impersonation. The server (api/impersonate.ts) authorizes + audits
@@ -51,7 +52,7 @@ export function useImpersonationTicket() {
     clerk.client.signIn
       .create({ strategy: "ticket", ticket })
       .then((signIn) => clerk.setActive({ session: signIn.createdSessionId }))
-      .catch(() => setFailed("The impersonation link expired. Sign in and try again."));
+      .catch(() => setFailed(t("The impersonation link expired. Sign in and try again.")));
   }, [isLoaded, session?.id, clerk]);
   return failed;
 }
@@ -62,7 +63,7 @@ export function ImpersonationBanner() {
   const { session } = useSession();
   const [busy, setBusy] = useState(false);
   if (!session?.actor) return null;
-  const email = session.user.primaryEmailAddress?.emailAddress || "another user";
+  const email = session.user.primaryEmailAddress?.emailAddress || t("another user");
   return (
     // Deliberately loud (full-width lime bar, pinned to the top): it is the
     // security cue that every action is recorded as someone else.
@@ -73,7 +74,7 @@ export function ImpersonationBanner() {
       <span className="flex min-w-0 items-center gap-2">
         <VenetianMask className="size-4 shrink-0" aria-hidden="true" />
         <span>
-          Viewing the portal as <strong className="font-semibold">{email}</strong>. Everything you do is recorded as them.
+          {tNode("Viewing the portal as {email}. Everything you do is recorded as them.", { email: <strong className="font-semibold">{email}</strong> })}
         </span>
       </span>
       <Button
@@ -82,7 +83,7 @@ export function ImpersonationBanner() {
         disabled={busy}
         onClick={() => { setBusy(true); void clerk.signOut(); }}
       >
-        Stop impersonating
+        {t("Stop impersonating")}
       </Button>
     </div>
   );
@@ -113,37 +114,35 @@ export function ImpersonatePanel({ people, roleOf, selfEmail }: {
     setError("");
     try {
       const token = await session?.getToken({ template: "supabase" });
-      if (!token) throw new Error("Sign in again to impersonate users.");
+      if (!token) throw new Error(t("Sign in again to impersonate users."));
       const response = await fetch("/api/impersonate", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ targetId: person.id }),
       });
       const body = (await response.json().catch(() => ({}))) as { ticket?: string; error?: string };
-      if (!response.ok || !body.ticket) throw new Error(body.error || "Could not start impersonation.");
+      if (!response.ok || !body.ticket) throw new Error(body.error || t("Could not start impersonation."));
       sessionStorage.setItem(TICKET_KEY, body.ticket);
       await clerk.signOut({ redirectUrl: "/" });
     } catch (e) {
       clearTicket();
-      setError(e instanceof Error ? e.message : "Could not start impersonation.");
+      setError(e instanceof Error ? e.message : t("Could not start impersonation."));
       setBusyId("");
     }
   }
 
   return (
-    <Card role="region" aria-label="Impersonate a user" className="mb-6">
+    <Card role="region" aria-label={t("Impersonate a user")} className="mb-6">
       <CardHeader>
-        <CardTitle>Impersonate a user</CardTitle>
+        <CardTitle>{t("Impersonate a user")}</CardTitle>
         <CardDescription className="max-w-prose">
-          Open the portal exactly as someone else sees it, for up to one hour. You will be
-          signed out of your admin session; sign back in when you stop. Every impersonation is
-          logged in the access audit.
+          {t("Open the portal exactly as someone else sees it, for up to one hour. You will be signed out of your admin session; sign back in when you stop. Every impersonation is logged in the access audit.")}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <PageAlerts error={error} />
         <Field>
-          <FieldLabel htmlFor="impersonate-search">Find a user</FieldLabel>
+          <FieldLabel htmlFor="impersonate-search">{t("Find a user")}</FieldLabel>
           <InputGroup>
             <InputGroupAddon><Search /></InputGroupAddon>
             <InputGroupInput
@@ -151,24 +150,24 @@ export function ImpersonatePanel({ people, roleOf, selfEmail }: {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Name or email…"
+              placeholder={t("Name or email…")}
               autoComplete="off"
             />
           </InputGroup>
         </Field>
-        {query.trim() && results.length === 0 && <p className="m-0 text-sm text-muted-foreground">No user matches "{query.trim()}".</p>}
+        {query.trim() && results.length === 0 && <p className="m-0 text-sm text-muted-foreground">{t("No user matches \"{query}\".", { query: query.trim() })}</p>}
         {results.length > 0 && (
           <ItemGroup className="gap-2">
             {results.map((p) => (
               <Item variant="outline" size="sm" key={p.id}>
                 <ItemContent className="min-w-0">
-                  <ItemTitle><h3 className="m-0 truncate text-sm font-medium">{p.full_name || "New account"}</h3></ItemTitle>
+                  <ItemTitle><h3 className="m-0 truncate text-sm font-medium">{p.full_name || t("New account")}</h3></ItemTitle>
                   <ItemDescription className="truncate">{p.email}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <StatusBadge status={roleOf(p.id)} />
                   <Button size="sm" variant="outline" disabled={!!busyId} onClick={() => void impersonate(p)}>
-                    {busyId === p.id ? "Opening…" : "View as"}
+                    {busyId === p.id ? t("Opening…") : t("View as")}
                   </Button>
                 </ItemActions>
               </Item>

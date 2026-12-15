@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "@clerk/react";
 import { RefreshCw } from "lucide-react";
 import { Button, Input, InputGroup, InputGroupAddon, InputGroupText, NativeSelect, NativeSelectOption } from "@quicksort-sas/ui";
+import { t, tn } from "@quicksort/i18n";
 import { PageAlerts } from "./ui";
 import { ConnectionBadge, Hint, SettingsCard, SettingsRow } from "./settings-ui";
 
@@ -30,11 +31,11 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
   const [message, setMessage] = useState("");
   async function request(path: string, method = "GET", body?: unknown) {
     const token = await session?.getToken({ template: "supabase" });
-    if (!token) throw new Error("Sign in again to configure AI.");
+    if (!token) throw new Error(t("Sign in again to configure AI."));
     const response = await fetch(path, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("AI settings are unavailable. Deploy the updated admin app first.");
+    if (!response.headers.get("content-type")?.includes("application/json")) throw new Error(t("AI settings are unavailable. Deploy the updated admin app first."));
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Could not update settings.");
+    if (!response.ok) throw new Error(result.error || t("Could not update settings."));
     return result;
   }
   async function refresh() { const next = await request("/api/ai-settings") as Status; setStatus(next); setModel(next.model); }
@@ -45,8 +46,8 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
       const result = await request("/api/ai-models", "POST", { apiKey: apiKey.trim() }) as { models: string[] };
       setModels(result.models);
       if (result.models.length && !result.models.includes(model)) setModel(result.models[0]);
-      setMessage(`Loaded ${result.models.length} models from OpenAI. Pick one below.`);
-    } catch (e) { setModelsError(e instanceof Error ? e.message : "Could not load models."); }
+      setMessage(tn(result.models.length, "Loaded {count} model from OpenAI. Pick one below.", "Loaded {count} models from OpenAI. Pick one below."));
+    } catch (e) { setModelsError(e instanceof Error ? e.message : t("Could not load models.")); }
     finally { setLoadingModels(false); }
   }
   // With a key typed, it must look valid; otherwise a model-only save needs
@@ -64,44 +65,44 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
       await request("/api/ai-settings", remove ? "DELETE" : "PUT", remove ? undefined : { apiKey: keyLooksValid ? apiKey.trim() : undefined, model });
       setApiKey(""); setReplacing(false); setConfirmRemove(false);
       await refresh();
-      setMessage(remove ? "Saved key removed. A server-configured key, if present, will be used." : apiKey.trim() ? "API key and model saved securely. The CV analyzer will use them on its next run." : "Model saved. The CV analyzer will use it with your existing API key on its next run.");
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not save settings."); }
+      setMessage(remove ? t("Saved key removed. A server-configured key, if present, will be used.") : apiKey.trim() ? t("API key and model saved securely. The CV analyzer will use them on its next run.") : t("Model saved. The CV analyzer will use it with your existing API key on its next run."));
+    } catch (e) { setError(e instanceof Error ? e.message : t("Could not save settings.")); }
     finally { setBusy(false); }
   }
   async function testConnection() {
     setBusy(true); setTesting(true); setError(""); setMessage("");
     try {
       const result = await request("/api/ai-settings", "POST", { ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), model }) as { model: string };
-      setMessage(`Connection successful: ${result.model} is accessible. Testing does not save changes.`);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not test the connection."); }
+      setMessage(t("Connection successful: {model} is accessible. Testing does not save changes.", { model: result.model }));
+    } catch (e) { setError(e instanceof Error ? e.message : t("Could not test the connection.")); }
     finally { setBusy(false); setTesting(false); }
   }
-  const statusLabel = !status ? "Checking…" : configured ? "Key configured" : "Not configured";
+  const statusLabel = !status ? t("Checking…") : configured ? t("Key configured") : t("Not configured");
   const saveLabel = busy
-    ? "Saving…"
+    ? t("Saving…")
     : !dirty
-      ? "Saved ✓"
+      ? t("Saved ✓")
       : !configured
-        ? "Save API key"
+        ? t("Save API key")
         : keyLooksValid
-          ? "Replace API key"
-          : "Save model";
+          ? t("Replace API key")
+          : t("Save model");
   return (
     <div className="flex flex-col gap-4">
       <PageAlerts error={error} message={message} />
       <SettingsCard
-        title="AI configuration"
-        description="Connect OpenAI to run candidate evaluations in the CV analyzer."
+        title={t("AI configuration")}
+        description={t("Connect OpenAI to run candidate evaluations in the CV analyzer.")}
         action={
           <>
             <ConnectionBadge tone={configured ? "ok" : "neutral"}>{statusLabel}</ConnectionBadge>
             <Button
               variant="ghost"
               size="icon-sm"
-              onClick={() => void refresh().catch(e => setError(e instanceof Error ? e.message : "Could not refresh status."))}
+              onClick={() => void refresh().catch(e => setError(e instanceof Error ? e.message : t("Could not refresh status.")))}
               disabled={!isOwner}
-              title="Refresh status"
-              aria-label="Refresh status"
+              title={t("Refresh status")}
+              aria-label={t("Refresh status")}
             >
               <RefreshCw />
             </Button>
@@ -110,10 +111,10 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
         footer={
           isOwner && (
             <>
-              <Hint className="max-w-md">Saving makes no AI request. Test connection sends a small paid request with the entered key, or your saved key if left blank, and checks access.</Hint>
+              <Hint className="max-w-md">{t("Saving makes no AI request. Test connection sends a small paid request with the entered key, or your saved key if left blank, and checks access.")}</Hint>
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" disabled={busy || !status || (!configured && !keyLooksValid) || !model.trim()} onClick={() => void testConnection()}>
-                  {testing ? "Testing…" : "Test connection"}
+                  {testing ? t("Testing…") : t("Test connection")}
                 </Button>
                 <Button variant="pivot" disabled={!canSubmit} onClick={() => void save()}>
                   {saveLabel}
@@ -124,16 +125,16 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
         }
       >
         {!isOwner ? (
-          <Hint>Ask a portal owner to configure the shared AI key.</Hint>
+          <Hint>{t("Ask a portal owner to configure the shared AI key.")}</Hint>
         ) : (
           <>
             <SettingsRow
-              label="OpenAI API key"
+              label={t("OpenAI API key")}
               hint={
                 <>
-                  Stored encrypted. The saved key is never displayed again.
+                  {t("Stored encrypted. The saved key is never displayed again.")}
                   {status && !status.canSave && (
-                    <span className="mt-1 block">Secure storage needs a one-time server setup: configure AI_SETTINGS_ENCRYPTION_KEY before saving a key here.</span>
+                    <span className="mt-1 block">{t("Secure storage needs a one-time server setup: configure AI_SETTINGS_ENCRYPTION_KEY before saving a key here.")}</span>
                   )}
                 </>
               }
@@ -150,10 +151,10 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
                       onClick={() => (confirmRemove ? void save(true) : setConfirmRemove(true))}
                       onBlur={() => setConfirmRemove(false)}
                     >
-                      {confirmRemove ? "Confirm remove" : "Remove"}
+                      {confirmRemove ? t("Confirm remove") : t("Remove||delete")}
                     </Button>
                     <Button size="xs" variant="outline" disabled={busy} onClick={() => { setReplacing(true); setConfirmRemove(false); }}>
-                      Replace
+                      {t("Replace")}
                     </Button>
                   </InputGroupAddon>
                 </InputGroup>
@@ -168,23 +169,23 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
                     maxLength={1000}
                     value={apiKey}
                     onChange={e => setApiKey(e.target.value)}
-                    placeholder={configured ? "Paste a replacement key" : "sk-…"}
+                    placeholder={configured ? t("Paste a replacement key") : "sk-…"}
                     disabled={busy || loadingModels || !status?.canSave}
-                    aria-label="OpenAI API key"
+                    aria-label={t("OpenAI API key")}
                   />
                   {configured && (
                     <Button variant="outline" disabled={busy} onClick={() => { setReplacing(false); setApiKey(""); }}>
-                      Cancel
+                      {t("Cancel")}
                     </Button>
                   )}
                 </div>
               )}
               <a className="self-start text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">
-                Create an OpenAI API key ↗
+                {t("Create an OpenAI API key ↗")}
               </a>
             </SettingsRow>
 
-            <SettingsRow label="Model" hint="Must support PDFs and structured output.">
+            <SettingsRow label={t("Model")} hint={t("Must support PDFs and structured output.")}>
               <div className="flex gap-2">
                 {models ? (
                   <NativeSelect
@@ -192,7 +193,7 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
                     value={model}
                     onChange={e => setModel(e.target.value)}
                     disabled={busy || !status?.canSave}
-                    aria-label="Model"
+                    aria-label={t("Model")}
                   >
                     {(model && !models.includes(model) ? [model, ...models] : models).map(id => <NativeSelectOption key={id} value={id}>{id}</NativeSelectOption>)}
                   </NativeSelect>
@@ -205,7 +206,7 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
                     value={model}
                     onChange={e => setModel(e.target.value)}
                     disabled={busy || !status?.canSave}
-                    aria-label="Model"
+                    aria-label={t("Model")}
                   />
                 )}
                 <Button
@@ -213,13 +214,13 @@ export function AiSettings({ isOwner }: { isOwner: boolean }) {
                   disabled={busy || loadingModels || !keyLooksValid || !status?.canSave}
                   onClick={() => void loadModels()}
                 >
-                  {loadingModels ? "Loading…" : models ? "Reload list" : "Load models"}
+                  {loadingModels ? t("Loading…") : models ? t("Reload list") : t("Load models")}
                 </Button>
               </div>
               <Hint>
                 {models
-                  ? `${models.length} models available to your key.`
-                  : "Load the list to pick from the models your key can access."}
+                  ? tn(models.length, "{count} model available to your key.", "{count} models available to your key.")
+                  : t("Load the list to pick from the models your key can access.")}
               </Hint>
               <PageAlerts error={modelsError} />
             </SettingsRow>

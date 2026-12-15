@@ -112,8 +112,8 @@ test("closed-month boundary and formatting", () => {
   assert.equal(firstOpenMonth(2027, today), 0);
   assert.equal(firstOpenMonth(2025, today), 12);
   assert.equal(kEur(-12600).replace(/\s/g, " "), "−13 k€");
-  assert.equal(kEur(1234567).replace(/\s/g, " "), "1,23 M€");
-  assert.equal(pct(0.1234), "12,3 %");
+  assert.equal(kEur(1234567).replace(/\s/g, " "), "1.23 M€");
+  assert.equal(pct(0.1234), "12.3%");
 });
 
 import { aggregateActuals } from "../apps/admin/src/ops/business-plan/actuals.ts";
@@ -401,7 +401,7 @@ test("structure mission days are weighted by allocation", () => {
 
 test("inter-contract row opens a drill-down", () => {
   const r = computePlan(DEFAULT_HYPOTHESES, VENTES.map((_, i) => forecast(i)), START, 2026);
-  assert.equal(planRows(r).find((row) => row.label === "— dont inter-contrats").key, "inter");
+  assert.equal(planRows(r).find((row) => row.label === "— of which inter-contract").key, "inter");
 });
 
 test("operating result = EBITDA − depreciation, taxed instead of EBITDA, cash unchanged", () => {
@@ -415,7 +415,7 @@ test("operating result = EBITDA − depreciation, taxed instead of EBITDA, cash 
   assert.ok(Math.abs(r.totals.rn - (r.totals.ex - r.totals.is)) < 1e-6);
   assert.ok(Math.abs(r.totals.exPct - r.totals.ex / r.totals.ca) < 1e-9);
   assert.deepEqual(r.series.treso, base.series.treso);
-  assert.deepEqual(planRows(r).find((x) => x.label === "EBIT (résultat d’exploitation)").values, r.series.ex);
+  assert.deepEqual(planRows(r).find((x) => x.label === "EBIT").values, r.series.ex);
 });
 
 const bank = (o) => ({
@@ -500,7 +500,7 @@ test("planRows tags the five fixed lines with drill keys", () => {
   const rows = planRows(computePlan(h, [forecast(0)], 0, 2026));
   const keys = rows.filter((r) => ["loyer", "outils", "marketing", "honoraires", "deplacements", "divers"].includes(r.key)).map((r) => r.key);
   assert.deepEqual(keys, ["loyer", "outils", "marketing", "honoraires", "deplacements", "divers"]);
-  assert.equal(rows.find((r) => r.key === "deplacements").label, "Frais de déplacement");
+  assert.equal(rows.find((r) => r.key === "deplacements").label, "Travel expenses");
 });
 
 /* ── VAT cash effect ───────────────────────────────────────────────── */
@@ -578,9 +578,9 @@ test("computePlan: first month of an all-forecast year remits its own net, never
 test("planRows shows the VAT line in the cash section with a drill key", () => {
   const rows = planRows(computePlan(DEFAULT_HYPOTHESES, [forecast(0)], 0, 2026));
   const i = rows.findIndex((r) => r.key === "tva");
-  assert.equal(rows[i].label, "TVA (effet trésorerie)");
+  assert.equal(rows[i].label, "VAT (cash effect)");
   assert.equal(rows[i - 1].key, "enc");
-  assert.equal(rows[i + 1].label, "Trésorerie fin de mois");
+  assert.equal(rows[i + 1].label, "Month-end cash");
 });
 
 test("travel costs: own fixed line, real on closed months, hypothesis otherwise, VAT-deductible", () => {
@@ -651,20 +651,20 @@ test("computePlan: forecast consultant charges from salaried headcount", () => {
 test("planRows: loaded salary lines with gross and charges as sub-rows, and the memo charges section", () => {
   const rows = planRows(computePlan(H_COT, [forecast(0)], 0, 2026));
   const labels = rows.map((r) => r.label);
-  const cons = labels.indexOf("Salaires chargés consultants");
+  const cons = labels.indexOf("Consultants' loaded salaries");
   assert.deepEqual(labels.slice(cons, cons + 6), [
-    "Salaires chargés consultants", "— dont salaires bruts consultants", "— dont inter-contrats", "— dont cotisations sociales consultants",
-    "Provision congés payés consultants", "Total coûts de production",
+    "Consultants' loaded salaries", "— of which consultants' gross salaries", "— of which inter-contract", "— of which consultants' social charges",
+    "Consultants' paid-leave provision", "Total production costs",
   ]);
-  const struct = labels.indexOf("Salaires chargés structure");
-  assert.deepEqual(labels.slice(struct, struct + 4), ["Salaires chargés structure", "— dont salaires bruts structure", "— dont cotisations sociales structure", "Provision congés payés structure"]);
+  const struct = labels.indexOf("Overhead loaded salaries");
+  assert.deepEqual(labels.slice(struct, struct + 4), ["Overhead loaded salaries", "— of which overhead gross salaries", "— of which overhead social charges", "Overhead paid-leave provision"]);
   // Loaded = gross + employer charges, the very amounts the totals deduct.
   const r = computePlan(H_COT, [forecast(0)], 0, 2026);
   assert.equal(rows[cons].values[0], r.series.sal[0] + r.series.cotc[0]);
   assert.equal(rows[struct].values[0], r.series.fs[0] + r.series.cots[0]);
-  const sec = labels.indexOf("Détail des cotisations sociales (déjà incluses ci-dessus)");
-  assert.deepEqual(labels.slice(sec + 1, sec + 6), ["URSSAF et retraite", "Mutuelle", "Tickets restaurant", "Médecine du travail", "Total cotisations sociales (pour info)"]);
-  assert.ok(sec > labels.indexOf("Marge d’exploitation (EBIT / CA)") && sec < labels.indexOf("Trésorerie"));
+  const sec = labels.indexOf("Social charges breakdown (already included above)");
+  assert.deepEqual(labels.slice(sec + 1, sec + 6), ["URSSAF and pension", "Health insurance", "Meal vouchers", "Occupational health", "Total social charges (memo)"]);
+  assert.ok(sec > labels.indexOf("Operating margin (EBIT / revenue)") && sec < labels.indexOf("Cash"));
 });
 
 test("socialChargesOf: one person's charges, prorated; interns and missing salaries carry none", () => {
@@ -675,8 +675,8 @@ test("socialChargesOf: one person's charges, prorated; interns and missing salar
 
 test("planRows: both social-charge lines open a drill-down", () => {
   const rows = planRows(computePlan(H_COT, [forecast(0)], 0, 2026));
-  assert.equal(rows.find((r) => r.label === "— dont cotisations sociales consultants").key, "cotc");
-  assert.equal(rows.find((r) => r.label === "— dont cotisations sociales structure").key, "cots");
+  assert.equal(rows.find((r) => r.label === "— of which consultants' social charges").key, "cotc");
+  assert.equal(rows.find((r) => r.label === "— of which overhead social charges").key, "cots");
 });
 
 test("a forecast year starts from the previous year's December", () => {
@@ -710,7 +710,7 @@ test("chargeItemOf: social-charge payees by item", () => {
 test("planRows: social-charge items open a drill-down", () => {
   const rows = planRows(computePlan(DEFAULT_HYPOTHESES, [forecast(0)], START, 2026));
   assert.deepEqual(
-    ["URSSAF et retraite", "Mutuelle", "Tickets restaurant", "Médecine du travail"].map((l) => rows.find((r) => r.label === l).key),
+    ["URSSAF and pension", "Health insurance", "Meal vouchers", "Occupational health"].map((l) => rows.find((r) => r.label === l).key),
     ["cu", "cmu", "ctr", "cme"],
   );
 });
@@ -725,9 +725,9 @@ test("businessPlanXlsx exports one year: summary, P&L grid and hypotheses", asyn
     assert.ok(files[f], `missing ${f}`);
   assert.equal(files["xl/worksheets/sheet4.xml"], undefined);
   const names = [...strFromU8(files["xl/workbook.xml"]).matchAll(/name="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(names, ["Synthèse", "Business plan 2027", "Hypothèses"]);
+  assert.deepEqual(names, ["Summary", "Business plan 2027", "Hypotheses"]);
   const grid = strFromU8(files["xl/worksheets/sheet2.xml"]);
-  assert.match(grid, /Chiffre d’affaires/);
+  assert.match(grid, /Revenue/);
   assert.match(grid, /Total 2027/);
   // One row per P&L row plus the two header rows.
   assert.equal((grid.match(/<row /g) ?? []).length, planRows(r).length + 2);
@@ -752,7 +752,7 @@ test("businessPlanXlsx exports three years with a cumulative summary and hypothe
   }
   const files = unzipSync(businessPlanXlsx(years, [{ title: "Activité", fields: [{ key: "tjm", label: "TJM", unit: "€" }] }]));
   const names = [...strFromU8(files["xl/workbook.xml"]).matchAll(/name="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(names, ["Synthèse", "Business plan 2027", "Business plan 2028", "Business plan 2029", "Hypothèses"]);
+  assert.deepEqual(names, ["Summary", "Business plan 2027", "Business plan 2028", "Business plan 2029", "Hypotheses"]);
   const summary = strFromU8(files["xl/worksheets/sheet1.xml"]);
   assert.match(summary, /Total 2027–2029/);
   const caAll = years.reduce((a, y) => a + y.plan.totals.ca, 0);
@@ -858,11 +858,11 @@ test("planRows: ESN indicators section after the operating margin", () => {
   const r = computePlan(DEFAULT_HYPOTHESES, VENTES.map((_, i) => forecast(i)), START, 2026);
   const rows = planRows(r);
   const labels = rows.map((row) => row.label);
-  const at = labels.indexOf("Indicateurs ESN");
-  assert.equal(labels[at - 1], "Marge d’exploitation (EBIT / CA)");
+  const at = labels.indexOf("Consulting KPIs");
+  assert.equal(labels[at - 1], "Operating margin (EBIT / revenue)");
   assert.deepEqual(labels.slice(at + 1, at + 9), [
-    "TACI (taux d’activité congés inclus)", "TACE (taux d’activité congés exclus)", "Taux d’intercontrat",
-    "TJM moyen réalisé", "CJM (coût journalier moyen)", "Marge par jour facturé", "Taux de structure", "CA par consultant",
+    "TACI (utilisation incl. leave)", "TACE (utilisation excl. leave)", "Bench rate",
+    "Average realised daily rate", "CJM (average daily cost)", "Margin per billed day", "Overhead rate", "Revenue per consultant",
   ]);
   // Ratio rows total to the yearly ratio, not to the sum of the months.
   assert.equal(rows[at + 1].total, r.totals.taci);
@@ -937,8 +937,8 @@ test("businessPlanXlsx exports the ESN indicators, with no NaN on an empty plan"
   const r = computePlan(DEFAULT_HYPOTHESES, Array.from({ length: 12 }, () => ({ actual: null, ventes: 0, departs: 0, structure: 0 })), 0, 2027);
   const files = unzipSync(businessPlanXlsx([{ year: 2027, plan: r, h: DEFAULT_HYPOTHESES }], []));
   const grid = strFromU8(files["xl/worksheets/sheet2.xml"]);
-  assert.match(grid, /Indicateurs ESN/);
-  assert.match(grid, /TACE \(taux d’activité congés exclus\)/);
+  assert.match(grid, /Consulting KPIs/);
+  assert.match(grid, /TACE \(utilisation excl. leave\)/);
   assert.doesNotMatch(grid, /NaN|Infinity/);
 });
 
@@ -963,8 +963,8 @@ test("craIncompleteNote flags the yearly figures built on incomplete closed mont
     { actual: { ...actual, craComplete: false } }, { actual: { ...actual, craComplete: false } },
     { actual: { ...actual, craComplete: true } }, { actual: null, ventes: 0, departs: 0 },
   ];
-  assert.equal(craIncompleteNote(computePlan(DEFAULT_HYPOTHESES, months, 0, 2026)), "CRA incomplet sur 2 mois");
-  assert.equal(craIncompleteNote(computePlan(DEFAULT_HYPOTHESES, [months[0]], 0, 2026)), "CRA incomplet sur 1 mois");
+  assert.equal(craIncompleteNote(computePlan(DEFAULT_HYPOTHESES, months, 0, 2026)), "Incomplete CRA for 2 months");
+  assert.equal(craIncompleteNote(computePlan(DEFAULT_HYPOTHESES, [months[0]], 0, 2026)), "Incomplete CRA for 1 month");
   assert.equal(craIncompleteNote(computePlan(DEFAULT_HYPOTHESES, months.slice(2), 0, 2026)), "");
 });
 
@@ -989,6 +989,6 @@ test("paid-leave provision on a closed month comes from the CRA leave actually t
   const closed = { cons: 2, ca: 0, free: 0, sal: 8800, inter: 0, ventes: 0, departs: 0, enc: 0, cpAcqBase: 400, cpTakenCost: 600 };
   const r = computePlan(h, [{ actual: closed, ventes: 0, departs: 0, structure: 0 }], 0, 2026);
   assert.ok(Math.abs(r.series.cpc[0] - (2 * 400 - 600) * 1.3) < 1e-6);
-  const row = planRows(r).find((x) => x.label === "Provision congés payés consultants");
+  const row = planRows(r).find((x) => x.label === "Consultants' paid-leave provision");
   assert.equal(row.values[0], r.series.cpc[0]);
 });

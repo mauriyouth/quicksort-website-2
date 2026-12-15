@@ -163,7 +163,7 @@ test('@ mentions, a read step, cards that approve and skip, and results sent bac
   await expect(panel(page).getByText(/Read leave balances/)).toBeVisible();
   await expect(panel(page).getByText('Amadou has 12 CP days. Here are the cards.')).toBeVisible();
   expect(requests[0].auth).toBe('Bearer fixture-session');
-  expect(requests[0].body.context).toEqual({ page: 'People', record: { type: 'employee', id: PERSON, label: 'Amadou DIALLO' } });
+  expect(requests[0].body.context).toEqual({ page: 'People', record: { type: 'employee', id: PERSON, label: 'Amadou DIALLO' }, lang: 'en' });
   expect(requests[0].body.messages[0].parts[0].text).toBe(`Leave for @[Amadou DIALLO](employee:${PERSON})`);
   // The user bubble shows the mention as a chip, not the raw token.
   await expect(panel(page).getByText(/@\[Amadou/)).toHaveCount(0);
@@ -321,7 +321,7 @@ test('Spotlight: the Ask group comes first and ↵ sends the query to the assist
   await expect(panel(page)).toBeVisible();
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0].body.messages.at(-1)!.parts[0].text).toBe('congés Amadou');
-  expect(requests[0].body.context).toEqual({ page: 'People', record: { type: 'employee', id: PERSON, label: 'Amadou DIALLO' } });
+  expect(requests[0].body.context).toEqual({ page: 'People', record: { type: 'employee', id: PERSON, label: 'Amadou DIALLO' }, lang: 'en' });
   await expect(panel(page).getByText('Noted.')).toBeVisible();
 });
 

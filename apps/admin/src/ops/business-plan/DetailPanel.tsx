@@ -28,6 +28,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@quicksort-sas/ui";
+import { formatNumber, t, tn, tNode } from "@quicksort/i18n";
 import { chargeItemOf, socialChargesOf, type Aggregate, type ChargeItem, type BankRow, type FreelanceLine, type MoveLine, type SalaryLine, type StructureEntry } from "./actuals";
 import { forfaitMonth, personMonths, revenueByEmployee, splitPeople, type PlResult } from "./pl";
 import { chargesTotal, fmt, type ChargeRowKey, type TimeRowKey, MONTH_NAMES, pct, type FixedActuals, type FixedChargeLine, type FixedLineKey, type Hypotheses, type PlanResult, type VatActual, VAT_RATE } from "./model";
@@ -45,32 +46,32 @@ import { chargesTotal, fmt, type ChargeRowKey, type TimeRowKey, MONTH_NAMES, pct
 export type DetailKind = "ventes" | "departs" | "ca" | "sal" | "free" | "fs" | "fsCharged" | "inter" | "enc" | "tva" | "cotc" | "cots" | TimeRowKey | ChargeRowKey | FixedLineKey;
 
 const TITLES: Record<DetailKind, string> = {
-  ventes: "Nb de ventes",
-  departs: "Nb de départs",
-  ca: "Chiffre d'affaires",
-  sal: "Salaires consultants (brut)",
-  free: "Freelances",
-  fs: "Salaires structure (brut)",
-  fsCharged: "Salaires chargés structure",
-  inter: "Inter-contrats",
-  enc: "Encaissements clients",
-  tva: "TVA (effet trésorerie)",
-  cotc: "Cotisations sociales consultants",
-  cots: "Cotisations sociales structure",
-  tProd: "Temps collaborateurs en prod",
-  tBench: "Temps collaborateurs en bench",
-  tBiz: "Temps collaborateurs en biz dev",
-  tConges: "Congés et provision CP",
-  cu: "URSSAF et retraite",
-  cmu: "Mutuelle",
-  ctr: "Tickets restaurant",
-  cme: "Médecine du travail",
-  loyer: "Loyer et locaux",
-  outils: "Outils, cloud et licences IA",
-  marketing: "Marketing, événements et réceptions",
-  honoraires: "Honoraires (comptable, juridique)",
-  deplacements: "Frais de déplacement",
-  divers: "Divers",
+  ventes: t("Number of sales"),
+  departs: t("Number of departures"),
+  ca: t("Revenue"),
+  sal: t("Consultants' salaries (gross)"),
+  free: t("Freelancers"),
+  fs: t("Overhead salaries (gross)"),
+  fsCharged: t("Overhead loaded salaries"),
+  inter: t("Inter-contract costs"),
+  enc: t("Client collections"),
+  tva: t("VAT (cash effect)"),
+  cotc: t("Consultants' social charges"),
+  cots: t("Overhead social charges"),
+  tProd: t("Staff time on client work"),
+  tBench: t("Staff time on the bench"),
+  tBiz: t("Staff time on biz dev"),
+  tConges: t("Leave and paid-leave provision"),
+  cu: t("URSSAF and pension"),
+  cmu: t("Health insurance"),
+  ctr: t("Meal vouchers"),
+  cme: t("Occupational health"),
+  loyer: t("Rent and premises"),
+  outils: t("Tools, cloud and AI licences"),
+  marketing: t("Marketing, events and hospitality"),
+  honoraires: t("Fees (accounting, legal)"),
+  deplacements: t("Travel expenses"),
+  divers: t("Miscellaneous"),
 };
 
 /** Narrows a URL value to a drill-down row (null when unknown). */
@@ -97,10 +98,10 @@ export type StructureControl = {
 
 const eur = (v: number) => `${fmt(v)} €`;
 /** Daily costs to the cent, so that days × CJM matches the amount shown. */
-const eurCents = (v: number) => `${v.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const eurCents = (v: number) => `${formatNumber(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+/** dd/mm/yyyy: the same in both languages (en-GB, fr-FR). */
 const frDate = (iso: string) => iso.split("-").reverse().join("/");
-const dec = (v: number) => v.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+const dec = (v: number) => formatNumber(v, { maximumFractionDigits: 1 });
 
 type BodyProps = {
   year: number;
@@ -137,9 +138,9 @@ export function DetailPanel({
           <span className="label-mono">{TITLES[kind]}</span>
           <SheetTitle className="flex flex-wrap items-center gap-3 text-2xl">
             {MONTH_NAMES[month]} {year}{" "}
-            <Badge variant={actual ? "secondary" : "outline"}>{actual ? "Réel" : "Prévisionnel"}</Badge>
+            <Badge variant={actual ? "secondary" : "outline"}>{actual ? t("Actual") : t("Forecast")}</Badge>
           </SheetTitle>
-          <SheetDescription className="sr-only">Détail du mois et des données derrière le chiffre.</SheetDescription>
+          <SheetDescription className="sr-only">{t("Month detail and the data behind the figure.")}</SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-6 *:shrink-0">
@@ -147,7 +148,7 @@ export function DetailPanel({
             spacing={1}
             variant="outline"
             size="sm"
-            aria-label="Mois"
+            aria-label={t("Month")}
             className="w-full flex-wrap"
             value={[String(month)]}
             onValueChange={(v) => { if (v[0] !== undefined) onMonth(Number(v[0])); }}
@@ -157,7 +158,7 @@ export function DetailPanel({
                 key={name}
                 value={String(m)}
                 className={cn("px-2.5 text-xs", !plan.actual[m] && "text-muted-foreground")}
-                title={plan.actual[m] ? "Mois réel" : "Mois prévisionnel"}
+                title={plan.actual[m] ? t("Actual month") : t("Forecast month")}
               >
                 {name}
               </ToggleGroupItem>
@@ -187,13 +188,13 @@ const monthStartOf = (year: number, month: number) => `${year}-${String(month + 
 
 /* ── Revenue ────────────────────────────────────────────────────────── */
 
-const STATUS: Record<string, string> = { paid: "Payée", finalized: "Émise" };
+const STATUS: Record<string, string> = { paid: t("Paid||invoice"), finalized: t("Issued||invoice") };
 
 /** Invoices grouped by client, biggest client first; invoices keep their order within a client. */
 function groupByClient<L extends { client?: string | null; amount: number }>(lines: L[]) {
   const groups = new Map<string, { client: string; total: number; lines: L[] }>();
   for (const l of lines) {
-    const client = l.client?.trim() || "Sans client";
+    const client = l.client?.trim() || t("No client");
     const g = groups.get(client) ?? { client, total: 0, lines: [] };
     g.total += l.amount;
     g.lines.push(l);
@@ -207,7 +208,7 @@ function RevenueBody({ month, plan, agg, hypotheses: H }: BodyProps) {
   const actual = plan.actual[month];
   const rows = agg.invoiceLines[month];
   const total = S.ca[month];
-  const paid = rows?.filter((l) => l.status === "paid").reduce((t, l) => t + l.amount, 0) ?? 0;
+  const paid = rows?.filter((l) => l.status === "paid").reduce((acc, l) => acc + l.amount, 0) ?? 0;
   const byIssue = rows?.filter((l) => l.byIssueDate).length ?? 0;
   const byClient = groupByClient(rows ?? []);
   const nf = S.cons[month] * (H.pctFree / 100);
@@ -216,16 +217,16 @@ function RevenueBody({ month, plan, agg, hypotheses: H }: BodyProps) {
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>CA HT</>}>{eur(total)}</PanelStat>
+        <PanelStat label={t("Revenue excl. VAT")}>{eur(total)}</PanelStat>
         {actual ? (
           <>
-            <PanelStat label={<>Factures</>}>{rows?.length ?? 0}</PanelStat>
-            <PanelStat label={<>dont payées</>}>{eur(paid)}</PanelStat>
+            <PanelStat label={t("Invoices")}>{rows?.length ?? 0}</PanelStat>
+            <PanelStat label={t("of which paid")}>{eur(paid)}</PanelStat>
           </>
         ) : (
           <>
-            <PanelStat label={<>Consultants staffés</>}>{fmt(S.cons[month])}</PanelStat>
-            <PanelStat label={<>TJM moyen (hypothèse)</>}>{eur(H.tjm)}</PanelStat>
+            <PanelStat label={t("Staffed consultants||panel")}>{fmt(S.cons[month])}</PanelStat>
+            <PanelStat label={t("Average daily rate (hypothesis)")}>{eur(H.tjm)}</PanelStat>
           </>
         )}
       </PanelStats>
@@ -233,14 +234,14 @@ function RevenueBody({ month, plan, agg, hypotheses: H }: BodyProps) {
       {actual && rows ? (
         <>
           {rows.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucune facture émise ou payée pour ce mois.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No invoice issued or paid for this month.")}</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Facture</TableHead>
-                  <TableHead>Statut</TableHead>
-                  <TableHead numeric>Montant HT</TableHead>
+                  <TableHead>{t("Invoice")}</TableHead>
+                  <TableHead>{t("Status")}</TableHead>
+                  <TableHead numeric>{t("Amount excl. VAT")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -248,7 +249,7 @@ function RevenueBody({ month, plan, agg, hypotheses: H }: BodyProps) {
                   <TableRow key={`client:${g.client}`} className="bg-muted/50 hover:bg-muted/50">
                     <TableHead scope="rowgroup" colSpan={2} className="whitespace-normal text-foreground">
                       {g.client}
-                      <span className="ml-2 text-xs font-normal text-muted-foreground">{plural(g.lines.length, "facture")}</span>
+                      <span className="ml-2 text-xs font-normal text-muted-foreground">{tn(g.lines.length, "{count} invoice", "{count} invoices")}</span>
                     </TableHead>
                     <TableCell numeric className="font-medium">{eur(g.total)}</TableCell>
                   </TableRow>,
@@ -256,16 +257,16 @@ function RevenueBody({ month, plan, agg, hypotheses: H }: BodyProps) {
                   <TableRow key={l.id}>
                     <TableCell className="whitespace-normal pl-6">
                       <span className="font-medium">
-                        {l.url ? <a href={l.url} target="_blank" rel="noreferrer">{l.number || "Sans numéro"}</a> : l.number || "Sans numéro"}
+                        {l.url ? <a href={l.url} target="_blank" rel="noreferrer">{l.number || t("No number")}</a> : l.number || t("No number")}
                       </span>
                       {(l.project || l.consultant) && (
                         <div className="text-xs text-muted-foreground">{[l.project, l.consultant].filter(Boolean).join(" · ")}</div>
                       )}
-                      {l.byIssueDate && l.issueDate && <div className="text-xs text-muted-foreground">Sans mois de prestation : émise le {frDate(l.issueDate)}</div>}
+                      {l.byIssueDate && l.issueDate && <div className="text-xs text-muted-foreground">{t("No service month: issued on {date}", { date: frDate(l.issueDate) })}</div>}
                     </TableCell>
                     <TableCell className="whitespace-normal">
                       <Badge variant={l.status === "paid" ? "success" : "secondary"}>{STATUS[l.status] ?? l.status}</Badge>
-                      {l.status === "paid" && l.paidAt && <div className="text-xs text-muted-foreground">le {frDate(l.paidAt)}</div>}
+                      {l.status === "paid" && l.paidAt && <div className="text-xs text-muted-foreground">{t("on {date}", { date: frDate(l.paidAt) })}</div>}
                     </TableCell>
                     <TableCell numeric>{eur(l.amount)}</TableCell>
                   </TableRow>
@@ -274,28 +275,29 @@ function RevenueBody({ month, plan, agg, hypotheses: H }: BodyProps) {
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableHead scope="row" className="text-foreground" colSpan={2}>Total</TableHead>
+                  <TableHead scope="row" className="text-foreground" colSpan={2}>{t("Total")}</TableHead>
                   <TableCell numeric>{eur(total)}</TableCell>
                 </TableRow>
               </TableFooter>
             </Table>
           )}
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Factures finalisées ou payées (hors factures ignorées), rattachées à leur{" "}
-            {agg.revenueBasis === "issue" ? "mois d'émission" : "mois de prestation"}
-            {byIssue > 0 && ` ; sans mois de prestation, à leur mois d'émission (${plural(byIssue, "facture")})`}. Montants hors taxes.
+            {agg.revenueBasis === "issue"
+              ? t("Finalised or paid invoices (ignored invoices excluded), assigned to their issue month")
+              : t("Finalised or paid invoices (ignored invoices excluded), assigned to their service month")}
+            {byIssue > 0 && t("; with no service month, to their issue month ({invoices})", { invoices: tn(byIssue, "{count} invoice", "{count} invoices") })}
+            {t(". Amounts excl. VAT.")}
           </p>
         </>
       ) : (
         <Formula>
-          <FormulaRow label={<>Freelances staffés ({pct(H.pctFree / 100)})</>}>{dec(nf)}</FormulaRow>
-          <FormulaRow label={<>× {fmt(plan.calendar.jo[month])} jours ouvrés × TJM</>}>{eur(nf * plan.calendar.jo[month] * H.tjm)}</FormulaRow>
-          <FormulaRow label={<>Salariés staffés</>}>{dec(ns)}</FormulaRow>
-          <FormulaRow label={<>× jours ouvrés × TACI du mois {pct(plan.calendar.taci[month])} × TJM</>}>{eur(ns * plan.calendar.jo[month] * plan.calendar.taci[month] * H.tjm)}</FormulaRow>
-          <FormulaRow total label={<>= Chiffre d'affaires</>}>{eur(total)}</FormulaRow>
+          <FormulaRow label={t("Staffed freelancers ({share})", { share: pct(H.pctFree / 100) })}>{dec(nf)}</FormulaRow>
+          <FormulaRow label={t("× {days} working days × daily rate", { days: fmt(plan.calendar.jo[month]) })}>{eur(nf * plan.calendar.jo[month] * H.tjm)}</FormulaRow>
+          <FormulaRow label={t("Staffed employees")}>{dec(ns)}</FormulaRow>
+          <FormulaRow label={t("× working days × month's TACI {taci} × daily rate", { taci: pct(plan.calendar.taci[month]) })}>{eur(ns * plan.calendar.jo[month] * plan.calendar.taci[month] * H.tjm)}</FormulaRow>
+          <FormulaRow total label={`= ${t("Revenue")}`}>{eur(total)}</FormulaRow>
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Mois prévisionnel : calculé depuis les hypothèses. Modifiez « TJM moyen facturé », « TACI cible des salariés », les congés et RTT
-            ou les ventes / départs pour ajuster. Les jours ouvrés suivent le calendrier (fériés exclus).
+            {t("Forecast month: computed from the hypotheses. Change “Average billed daily rate”, “Target TACI of employees”, leave and RTT or sales / departures to adjust. Working days follow the calendar (public holidays excluded).")}
           </p>
         </Formula>
       )}
@@ -326,16 +328,16 @@ function CollectionBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Encaissé HT</>}>{eur(total)}</PanelStat>
+        <PanelStat label={t("Collected excl. VAT")}>{eur(total)}</PanelStat>
         {actual ? (
           <>
-            <PanelStat label={<>Factures payées</>}>{rows?.length ?? 0}</PanelStat>
-            <PanelStat label={<>Délai moyen de paiement</>}>{avgDelay === null ? "—" : `${avgDelay} j`}</PanelStat>
+            <PanelStat label={t("Paid invoices")}>{rows?.length ?? 0}</PanelStat>
+            <PanelStat label={t("Average payment time")}>{avgDelay === null ? "—" : t("{days} d", { days: avgDelay })}</PanelStat>
           </>
         ) : (
           <>
-            <PanelStat label={<>Délai client (hypothèse)</>}>{fmt(H.dso)} j</PanelStat>
-            <PanelStat label={<>Décalage</>}>{`${lag} mois`}</PanelStat>
+            <PanelStat label={t("Client payment time (hypothesis)")}>{t("{days} d", { days: fmt(H.dso) })}</PanelStat>
+            <PanelStat label={t("Lag")}>{tn(lag, "{count} month", "{count} months")}</PanelStat>
           </>
         )}
       </PanelStats>
@@ -343,14 +345,14 @@ function CollectionBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
       {actual && rows ? (
         <>
           {rows.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucune facture payée ce mois-ci.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No invoice paid this month.")}</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Facture</TableHead>
-                  <TableHead>Payée le</TableHead>
-                  <TableHead numeric>Montant HT</TableHead>
+                  <TableHead>{t("Invoice")}</TableHead>
+                  <TableHead>{t("Paid on")}</TableHead>
+                  <TableHead numeric>{t("Amount excl. VAT")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -358,7 +360,7 @@ function CollectionBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
                   <TableRow key={l.id}>
                     <TableCell className="whitespace-normal">
                       <span className="font-medium">
-                        {l.url ? <a href={l.url} target="_blank" rel="noreferrer">{l.number || "Sans numéro"}</a> : l.number || "Sans numéro"}
+                        {l.url ? <a href={l.url} target="_blank" rel="noreferrer">{l.number || t("No number")}</a> : l.number || t("No number")}
                       </span>
                       {l.client && <span className="text-xs text-muted-foreground"> · {l.client}</span>}
                       {(l.project || l.consultant) && (
@@ -366,15 +368,15 @@ function CollectionBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
                       )}
                       <div className="text-xs text-muted-foreground">
                         {[
-                          l.periodMonth && `Prestation ${monthLabel(l.periodMonth)}`,
-                          l.issueDate && `émise le ${frDate(l.issueDate)}`,
+                          l.periodMonth && t("Service {month}", { month: monthLabel(l.periodMonth) }),
+                          l.issueDate && t("issued on {date}", { date: frDate(l.issueDate) }),
                         ].filter(Boolean).join(" · ")}
                       </div>
                     </TableCell>
                     <TableCell className="whitespace-normal">
                       {l.paidAt ? frDate(l.paidAt) : "—"}
                       {l.paidAt && l.issueDate && Date.parse(l.paidAt) >= Date.parse(l.issueDate) && (
-                        <div className="text-xs text-muted-foreground">{Math.round((Date.parse(l.paidAt) - Date.parse(l.issueDate)) / 86400000)} j</div>
+                        <div className="text-xs text-muted-foreground">{t("{days} d", { days: Math.round((Date.parse(l.paidAt) - Date.parse(l.issueDate)) / 86400000) })}</div>
                       )}
                     </TableCell>
                     <TableCell numeric>{eur(l.amount)}</TableCell>
@@ -383,27 +385,27 @@ function CollectionBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableHead scope="row" className="text-foreground" colSpan={2}>Total</TableHead>
+                  <TableHead scope="row" className="text-foreground" colSpan={2}>{t("Total")}</TableHead>
                   <TableCell numeric>{eur(total)}</TableCell>
                 </TableRow>
               </TableFooter>
             </Table>
           )}
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Factures payées (hors factures ignorées), rattachées à leur mois de paiement quel que soit le mois de prestation. Montants hors taxes.
+            {t("Paid invoices (ignored invoices excluded), assigned to their payment month whatever the service month. Amounts excl. VAT.")}
           </p>
         </>
       ) : (
         <Formula>
           {source >= 0 ? (
-            <FormulaRow label={<>CA de {MONTH_NAMES[source]} {year} ({plan.actual[source] ? "réel" : "prévisionnel"})</>}>{eur(S.ca[source])}</FormulaRow>
+            <FormulaRow label={plan.actual[source] ? t("Revenue of {month} {year} (actual)", { month: MONTH_NAMES[source], year }) : t("Revenue of {month} {year} (forecast)", { month: MONTH_NAMES[source], year })}>{eur(S.ca[source])}</FormulaRow>
           ) : (
-            <FormulaRow label={<>CA de {MONTH_NAMES[0]} {year} (mois source antérieur à l'année)</>}>{eur(S.ca[0] ?? 0)}</FormulaRow>
+            <FormulaRow label={t("Revenue of {month} {year} (source month before the year)", { month: MONTH_NAMES[0], year })}>{eur(S.ca[0] ?? 0)}</FormulaRow>
           )}
-          <FormulaRow total label={<>= Encaissements</>}>{eur(total)}</FormulaRow>
+          <FormulaRow total label={`= ${t("Collections")}`}>{eur(total)}</FormulaRow>
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Mois prévisionnel : le CA est encaissé {`${lag} mois`} après le mois de prestation (délai client {fmt(H.dso)} j ÷ 30, arrondi).
-            {source < 0 && " Le mois source tombant l'année précédente, on reprend le CA de janvier."} Modifiez « Délai de paiement clients » pour ajuster.
+            {t("Forecast month: revenue is collected {lag} after the service month (client payment time {days} d ÷ 30, rounded).", { lag: tn(lag, "{count} month", "{count} months"), days: fmt(H.dso) })}
+            {source < 0 && ` ${t("As the source month falls in the previous year, January's revenue is used.")}`} {t("Change “Client payment time” to adjust.")}
           </p>
         </Formula>
       )}
@@ -423,28 +425,28 @@ function VatBody({ month, plan, vat }: BodyProps) {
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Effet sur la trésorerie</>}>{signed(S.tva[month])}</PanelStat>
-        <PanelStat label={<>TVA encaissée</>}>{eur(S.tvaCol[month])}</PanelStat>
-        <PanelStat label={<>TVA reversée à l'État</>}>{eur(S.tvaRem[month])}</PanelStat>
+        <PanelStat label={t("Effect on cash")}>{signed(S.tva[month])}</PanelStat>
+        <PanelStat label={t("VAT collected")}>{eur(S.tvaCol[month])}</PanelStat>
+        <PanelStat label={t("VAT paid to the State")}>{eur(S.tvaRem[month])}</PanelStat>
       </PanelStats>
 
       <Formula>
-        <FormulaRow label={<>TVA encaissée{real ? " (factures payées ce mois)" : ` (${rate} des encaissements)`}</>}>{signed(S.tvaCol[month])}</FormulaRow>
-        <FormulaRow label={<>TVA payée aux fournisseurs{real ? " (dépenses Qonto du mois)" : ` (${rate} des freelances et charges fixes hors salaires)`}</>}>{signed(-S.tvaDed[month])}</FormulaRow>
-        <FormulaRow label={<>TVA reversée à l'État{real ? " (paiements DGFIP du mois)" : " (solde du mois précédent)"}</>}>{signed(-S.tvaRem[month])}</FormulaRow>
-        <FormulaRow total label={<>= Effet TVA sur la trésorerie</>}>{signed(S.tva[month])}</FormulaRow>
+        <FormulaRow label={real ? t("VAT collected (invoices paid this month)") : t("VAT collected ({rate} of collections)", { rate })}>{signed(S.tvaCol[month])}</FormulaRow>
+        <FormulaRow label={real ? t("VAT paid to suppliers (Qonto spending of the month)") : t("VAT paid to suppliers ({rate} of freelancers and non-salary fixed costs)", { rate })}>{signed(-S.tvaDed[month])}</FormulaRow>
+        <FormulaRow label={real ? t("VAT paid to the State (DGFIP payments of the month)") : t("VAT paid to the State (previous month's balance)")}>{signed(-S.tvaRem[month])}</FormulaRow>
+        <FormulaRow total label={`= ${t("VAT effect on cash")}`}>{signed(S.tva[month])}</FormulaRow>
       </Formula>
 
       {real && paid ? (
         paid.length === 0 ? (
-          <p className="m-0 text-sm text-muted-foreground">Aucun paiement de TVA à l'État ce mois-ci.</p>
+          <p className="m-0 text-sm text-muted-foreground">{t("No VAT payment to the State this month.")}</p>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Paiement DGFIP</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead numeric>Montant</TableHead>
+                <TableHead>{t("DGFIP payment")}</TableHead>
+                <TableHead>{t("Date")}</TableHead>
+                <TableHead numeric>{t("Amount")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -462,9 +464,9 @@ function VatBody({ month, plan, vat }: BodyProps) {
 
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">
         {real
-          ? "Mois réel : TVA des factures clients payées ce mois, TVA indiquée par Qonto sur les dépenses du mois, et paiements de TVA à la DGFIP (référence « TVA-… CA3 »)."
-          : `Estimation : ${rate} sur les encaissements et sur les achats soumis à TVA (freelances et charges fixes hors salaires) ; le solde est reversé le mois suivant, jamais négatif (un crédit de TVA n'est pas remboursé ici).`}
-        {" "}Le compte de résultat reste hors taxes : seule la trésorerie est concernée.
+          ? t("Actual month: VAT on client invoices paid this month, VAT reported by Qonto on the month's spending, and VAT payments to the DGFIP (reference “TVA-… CA3”).")
+          : t("Estimate: {rate} on collections and on purchases subject to VAT (freelancers and non-salary fixed costs); the balance is paid the following month, never negative (a VAT credit is not refunded here).", { rate })}
+        {" "}{t("The P&L stays excl. VAT: only cash is affected.")}
       </p>
     </>
   );
@@ -497,24 +499,24 @@ function StructureBody({ year, month, plan, agg, multiplier, structure }: BodyPr
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Total brut</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>Personnes</>}>{counted.length}</PanelStat>
-        {onMission > 0 && <PanelStat label={<>En mission</>}>{onMission}</PanelStat>}
+        <PanelStat label={t("Total gross")}>{eur(total)}</PanelStat>
+        <PanelStat label={t("People")}>{counted.length}</PanelStat>
+        {onMission > 0 && <PanelStat label={t("On assignment")}>{onMission}</PanelStat>}
       </PanelStats>
       {missing > 0 && (
         <Alert variant="warning"><AlertDescription>
-          {plural(missing, "personne")} sans salaire renseigné pour ce mois : compté{missing > 1 ? "s" : ""} à 0 €.
+          {tn(missing, "{count} person with no salary on file for this month: counted at 0 €.", "{count} people with no salary on file for this month: counted at 0 €.")}
         </AlertDescription></Alert>
       )}
       {rows.length === 0 ? (
-        <p className="m-0 text-sm text-muted-foreground">Aucune personne de structure en poste ce mois-ci.</p>
+        <p className="m-0 text-sm text-muted-foreground">{t("No overhead staff in post this month.")}</p>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Personne</TableHead>
-              <TableHead numeric>Brut / mois</TableHead>
-              <TableHead numeric>Brut du mois</TableHead>
+              <TableHead>{t("Person")}</TableHead>
+              <TableHead numeric>{t("Gross / month")}</TableHead>
+              <TableHead numeric>{t("Gross for the month")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -525,23 +527,23 @@ function StructureBody({ year, month, plan, agg, multiplier, structure }: BodyPr
                   {l.contractType && <span className="text-xs text-muted-foreground"> · {l.contractType}</span>}
                   {l.missionDays && (
                     <div>
-                      <Badge variant="success">En mission</Badge>{" "}
-                      <span className="text-xs text-muted-foreground">{dec(l.missionDays)} j ouvrés en salaires consultants</span>
+                      <Badge variant="success">{t("On assignment")}</Badge>{" "}
+                      <span className="text-xs text-muted-foreground">{t("{days} working days in consultants' salaries", { days: dec(l.missionDays) })}</span>
                     </div>
                   )}
-                  {l.exitDate && <div className="text-xs text-muted-foreground">{l.exitDate < monthStartOf(year, month) ? "Sorti le " : "Sortie le "}{frDate(l.exitDate)}</div>}
+                  {l.exitDate && <div className="text-xs text-muted-foreground">{l.exitDate < monthStartOf(year, month) ? t("Left on {date}", { date: frDate(l.exitDate) }) : t("Leaves on {date}", { date: frDate(l.exitDate) })}</div>}
                 </TableCell>
-                <TableCell numeric>{l.salary === null ? <span className="text-xs text-muted-foreground">non renseigné</span> : eur(l.salary)}</TableCell>
+                <TableCell numeric>{l.salary === null ? <span className="text-xs text-muted-foreground">{t("not on file")}</span> : eur(l.salary)}</TableCell>
                 <TableCell numeric>
                   {eur(l.cost)}
-                  {l.days && <div className="text-xs text-muted-foreground">prorata {dec(l.days[0])}/{l.days[1]} j ouvrés</div>}
+                  {l.days && <div className="text-xs text-muted-foreground">{t("prorated {worked}/{total} working days", { worked: dec(l.days[0]), total: l.days[1] })}</div>}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableHead scope="row" className="text-foreground" colSpan={2}>Total</TableHead>
+              <TableHead scope="row" className="text-foreground" colSpan={2}>{t("Total")}</TableHead>
               <TableCell numeric>{eur(total)}</TableCell>
             </TableRow>
           </TableFooter>
@@ -549,16 +551,15 @@ function StructureBody({ year, month, plan, agg, multiplier, structure }: BodyPr
       )}
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">
         {actual
-          ? "Mois réel : salaire mensuel brut en vigueur sur le mois, pour chaque personne de structure en poste."
-          : "Mois prévisionnel : dernier salaire brut connu, pour chaque personne de structure en poste ce mois-ci (jusqu'à sa sortie)."}{" "}
-        Période commençant ou finissant en cours de mois : au prorata des jours ouvrés. Stagiaires : gratification seule. Les cotisations sociales sont sur la ligne « dont cotisations sociales structure », sous « Salaires chargés structure ».{" "}
-        Les jours ouvrés en mission (confirmée, active ou terminée, au prorata de l'allocation) basculent en salaires consultants.
-        Hors période, et pour les autres salariés : consultant (inter-contrat sans mission).
+          ? t("Actual month: gross monthly salary in force for the month, for each overhead staff member in post.")
+          : t("Forecast month: last known gross salary, for each overhead staff member in post this month (until they leave).")}{" "}
+        {t("A period starting or ending mid-month: prorated on working days. Interns: stipend only. Social charges are on the “of which overhead social charges” line, under “Overhead loaded salaries”.")}{" "}
+        {t("Working days on assignment (confirmed, active or completed, prorated on the allocation) move to consultants' salaries. Outside the period, and for other employees: consultant (inter-contract with no assignment).")}
       </p>
 
-      <h3 className="m-0 mt-2 text-base font-medium">Personnes de structure</h3>
+      <h3 className="m-0 mt-2 text-base font-medium">{t("Overhead staff")}</h3>
       {members.length === 0 ? (
-        <p className="m-0 text-sm text-muted-foreground">Personne n'est listé en structure.</p>
+        <p className="m-0 text-sm text-muted-foreground">{t("No one is listed as overhead staff.")}</p>
       ) : (
         <Table>
           <TableBody>
@@ -569,16 +570,16 @@ function StructureBody({ year, month, plan, agg, multiplier, structure }: BodyPr
         </Table>
       )}
       <div className="flex flex-col gap-2">
-        <label className="text-sm font-medium" htmlFor="bp-structure-pick">Ajouter en structure</label>
+        <label className="text-sm font-medium" htmlFor="bp-structure-pick">{t("Add to overhead staff")}</label>
         <div className="flex flex-wrap items-center gap-2">
           <NativeSelect id="bp-structure-pick" className="min-w-56 flex-1" value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy}>
-            <NativeSelectOption value="">Choisir un salarié…</NativeSelectOption>
+            <NativeSelectOption value="">{t("Choose an employee…")}</NativeSelectOption>
             {others.map((e) => (
               <NativeSelectOption key={e.id} value={e.id}>{e.name}{e.detail ? `, ${e.detail}` : ""}</NativeSelectOption>
             ))}
           </NativeSelect>
           <Button disabled={busy || !pick} onClick={() => save(pick, { employee_id: pick })}>
-            Ajouter
+            {t("Add")}
           </Button>
         </div>
       </div>
@@ -613,18 +614,18 @@ function StructureMember({
         {e.detail && <div className="text-xs text-muted-foreground">{e.detail}</div>}
         <div className="my-1.5 flex flex-wrap gap-2">
           <label className="inline-flex items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">Du</span>
+            <span className="text-xs text-muted-foreground">{t("From||period")}</span>
             <Input type="date" className="h-8 w-auto text-sm md:text-sm" value={start} min={e.hired} onChange={(ev) => setStart(ev.target.value)} disabled={busy} />
           </label>
           <label className="inline-flex items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">au</span>
+            <span className="text-xs text-muted-foreground">{t("to||period")}</span>
             <Input type="date" className="h-8 w-auto text-sm md:text-sm" value={end} min={start || e.hired} onChange={(ev) => setEnd(ev.target.value)} disabled={busy} />
           </label>
         </div>
         <div className={cn("text-xs", invalid ? "text-destructive" : "text-muted-foreground")}>
           {invalid
-            ? "La fin doit suivre le début."
-            : `${start ? `Du ${frDate(start)}` : `Depuis l'embauche (${frDate(e.hired)})`} ${end ? `au ${frDate(end)}` : e.exit ? `jusqu'à la sortie (${frDate(e.exit)})` : "sans fin"}`}
+            ? t("The end must come after the start.")
+            : `${start ? t("From {date}||period", { date: frDate(start) }) : t("Since hiring ({date})", { date: frDate(e.hired) })} ${end ? t("to {date}", { date: frDate(end) }) : e.exit ? t("until leaving ({date})", { date: frDate(e.exit) }) : t("no end")}`}
         </div>
       </TableCell>
       <TableCell className="text-right align-top">
@@ -634,11 +635,11 @@ function StructureMember({
             disabled={busy || invalid}
             onClick={() => onSave({ employee_id: entry.employee_id, start_date: start || null, end_date: end || null })}
           >
-            Enregistrer
+            {t("Save")}
           </Button>
         )}{" "}
         <Button variant="outline" size="sm" disabled={busy} onClick={() => onSave(null)}>
-          Retirer
+          {t("Remove||structure")}
         </Button>
       </TableCell>
     </TableRow>
@@ -655,56 +656,52 @@ function SalaryBody({ year, month, plan, agg, hypotheses: H, multiplier }: BodyP
   const inter = S.inter[month];
   const missing = rows?.filter((l) => l.salary === null).length ?? 0;
   const current = agg.currentSalaried;
-  const currentTotal = current.reduce((t, l) => t + l.cost, 0);
+  const currentTotal = current.reduce((acc, l) => acc + l.cost, 0);
   const currentWithSalary = current.filter((l) => l.salary !== null).length;
   const salariedCount = dec(S.cons[month] * (1 - H.pctFree / 100));
 
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Total brut</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>dont inter-contrats</>}>{eur(inter)}</PanelStat>
-        <PanelStat label={<>{actual ? "Consultants salariés" : "Salariés staffés (est.)"}</>}>{actual ? rows?.length ?? 0 : salariedCount}</PanelStat>
+        <PanelStat label={t("Total gross")}>{eur(total)}</PanelStat>
+        <PanelStat label={t("of which inter-contract")}>{eur(inter)}</PanelStat>
+        <PanelStat label={actual ? t("Salaried consultants") : t("Staffed employees (est.)")}>{actual ? rows?.length ?? 0 : salariedCount}</PanelStat>
       </PanelStats>
 
       {actual && rows ? (
         <>
           {missing > 0 && (
             <Alert variant="warning"><AlertDescription>
-              {plural(missing, "consultant")} sans salaire renseigné pour ce mois : compté{missing > 1 ? "s" : ""} à 0 €.
+              {tn(missing, "{count} consultant with no salary on file for this month: counted at 0 €.", "{count} consultants with no salary on file for this month: counted at 0 €.")}
             </AlertDescription></Alert>
           )}
           {rows.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucun consultant salarié actif ce mois-ci.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No active salaried consultant this month.")}</p>
           ) : (
             <SalaryRoster rows={rows} multiplier={multiplier} total={total} />
           )}
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Salaire mensuel brut en vigueur sur le mois (stagiaires : gratification). Les cotisations patronales sont sur la ligne « dont cotisations sociales consultants », sous « Salaires chargés consultants ».
-            Inter-contrat = salarié sans mission confirmée, active ou terminée sur le mois. Les freelances sont comptés dans la ligne
-            « Freelances », les salariés sans aucune mission dans les charges de structure.
+            {t("Gross monthly salary in force for the month (interns: stipend). Employer charges are on the “of which consultants' social charges” line, under “Consultants' loaded salaries”. Inter-contract = employee with no confirmed, active or completed assignment in the month. Freelancers are counted in the “Freelancers” line, employees with no assignment at all in overhead costs.")}
           </p>
         </>
       ) : (
         <Formula>
-          <FormulaRow label={<>Consultants staffés</>}>{fmt(S.cons[month])}</FormulaRow>
-          <FormulaRow label={<>× part de salariés (1 − {pct(H.pctFree / 100)})</>}>{salariedCount}</FormulaRow>
-          <FormulaRow label={<>× salaire brut / mois (hypothèse)</>}>{eur(H.salaire)}</FormulaRow>
-          <FormulaRow total label={<>= Salaires consultants (brut)</>}>{eur(total)}</FormulaRow>
-          <FormulaRow label={<>dont inter-contrats (intercontrat {pct(S.itc[month])})</>}>{eur(inter)}</FormulaRow>
+          <FormulaRow label={t("Staffed consultants||panel")}>{fmt(S.cons[month])}</FormulaRow>
+          <FormulaRow label={t("× share of employees (1 − {share})", { share: pct(H.pctFree / 100) })}>{salariedCount}</FormulaRow>
+          <FormulaRow label={t("× gross salary / month (hypothesis)")}>{eur(H.salaire)}</FormulaRow>
+          <FormulaRow total label={`= ${TITLES.sal}`}>{eur(total)}</FormulaRow>
+          <FormulaRow label={t("of which inter-contract (bench rate {rate})", { rate: pct(S.itc[month]) })}>{eur(inter)}</FormulaRow>
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Mois prévisionnel : calculé depuis les hypothèses. Modifiez « Salaire brut consultant / mois », « Part de freelances » ou
-            « TACI cible des salariés » pour ajuster.
+            {t("Forecast month: computed from the hypotheses. Change “Consultant gross salary / month”, “Share of freelancers” or “Target TACI of employees” to adjust.")}
           </p>
-          <h3 className="m-0 mt-2 text-base font-medium">Équipe salariée actuelle</h3>
+          <h3 className="m-0 mt-2 text-base font-medium">{t("Current salaried team")}</h3>
           {current.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucun consultant salarié en poste aujourd'hui.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No salaried consultant in post today.")}</p>
           ) : (
             <>
               <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-                {plural(current.length, "consultant")} salarié{current.length > 1 ? "s" : ""} en poste aujourd'hui · salaire brut réel{" "}
-                {eur(currentTotal)} / mois
-                {currentWithSalary > 0 && <> · moyenne {eur(currentTotal / currentWithSalary)} (hypothèse : {eur(H.salaire)})</>}
+                {tn(current.length, "{count} salaried consultant in post today · actual gross salary {amount} / month", "{count} salaried consultants in post today · actual gross salary {amount} / month", { amount: eur(currentTotal) })}
+                {currentWithSalary > 0 && ` · ${t("average {amount} (hypothesis: {hypothesis})", { amount: eur(currentTotal / currentWithSalary), hypothesis: eur(H.salaire) })}`}
               </p>
               <SalaryRoster rows={current} multiplier={multiplier} total={currentTotal} monthStart={monthStartOf(year, month)} />
             </>
@@ -718,9 +715,9 @@ function SalaryBody({ year, month, plan, agg, hypotheses: H, multiplier }: BodyP
 /* ── P&L time lines ─────────────────────────────────────────────────── */
 
 const TIME = {
-  tProd: { days: "dProd", cost: "prod", what: "jours client", noun: "en prod" },
-  tBench: { days: "dBench", cost: "bench", what: "jours sans mission", noun: "en bench" },
-  tBiz: { days: "dBiz", cost: "bizdev", what: "jours « interne »", noun: "en biz dev" },
+  tProd: { days: "dProd", cost: "prod", what: t("client days"), noun: t("on client work") },
+  tBench: { days: "dBench", cost: "bench", what: t("days with no assignment"), noun: t("on the bench") },
+  tBiz: { days: "dBiz", cost: "bizdev", what: t("“internal” days"), noun: t("on biz dev") },
 } as const;
 
 /** Production margin and revenue of one consultant (closed month). */
@@ -738,19 +735,19 @@ function MarginCells({ ca, cost }: { ca: number; cost: number }) {
 }
 
 const MARGIN_NOTE =
-  "CA = factures du mois rattachées au consultant (même base que le chiffre d’affaires) ; marge = CA − coût. Les factures sans consultant n’y figurent pas.";
+  t("Revenue = the month's invoices assigned to the consultant (same basis as revenue); margin = revenue − cost. Invoices with no consultant are not included.");
 
 const CJM_NOTE = (H: Hypotheses) =>
-  `CJM = coût chargé du mois (salaire + cotisations patronales) ÷ jours du forfait (${dec(H.joursForfait)} j / 12 = ${dec(forfaitMonth(H))} j par mois, au prorata de la présence) : il ne varie ni avec les congés ni avec la longueur du mois.`;
+  t("CJM = loaded cost of the month (salary + employer charges) ÷ forfait days ({year} d / 12 = {month} d per month, prorated on presence): it varies neither with leave nor with the length of the month.", { year: dec(H.joursForfait), month: dec(forfaitMonth(H)) });
 
 /** Salaried time valued at each consultant's CJM (smoothed on the forfait): per person on closed months, the Plan's average consultant otherwise. */
 function TimeBody({ row, month, plan, agg, hypotheses: H, pl }: BodyProps & { row: TimeRowKey }) {
   if (!pl) return null;
   if (row === "tConges") return <LeaveBody month={month} plan={plan} agg={agg} hypotheses={H} pl={pl} />;
-  const t = TIME[row];
+  const time = TIME[row];
   const S = plan.series;
   const total = pl.series[row][month];
-  const days = pl.series[t.days][month];
+  const days = pl.series[time.days][month];
   const lines = agg.salaryLines[month];
   const people = plan.actual[month] && lines ? lines : null;
   const dayKey = ({ tProd: "dProd", tBench: "dBench", tBiz: "dBizdev" } as const)[row];
@@ -760,7 +757,7 @@ function TimeBody({ row, month, plan, agg, hypotheses: H, pl }: BodyProps & { ro
   const revenue = withCa ? revenueByEmployee(agg.invoiceLines[month]) : {};
   const rows = people
     ? split
-        .map((r, i) => ({ ...r, name: people[i].name, d: r[dayKey], v: r[t.cost], ca: revenue[r.employeeId] ?? 0 }))
+        .map((r, i) => ({ ...r, name: people[i].name, d: r[dayKey], v: r[time.cost], ca: revenue[r.employeeId] ?? 0 }))
         .filter((r) => r.d > 0 || r.v > 0 || r.ca > 0)
         .sort((a, b) => b.v - a.v)
     : [];
@@ -771,36 +768,36 @@ function TimeBody({ row, month, plan, agg, hypotheses: H, pl }: BodyProps & { ro
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Total {t.noun}</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>Jours {t.noun}</>}>{dec(days)}</PanelStat>
-        <PanelStat label={<>CJM moyen</>}>{days > 0 ? eurCents(total / days) : "—"}</PanelStat>
+        <PanelStat label={t("Total {what}", { what: time.noun })}>{eur(total)}</PanelStat>
+        <PanelStat label={t("Days {what}", { what: time.noun })}>{dec(days)}</PanelStat>
+        <PanelStat label={t("Average CJM")}>{days > 0 ? eurCents(total / days) : "—"}</PanelStat>
       </PanelStats>
 
       {people ? (
         <>
           {pl.craIncomplete[month] && (
             <Alert variant="warning"><AlertDescription>
-              CRA incomplet ce mois-ci, les jours non saisis sont comptés en bench :{" "}
-              {people
-                .filter((p) => (p.craMissing ?? 0) > 0)
-                .map((p) => `${p.name} (${dec(p.craMissing!)} j)`)
-                .join(", ")}
-              .
+              {t("CRA incomplete this month, days not filled in are counted as bench: {people}.", {
+                people: people
+                  .filter((p) => (p.craMissing ?? 0) > 0)
+                  .map((p) => `${p.name} (${t("{days} d", { days: dec(p.craMissing!) })})`)
+                  .join(", "),
+              })}
             </AlertDescription></Alert>
           )}
           {rows.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucun consultant salarié {t.noun} ce mois-ci.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No salaried consultant {what} this month.", { what: time.noun })}</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Consultant</TableHead>
-                  <TableHead numeric>Coût chargé</TableHead>
-                  <TableHead numeric>Jours</TableHead>
-                  <TableHead numeric>CJM</TableHead>
-                  <TableHead numeric>Montant</TableHead>
-                  {withCa && <TableHead numeric>Marge</TableHead>}
-                  {withCa && <TableHead numeric>CA</TableHead>}
+                  <TableHead>{t("Consultant")}</TableHead>
+                  <TableHead numeric>{t("Loaded cost")}</TableHead>
+                  <TableHead numeric>{t("Days")}</TableHead>
+                  <TableHead numeric>{t("CJM")}</TableHead>
+                  <TableHead numeric>{t("Amount")}</TableHead>
+                  {withCa && <TableHead numeric>{t("Margin")}</TableHead>}
+                  {withCa && <TableHead numeric>{t("Revenue||short")}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -809,7 +806,7 @@ function TimeBody({ row, month, plan, agg, hypotheses: H, pl }: BodyProps & { ro
                     <TableCell className="whitespace-normal">
                       <span className="font-medium">{r.name}</span>
                       {r.std > 0 && Math.abs(r.std - fm) > 0.01 && (
-                        <div className="text-xs text-muted-foreground">Présent une partie du mois : base {dec(r.std)} j</div>
+                        <div className="text-xs text-muted-foreground">{t("Present part of the month: base {days} d", { days: dec(r.std) })}</div>
                       )}
                     </TableCell>
                     <TableCell numeric>{eur(r.cost)}</TableCell>
@@ -822,7 +819,7 @@ function TimeBody({ row, month, plan, agg, hypotheses: H, pl }: BodyProps & { ro
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableHead scope="row" className="text-foreground" colSpan={2}>Total</TableHead>
+                  <TableHead scope="row" className="text-foreground" colSpan={2}>{t("Total")}</TableHead>
                   <TableCell numeric>{dec(rows.reduce((s, r) => s + r.d, 0))}</TableCell>
                   <TableCell />
                   <TableCell numeric>{eur(listed)}</TableCell>
@@ -832,24 +829,23 @@ function TimeBody({ row, month, plan, agg, hypotheses: H, pl }: BodyProps & { ro
             </Table>
           )}
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Montant = CJM × {t.what}. {CJM_NOTE(H)} Le coût des jours de congé va sur la ligne « Congés et provision CP ».
+            {t("Amount = CJM × {what}.", { what: time.what })} {CJM_NOTE(H)} {t("The cost of leave days goes on the “Leave and paid-leave provision” line.")}
             {withCa && ` ${MARGIN_NOTE}`}
           </p>
         </>
       ) : (
         <Formula>
-          <FormulaRow label={<>Coût chargé des consultants salariés (salaires + cotisations)</>}>
+          <FormulaRow label={t("Loaded cost of salaried consultants (salaries + charges)")}>
             {eur(S.sal[month] + S.cotc[month])}
           </FormulaRow>
-          <FormulaRow label={<>÷ jours du forfait ({dec(S.jo[month] / (plan.calendar.jo[month] || 1))} ETP × {dec(fm)} j)</>}>
-            {dec(std)} j
+          <FormulaRow label={t("÷ forfait days ({fte} FTE × {days} d)", { fte: dec(S.jo[month] / (plan.calendar.jo[month] || 1)), days: dec(fm) })}>
+            {t("{days} d", { days: dec(std) })}
           </FormulaRow>
-          <FormulaRow label={<>= CJM moyen</>}>{std > 0 ? eurCents((S.sal[month] + S.cotc[month]) / std) : "—"}</FormulaRow>
-          <FormulaRow label={<>× jours {t.noun}</>}>{dec(days)} j</FormulaRow>
-          <FormulaRow total label={<>= {TITLES[row]}</>}>{eur(total)}</FormulaRow>
+          <FormulaRow label={`= ${t("Average CJM")}`}>{std > 0 ? eurCents((S.sal[month] + S.cotc[month]) / std) : "—"}</FormulaRow>
+          <FormulaRow label={t("× days {what}", { what: time.noun })}>{t("{days} d", { days: dec(days) })}</FormulaRow>
+          <FormulaRow total label={`= ${TITLES[row]}`}>{eur(total)}</FormulaRow>
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Mois prévisionnel : jours en prod = jours facturés des salariés (TACI cible), jours en biz dev = hypothèse « Temps biz dev »
-            ({pct(H.pctBizdev / 100)} des jours ouvrés, dans la limite des jours restants), le reste en bench.
+            {t("Forecast month: days on client work = employees' billed days (target TACI), days on biz dev = “Biz dev time” hypothesis ({share} of working days, within the days left), the rest on the bench.", { share: pct(H.pctBizdev / 100) })}
           </p>
         </Formula>
       )}
@@ -875,19 +871,19 @@ function LeaveBody({ month, plan, agg, hypotheses: H, pl }: Pick<BodyProps, "mon
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Total congés</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>Écart au forfait</>}>{eur(ecart)}</PanelStat>
-        <PanelStat label={<>Provision CP</>}>{eur(S.cpc[month])}</PanelStat>
+        <PanelStat label={t("Total leave")}>{eur(total)}</PanelStat>
+        <PanelStat label={t("Gap to the forfait")}>{eur(ecart)}</PanelStat>
+        <PanelStat label={t("Paid-leave provision")}>{eur(S.cpc[month])}</PanelStat>
       </PanelStats>
       {people && rows.length > 0 && (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Consultant</TableHead>
-              <TableHead numeric>Jours forfait</TableHead>
-              <TableHead numeric>Jours valorisés</TableHead>
-              <TableHead numeric>CJM</TableHead>
-              <TableHead numeric>Écart</TableHead>
+              <TableHead>{t("Consultant")}</TableHead>
+              <TableHead numeric>{t("Forfait days")}</TableHead>
+              <TableHead numeric>{t("Valued days")}</TableHead>
+              <TableHead numeric>{t("CJM")}</TableHead>
+              <TableHead numeric>{t("Gap")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -904,9 +900,7 @@ function LeaveBody({ month, plan, agg, hypotheses: H, pl }: Pick<BodyProps, "mon
         </Table>
       )}
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-        Écart au forfait = coût chargé − CJM × jours valorisés (prod, biz dev, bench) : positif les mois de congés, négatif les mois
-        où l’on travaille plus que la moyenne du forfait. Provision CP = congés acquis − congés pris, valorisés et chargés. Sur l’année,
-        les deux se compensent largement. {CJM_NOTE(H)}
+        {t("Gap to the forfait = loaded cost − CJM × valued days (client work, biz dev, bench): positive in months with leave, negative in months with more work than the forfait average. Paid-leave provision = leave earned − leave taken, valued and loaded. Over the year, the two largely offset each other.")} {CJM_NOTE(H)}
       </p>
     </>
   );
@@ -922,23 +916,23 @@ function StructureChargedBody({ month, plan, agg, hypotheses: H, pl }: BodyProps
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Total chargé</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>Personnes</>}>{rows.length}</PanelStat>
+        <PanelStat label={t("Total loaded")}>{eur(total)}</PanelStat>
+        <PanelStat label={t("People")}>{rows.length}</PanelStat>
       </PanelStats>
       <Formula>
-        <FormulaRow label={<>Salaires structure (brut)</>}>{eur(S.fs[month])}</FormulaRow>
-        <FormulaRow label={<>+ Cotisations sociales structure</>}>{eur(S.cots[month])}</FormulaRow>
-        <FormulaRow label={<>+ Provision congés payés structure</>}>{eur(S.cps[month])}</FormulaRow>
-        <FormulaRow total label={<>= Salaires chargés structure</>}>{eur(total)}</FormulaRow>
+        <FormulaRow label={TITLES.fs}>{eur(S.fs[month])}</FormulaRow>
+        <FormulaRow label={`+ ${TITLES.cots}`}>{eur(S.cots[month])}</FormulaRow>
+        <FormulaRow label={`+ ${t("Overhead paid-leave provision")}`}>{eur(S.cps[month])}</FormulaRow>
+        <FormulaRow total label={`= ${TITLES.fsCharged}`}>{eur(total)}</FormulaRow>
       </Formula>
       {people.length > 0 && (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Personne</TableHead>
-              <TableHead numeric>Brut du mois</TableHead>
-              <TableHead numeric>Cotisations</TableHead>
-              <TableHead numeric>Chargé</TableHead>
+              <TableHead>{t("Person")}</TableHead>
+              <TableHead numeric>{t("Gross for the month")}</TableHead>
+              <TableHead numeric>{t("Charges")}</TableHead>
+              <TableHead numeric>{t("Loaded")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -947,7 +941,7 @@ function StructureChargedBody({ month, plan, agg, hypotheses: H, pl }: BodyProps
                 <TableCell className="whitespace-normal">
                   <span className="font-medium">{l.name}</span>
                   {l.contractType && <span className="text-xs text-muted-foreground"> · {l.contractType}</span>}
-                  {l.salary === null && <div className="text-xs text-muted-foreground">salaire non renseigné</div>}
+                  {l.salary === null && <div className="text-xs text-muted-foreground">{t("salary not on file")}</div>}
                 </TableCell>
                 <TableCell numeric>{eur(l.cost)}</TableCell>
                 <TableCell numeric>{eur(c)}</TableCell>
@@ -957,17 +951,16 @@ function StructureChargedBody({ month, plan, agg, hypotheses: H, pl }: BodyProps
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell>Total</TableCell>
-              <TableCell numeric>{eur(people.reduce((t, p) => t + p.l.cost, 0))}</TableCell>
-              <TableCell numeric>{eur(people.reduce((t, p) => t + p.c, 0))}</TableCell>
-              <TableCell numeric>{eur(people.reduce((t, p) => t + p.l.cost + p.c, 0))}</TableCell>
+              <TableCell>{t("Total")}</TableCell>
+              <TableCell numeric>{eur(people.reduce((acc, p) => acc + p.l.cost, 0))}</TableCell>
+              <TableCell numeric>{eur(people.reduce((acc, p) => acc + p.c, 0))}</TableCell>
+              <TableCell numeric>{eur(people.reduce((acc, p) => acc + p.l.cost + p.c, 0))}</TableCell>
             </TableRow>
           </TableFooter>
         </Table>
       )}
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-        Le tableau par personne ne comprend pas la provision congés payés, calculée globalement. Les jours en mission des personnes de structure basculent en salaires
-        consultants. Pour modifier la liste des personnes de structure, ouvrez « Salaires structure (brut) » dans l’onglet Plan.
+        {t("The per-person table does not include the paid-leave provision, computed globally. Days on assignment of overhead staff move to consultants' salaries. To change the list of overhead staff, open “Overhead salaries (gross)” in the Plan tab.")}
       </p>
     </>
   );
@@ -982,7 +975,7 @@ function ChargesBody({ month, plan, agg, hypotheses: H, forStructure: structure 
   const rows = structure ? agg.structureLines[month] : actual ? agg.salaryLines[month] : null;
   const total = structure ? S.cots[month] : S.cotc[month];
   const people = (rows ?? []).map((l) => ({ l, c: socialChargesOf(l, H) }));
-  const heads = (rows ?? []).reduce((t, l) => t + (l.contractType !== "Internship" && l.salary ? l.cost / l.salary : 0), 0);
+  const heads = (rows ?? []).reduce((acc, l) => acc + (l.contractType !== "Internship" && l.salary ? l.cost / l.salary : 0), 0);
   const salaried = S.cons[month] * (1 - H.pctFree / 100);
   const gross = structure ? S.fs[month] : S.sal[month];
   const perHead = H.mutuelle + H.ticketsResto + H.medecine / 12;
@@ -990,23 +983,23 @@ function ChargesBody({ month, plan, agg, hypotheses: H, forStructure: structure 
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Total cotisations</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>soit</>}>{gross ? pct(total / gross) : "—"} du brut</PanelStat>
-        <PanelStat label={<>{rows ? "Salariés (équivalent mois)" : "Salariés (est.)"}</>}>{dec(rows ? heads : salaried)}</PanelStat>
+        <PanelStat label={t("Total charges")}>{eur(total)}</PanelStat>
+        <PanelStat label={t("i.e.")}>{t("{rate} of gross", { rate: gross ? pct(total / gross) : "—" })}</PanelStat>
+        <PanelStat label={rows ? t("Employees (month equivalent)") : t("Employees (est.)")}>{dec(rows ? heads : salaried)}</PanelStat>
       </PanelStats>
 
       {rows ? (
         rows.length === 0 ? (
-          <p className="m-0 text-sm text-muted-foreground">Aucun salarié {structure ? "de structure" : "consultant"} ce mois-ci.</p>
+          <p className="m-0 text-sm text-muted-foreground">{structure ? t("No overhead employee this month.") : t("No consultant employee this month.")}</p>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{structure ? "Personne" : "Consultant"}</TableHead>
-                <TableHead numeric>Brut du mois</TableHead>
-                <TableHead numeric>URSSAF et retraite</TableHead>
-                <TableHead numeric>Mutuelle, tickets, médecine</TableHead>
-                <TableHead numeric>Total</TableHead>
+                <TableHead>{structure ? t("Person") : t("Consultant")}</TableHead>
+                <TableHead numeric>{t("Gross for the month")}</TableHead>
+                <TableHead numeric>{t("URSSAF and pension")}</TableHead>
+                <TableHead numeric>{t("Health insurance, vouchers, occupational health")}</TableHead>
+                <TableHead numeric>{t("Total")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1014,9 +1007,9 @@ function ChargesBody({ month, plan, agg, hypotheses: H, forStructure: structure 
                 <TableRow key={l.employeeId}>
                   <TableCell className="whitespace-normal">
                     <span className="font-medium">{l.name}</span>
-                    {l.contractType === "Internship" && <div className="text-xs text-muted-foreground">stage : pas de cotisations</div>}
-                    {l.salary === null && <div className="text-xs text-muted-foreground">salaire non renseigné</div>}
-                    {l.salary !== null && l.cost < l.salary && <div className="text-xs text-muted-foreground">au prorata du mois ({pct(l.cost / l.salary)})</div>}
+                    {l.contractType === "Internship" && <div className="text-xs text-muted-foreground">{t("internship: no charges")}</div>}
+                    {l.salary === null && <div className="text-xs text-muted-foreground">{t("salary not on file")}</div>}
+                    {l.salary !== null && l.cost < l.salary && <div className="text-xs text-muted-foreground">{t("prorated on the month ({share})", { share: pct(l.cost / l.salary) })}</div>}
                   </TableCell>
                   <TableCell numeric>{eur(l.cost)}</TableCell>
                   <TableCell numeric>{eur(c.urssaf)}</TableCell>
@@ -1027,10 +1020,10 @@ function ChargesBody({ month, plan, agg, hypotheses: H, forStructure: structure 
             </TableBody>
             <TableFooter>
               <TableRow>
-                <TableCell>Total</TableCell>
-                <TableCell numeric>{eur(people.reduce((t, p) => t + p.l.cost, 0))}</TableCell>
-                <TableCell numeric>{eur(people.reduce((t, p) => t + p.c.urssaf, 0))}</TableCell>
-                <TableCell numeric>{eur(people.reduce((t, p) => t + p.c.mutuelle + p.c.tickets + p.c.medecine, 0))}</TableCell>
+                <TableCell>{t("Total")}</TableCell>
+                <TableCell numeric>{eur(people.reduce((acc, p) => acc + p.l.cost, 0))}</TableCell>
+                <TableCell numeric>{eur(people.reduce((acc, p) => acc + p.c.urssaf, 0))}</TableCell>
+                <TableCell numeric>{eur(people.reduce((acc, p) => acc + p.c.mutuelle + p.c.tickets + p.c.medecine, 0))}</TableCell>
                 <TableCell numeric>{eur(total)}</TableCell>
               </TableRow>
             </TableFooter>
@@ -1038,17 +1031,15 @@ function ChargesBody({ month, plan, agg, hypotheses: H, forStructure: structure 
         )
       ) : (
         <Formula>
-          <FormulaRow label={<>Salaires consultants (brut)</>}>{eur(gross)}</FormulaRow>
-          <FormulaRow label={<>× URSSAF et retraite ({fmt(H.tauxCharges)} %)</>}>{eur((gross * H.tauxCharges) / 100)}</FormulaRow>
-          <FormulaRow label={<>+ salariés staffés (est. {dec(salaried)}) × {eur(perHead)} / mois</>}>{eur(salaried * perHead)}</FormulaRow>
-          <FormulaRow total label={<>= Cotisations sociales consultants</>}>{eur(total)}</FormulaRow>
+          <FormulaRow label={TITLES.sal}>{eur(gross)}</FormulaRow>
+          <FormulaRow label={t("× URSSAF and pension ({rate} %)", { rate: fmt(H.tauxCharges) })}>{eur((gross * H.tauxCharges) / 100)}</FormulaRow>
+          <FormulaRow label={t("+ staffed employees (est. {count}) × {amount} / month", { count: dec(salaried), amount: eur(perHead) })}>{eur(salaried * perHead)}</FormulaRow>
+          <FormulaRow total label={`= ${TITLES.cotc}`}>{eur(total)}</FormulaRow>
         </Formula>
       )}
 
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-        URSSAF et retraite = {fmt(H.tauxCharges)} % du brut ; par salarié et par mois : mutuelle {eur(H.mutuelle)}, tickets restaurant{" "}
-        {eur(H.ticketsResto)}, médecine du travail {eur(H.medecine / 12)} ({eur(H.medecine)} / an), au prorata de la part du mois comptée.
-        Stagiaires exclus. Hypothèses calées sur l'arrêté comptable de janvier–juillet 2026, modifiables dans « Hypothèses » → Cotisations sociales.
+        {t("URSSAF and pension = {rate} % of gross; per employee per month: health insurance {mutuelle}, meal vouchers {vouchers}, occupational health {health} ({healthYear} / year), prorated on the share of the month counted. Interns excluded. Hypotheses calibrated on the January–July 2026 accounts, editable in “Hypotheses” → Social charges.", { rate: fmt(H.tauxCharges), mutuelle: eur(H.mutuelle), vouchers: eur(H.ticketsResto), health: eur(H.medecine / 12), healthYear: eur(H.medecine) })}
       </p>
     </>
   );
@@ -1065,34 +1056,34 @@ function ChargePaymentsBody({ row, month, plan, hypotheses: H, bank }: BodyProps
   const monthRows = bank.lines[month];
   const covered = actual && monthRows !== null;
   const payments = (monthRows ?? []).filter((r) => r.status === "completed" && chargeItemOf(r) === item);
-  const paid = payments.reduce((t, r) => t + r.amount_cents, 0) / 100;
+  const paid = payments.reduce((acc, r) => acc + r.amount_cents, 0) / 100;
   const rule =
-    item === "urssaf" ? `${fmt(H.tauxCharges)} % du brut des salariés (consultants et structure)`
-    : item === "mutuelle" ? `${eur(H.mutuelle)} par salarié et par mois`
-    : item === "tickets" ? `${eur(H.ticketsResto)} par salarié et par mois`
-    : `${eur(H.medecine)} par salarié et par an, soit ${eur(H.medecine / 12)} par mois`;
+    item === "urssaf" ? t("{rate} % of employees' gross (consultants and overhead)", { rate: fmt(H.tauxCharges) })
+    : item === "mutuelle" ? t("{amount} per employee per month", { amount: eur(H.mutuelle) })
+    : item === "tickets" ? t("{amount} per employee per month", { amount: eur(H.ticketsResto) })
+    : t("{amount} per employee per year, i.e. {monthly} per month", { amount: eur(H.medecine), monthly: eur(H.medecine / 12) });
 
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Au plan (hypothèses)</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>Payé sur Qonto</>}>{covered ? eur(paid) : "—"}</PanelStat>
-        <PanelStat label={<>Paiements</>}>{covered ? payments.length : "—"}</PanelStat>
+        <PanelStat label={t("In the plan (hypotheses)")}>{eur(total)}</PanelStat>
+        <PanelStat label={t("Paid on Qonto")}>{covered ? eur(paid) : "—"}</PanelStat>
+        <PanelStat label={t("Payments")}>{covered ? payments.length : "—"}</PanelStat>
       </PanelStats>
 
       {!covered ? (
         <p className="m-0 text-sm text-muted-foreground">
-          {actual ? "Pas de données Qonto pour ce mois." : "Mois prévisionnel : pas encore de paiements."}
+          {actual ? t("No Qonto data for this month.") : t("Forecast month: no payments yet.")}
         </p>
       ) : payments.length === 0 ? (
-        <p className="m-0 text-sm text-muted-foreground">Aucun paiement « {TITLES[row]} » reconnu sur Qonto ce mois-ci.</p>
+        <p className="m-0 text-sm text-muted-foreground">{t("No “{line}” payment recognised on Qonto this month.", { line: TITLES[row] })}</p>
       ) : (
         <Table className="[&_td]:align-top">
           <TableHeader>
             <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Transaction</TableHead>
-              <TableHead numeric>Montant</TableHead>
+              <TableHead>{t("Date")}</TableHead>
+              <TableHead>{t("Transaction")}</TableHead>
+              <TableHead numeric>{t("Amount")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1100,7 +1091,7 @@ function ChargePaymentsBody({ row, month, plan, hypotheses: H, bank }: BodyProps
               <TableRow key={r.id}>
                 <TableCell className="num text-[13px] text-muted-foreground">{bankDay(r) ? frDate(bankDay(r)) : "—"}</TableCell>
                 <TableCell className="whitespace-normal">
-                  <span className="font-medium">{r.counterparty || "Sans contrepartie"}</span>
+                  <span className="font-medium">{r.counterparty || t("No counterparty")}</span>
                   {r.label && r.label !== r.counterparty && <div className="text-xs text-muted-foreground">{r.label}</div>}
                   {r.reference && <div className="text-xs text-muted-foreground">{r.reference}</div>}
                 </TableCell>
@@ -1110,7 +1101,7 @@ function ChargePaymentsBody({ row, month, plan, hypotheses: H, bank }: BodyProps
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableHead scope="row" className="text-foreground" colSpan={2}>Total</TableHead>
+              <TableHead scope="row" className="text-foreground" colSpan={2}>{t("Total")}</TableHead>
               <TableCell numeric>{eur(paid)}</TableCell>
             </TableRow>
           </TableFooter>
@@ -1118,9 +1109,10 @@ function ChargePaymentsBody({ row, month, plan, hypotheses: H, bank }: BodyProps
       )}
 
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-        Au plan : {rule}, au prorata du mois, stagiaires exclus (hypothèses modifiables dans « Hypothèses » → Cotisations sociales).
-        Payé sur Qonto : débits réglés du mois reconnus par le nom du bénéficiaire, montants TTC. Ils servent de contrôle et ne modifient pas le plan :
-        les cotisations sont souvent prélevées le mois suivant{item === "urssaf" ? " et incluent la part salariale" : ""}.
+        {t("In the plan: {rule}, prorated on the month, interns excluded (hypotheses editable in “Hypotheses” → Social charges).", { rule })}{" "}
+        {item === "urssaf"
+          ? t("Paid on Qonto: settled debits of the month recognised by the payee's name, amounts incl. VAT. They serve as a check and do not change the plan: charges are often debited the following month and include the employee share.")
+          : t("Paid on Qonto: settled debits of the month recognised by the payee's name, amounts incl. VAT. They serve as a check and do not change the plan: charges are often debited the following month.")}
       </p>
     </>
   );
@@ -1135,48 +1127,48 @@ function InterBody({ year, month, plan, agg, hypotheses: H, multiplier }: BodyPr
   const total = S.inter[month];
   const missing = rows?.filter((l) => l.salary === null).length ?? 0;
   const benched = agg.currentSalaried.filter((l) => !l.staffed);
-  const benchedTotal = benched.reduce((t, l) => t + l.cost, 0);
+  const benchedTotal = benched.reduce((acc, l) => acc + l.cost, 0);
   const share = S.sal[month] ? total / S.sal[month] : 0;
 
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Coût inter-contrats</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>{actual ? "Salariés sans mission" : "Salariés sans mission (auj.)"}</>}>{actual ? rows?.length ?? 0 : benched.length}</PanelStat>
-        <PanelStat label={<>Part des salaires consultants</>}>{pct(share)}</PanelStat>
+        <PanelStat label={t("Inter-contract cost")}>{eur(total)}</PanelStat>
+        <PanelStat label={actual ? t("Employees with no assignment") : t("Employees with no assignment (today)")}>{actual ? rows?.length ?? 0 : benched.length}</PanelStat>
+        <PanelStat label={t("Share of consultants' salaries")}>{pct(share)}</PanelStat>
       </PanelStats>
 
       {actual && rows ? (
         <>
           {missing > 0 && (
             <Alert variant="warning"><AlertDescription>
-              {plural(missing, "consultant")} sans salaire renseigné pour ce mois : compté{missing > 1 ? "s" : ""} à 0 €.
+              {tn(missing, "{count} consultant with no salary on file for this month: counted at 0 €.", "{count} consultants with no salary on file for this month: counted at 0 €.")}
             </AlertDescription></Alert>
           )}
           {rows.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucun consultant salarié en inter-contrat ce mois-ci.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No salaried consultant on inter-contract this month.")}</p>
           ) : (
             <SalaryRoster rows={rows} multiplier={multiplier} total={total} />
           )}
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Inter-contrat = consultant salarié sans mission confirmée, active ou terminée sur le mois. Coût = salaire mensuel brut (cotisations à part). Les personnes de structure n'y figurent jamais.
+            {t("Inter-contract = salaried consultant with no confirmed, active or completed assignment in the month. Cost = gross monthly salary (charges separate). Overhead staff never appear here.")}
           </p>
         </>
       ) : (
         <Formula>
-          <FormulaRow label={<>Salaires consultants (brut)</>}>{eur(S.sal[month])}</FormulaRow>
-          <FormulaRow label={<>× taux d'intercontrat (1 − TACI − congés / jours ouvrés)</>}>{pct(S.itc[month])}</FormulaRow>
-          <FormulaRow total label={<>= Inter-contrats</>}>{eur(total)}</FormulaRow>
+          <FormulaRow label={TITLES.sal}>{eur(S.sal[month])}</FormulaRow>
+          <FormulaRow label={t("× bench rate (1 − TACI − leave / working days)")}>{pct(S.itc[month])}</FormulaRow>
+          <FormulaRow total label={`= ${TITLES.inter}`}>{eur(total)}</FormulaRow>
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Mois prévisionnel : part non occupée des salariés, d'après « TACI cible des salariés » et les congés : 1 − TACI du mois − congés / jours ouvrés.
+            {t("Forecast month: unoccupied share of employees, from “Target TACI of employees” and leave: 1 − month's TACI − leave / working days.")}
           </p>
-          <h3 className="m-0 mt-2 text-base font-medium">Salariés sans mission aujourd'hui</h3>
+          <h3 className="m-0 mt-2 text-base font-medium">{t("Employees with no assignment today")}</h3>
           {benched.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucun consultant salarié sans mission aujourd'hui.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No salaried consultant without an assignment today.")}</p>
           ) : (
             <>
               <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-                {plural(benched.length, "consultant")} sans mission aujourd'hui · salaire brut réel {eur(benchedTotal)} / mois
+                {tn(benched.length, "{count} consultant with no assignment today · actual gross salary {amount} / month", "{count} consultants with no assignment today · actual gross salary {amount} / month", { amount: eur(benchedTotal) })}
               </p>
               <SalaryRoster rows={benched} multiplier={multiplier} total={benchedTotal} monthStart={monthStartOf(year, month)} />
             </>
@@ -1199,24 +1191,24 @@ function MovesBody({ which, month, plan, agg }: BodyProps & { which: "ventes" | 
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>{ventes ? "Ventes" : "Départs"}{actual ? "" : " (saisi)"}</>}>{fmt(count)}</PanelStat>
-        {!actual && <PanelStat label={<>{ventes ? "Missions déjà prévues" : "Départs déjà prévus"}</>}>{rows.length}</PanelStat>}
-        <PanelStat label={<>Dont freelances</>}>{free}</PanelStat>
+        <PanelStat label={ventes ? (actual ? t("Sales") : t("Sales (entered)")) : actual ? t("Departures") : t("Departures (entered)")}>{fmt(count)}</PanelStat>
+        {!actual && <PanelStat label={ventes ? t("Assignments already planned") : t("Departures already planned")}>{rows.length}</PanelStat>}
+        <PanelStat label={t("Of which freelancers")}>{free}</PanelStat>
       </PanelStats>
 
       {rows.length === 0 ? (
         <p className="m-0 text-sm text-muted-foreground">
           {ventes
-            ? actual ? "Aucune mission n'a démarré ce mois-ci." : "Aucune mission ne démarre ce mois-ci pour l'instant."
-            : actual ? "Aucun départ ce mois-ci." : "Aucun départ prévu ce mois-ci pour l'instant."}
+            ? actual ? t("No assignment started this month.") : t("No assignment starts this month so far.")
+            : actual ? t("No departure this month.") : t("No departure planned this month so far.")}
         </p>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Consultant</TableHead>
-              {ventes && <TableHead>Mission</TableHead>}
-              <TableHead>{ventes ? "Début" : "Sortie"}</TableHead>
+              <TableHead>{t("Consultant")}</TableHead>
+              {ventes && <TableHead>{t("Assignment")}</TableHead>}
+              <TableHead>{ventes ? t("Start") : t("Exit")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1224,7 +1216,7 @@ function MovesBody({ which, month, plan, agg }: BodyProps & { which: "ventes" | 
               <TableRow key={`${l.employeeId}-${l.date}-${i}`}>
                 <TableCell className="whitespace-normal">
                   <span className="font-medium">{l.name}</span>
-                  {l.freelance && <span className="text-xs text-muted-foreground"> · Freelance</span>}
+                  {l.freelance && <span className="text-xs text-muted-foreground"> · {t("Freelancer")}</span>}
                 </TableCell>
                 {ventes && (
                   <TableCell className="whitespace-normal">
@@ -1234,7 +1226,7 @@ function MovesBody({ which, month, plan, agg }: BodyProps & { which: "ventes" | 
                 )}
                 <TableCell className="whitespace-normal">
                   <span className="num">{frDate(l.date)}</span>
-                  {!ventes && l.planned && <div className="text-xs text-muted-foreground">prévu</div>}
+                  {!ventes && l.planned && <div className="text-xs text-muted-foreground">{t("planned")}</div>}
                 </TableCell>
               </TableRow>
             ))}
@@ -1244,9 +1236,9 @@ function MovesBody({ which, month, plan, agg }: BodyProps & { which: "ventes" | 
 
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">
         {ventes
-          ? "Vente = mission confirmée, active ou terminée qui démarre dans le mois (le premier staffing tient lieu de date de signature)."
-          : "Départ = sortie (date de fin, sinon date prévue) d'un freelance ou d'un consultant ; les personnes de structure ne comptent que si elles étaient en mission ce mois-là."}
-        {!actual && " Mois prévisionnel : le chiffre du plan est celui saisi dans le tableau ; la liste montre ce qui est déjà connu."}
+          ? t("Sale = confirmed, active or completed assignment starting in the month (the first staffing stands in for the signature date).")
+          : t("Departure = exit (end date, else planned date) of a freelancer or a consultant; overhead staff only count if they were on assignment that month.")}
+        {!actual && ` ${t("Forecast month: the plan's figure is the one entered in the table; the list shows what is already known.")}`}
       </p>
     </>
   );
@@ -1255,52 +1247,52 @@ function MovesBody({ which, month, plan, agg }: BodyProps & { which: "ventes" | 
 /* ── Freelances ─────────────────────────────────────────────────────── */
 
 /** Where a freelance line's cost comes from. */
-const FREELANCE_SOURCE: Record<FreelanceLine["source"], string> = { invoice: "Invoiced", cra: "CRA", estimate: "Estimate" };
+const FREELANCE_SOURCE: Record<FreelanceLine["source"], string> = { invoice: t("Invoiced"), cra: t("CRA"), estimate: t("Estimate") };
 
 function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
   const S = plan.series;
   const actual = plan.actual[month];
   const rows = agg.freelanceLines[month];
   const total = S.free[month];
-  const days = rows?.reduce((t, l) => t + l.days, 0) ?? 0;
+  const days = rows?.reduce((acc, l) => acc + l.days, 0) ?? 0;
   // An invoiced freelancer's cost does not depend on a rate on file.
   const missing = rows?.filter((l) => l.rate === null && l.source !== "invoice").length ?? 0;
   const estimated = rows?.filter((l) => l.source === "estimate").length ?? 0;
   const invoiced = rows?.filter((l) => l.source === "invoice").length ?? 0;
   const current = agg.currentFreelancers;
   const rated = current.filter((l) => l.rate !== null);
-  const avgRate = rated.length ? rated.reduce((t, l) => t + (l.rate ?? 0), 0) / rated.length : null;
+  const avgRate = rated.length ? rated.reduce((acc, l) => acc + (l.rate ?? 0), 0) / rated.length : null;
   const nf = S.cons[month] * (H.pctFree / 100);
   const revenue = revenueByEmployee(agg.invoiceLines[month]);
-  const listedCa = rows?.reduce((t, l) => t + (revenue[l.employeeId] ?? 0), 0) ?? 0;
+  const listedCa = rows?.reduce((acc, l) => acc + (revenue[l.employeeId] ?? 0), 0) ?? 0;
 
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Coût total</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>{actual ? "Jours facturés" : "Jours (est.)"}</>}>{dec(actual ? days : nf * plan.calendar.jo[month])}</PanelStat>
-        <PanelStat label={<>{actual ? "Freelances staffés" : "Freelances (est.)"}</>}>{actual ? rows?.length ?? 0 : dec(nf)}</PanelStat>
+        <PanelStat label={t("Total cost")}>{eur(total)}</PanelStat>
+        <PanelStat label={actual ? t("Billed days") : t("Days (est.)")}>{dec(actual ? days : nf * plan.calendar.jo[month])}</PanelStat>
+        <PanelStat label={actual ? t("Staffed freelancers") : t("Freelancers (est.)")}>{actual ? rows?.length ?? 0 : dec(nf)}</PanelStat>
       </PanelStats>
 
       {actual && rows ? (
         <>
           {missing > 0 && (
             <Alert variant="warning"><AlertDescription>
-              {plural(missing, "freelance")} sans taux journalier renseigné : compté{missing > 1 ? "s" : ""} à 0 €.
+              {tn(missing, "{count} freelancer with no daily rate on file: counted at 0 €.", "{count} freelancers with no daily rate on file: counted at 0 €.")}
             </AlertDescription></Alert>
           )}
           {rows.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucun freelance staffé ce mois-ci.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No freelancer staffed this month.")}</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Freelance</TableHead>
-                  <TableHead numeric>Jours</TableHead>
-                  <TableHead numeric>Taux / jour</TableHead>
-                  <TableHead numeric>Coût</TableHead>
-                  <TableHead numeric>Marge</TableHead>
-                  <TableHead numeric>CA</TableHead>
+                  <TableHead>{t("Freelancer")}</TableHead>
+                  <TableHead numeric>{t("Days")}</TableHead>
+                  <TableHead numeric>{t("Rate / day")}</TableHead>
+                  <TableHead numeric>{t("Cost")}</TableHead>
+                  <TableHead numeric>{t("Margin")}</TableHead>
+                  <TableHead numeric>{t("Revenue||short")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1308,13 +1300,13 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
                   <TableRow key={l.employeeId}>
                     <TableCell className="whitespace-normal">
                       <span className="font-medium">{l.name}</span>
-                      {l.exitDate && <div className="text-xs text-muted-foreground">Fin le {frDate(l.exitDate)}</div>}
+                      {l.exitDate && <div className="text-xs text-muted-foreground">{t("Ends on {date}", { date: frDate(l.exitDate) })}</div>}
                     </TableCell>
                     <TableCell numeric>
                       {dec(l.days)}
-                      <div className="text-xs text-muted-foreground">{l.estimated ? "estimé, sans CRA" : "CRA"}</div>
+                      <div className="text-xs text-muted-foreground">{l.estimated ? t("estimated, no CRA") : t("CRA")}</div>
                     </TableCell>
-                    <TableCell numeric>{l.rate === null ? <span className="text-xs text-muted-foreground">non renseigné</span> : eur(l.rate)}</TableCell>
+                    <TableCell numeric>{l.rate === null ? <span className="text-xs text-muted-foreground">{t("not on file")}</span> : eur(l.rate)}</TableCell>
                     <TableCell numeric>
                       {eur(l.cost)}
                       <div className="text-xs text-muted-foreground">{FREELANCE_SOURCE[l.source]}</div>
@@ -1325,7 +1317,7 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableHead scope="row" className="text-foreground">Total</TableHead>
+                  <TableHead scope="row" className="text-foreground">{t("Total")}</TableHead>
                   <TableCell numeric>{dec(days)}</TableCell>
                   <TableCell />
                   <TableCell numeric>{eur(total)}</TableCell>
@@ -1335,39 +1327,38 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
             </Table>
           )}
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Jours = jours « Client Project » saisis dans le CRA (demi-journée = 0,5)
-            {estimated > 0 && ` ; sans CRA ce mois-ci, jours ouvrés de la mission × allocation (${plural(estimated, "freelance")})`}.
-            Coût = jours × taux journalier en vigueur
-            {invoiced > 0 && ` ; remplacé par le HT des factures reçues pour le mois, hors factures rejetées (${plural(invoiced, "freelance")})`}.
+            {t("Days = “Client Project” days entered in the CRA (half-day = 0.5)")}
+            {estimated > 0 && t("; with no CRA this month, the assignment's working days × allocation ({freelancers})", { freelancers: tn(estimated, "{count} freelancer", "{count} freelancers") })}.{" "}
+            {t("Cost = days × daily rate in force")}
+            {invoiced > 0 && t("; replaced by the excl.-VAT total of invoices received for the month, rejected invoices excluded ({freelancers})", { freelancers: tn(invoiced, "{count} freelancer", "{count} freelancers") })}.
             {" "}{MARGIN_NOTE}
           </p>
         </>
       ) : (
         <Formula>
-          <FormulaRow label={<>Consultants staffés</>}>{fmt(S.cons[month])}</FormulaRow>
-          <FormulaRow label={<>× part de freelances ({pct(H.pctFree / 100)})</>}>{dec(nf)}</FormulaRow>
-          <FormulaRow label={<>× jours ouvrés du mois</>}>{fmt(plan.calendar.jo[month])}</FormulaRow>
-          <FormulaRow label={<>× coût journalier freelance (hypothèse)</>}>{eur(H.coutFree)}</FormulaRow>
-          <FormulaRow total label={<>= Freelances</>}>{eur(total)}</FormulaRow>
+          <FormulaRow label={t("Staffed consultants||panel")}>{fmt(S.cons[month])}</FormulaRow>
+          <FormulaRow label={t("× share of freelancers ({share})", { share: pct(H.pctFree / 100) })}>{dec(nf)}</FormulaRow>
+          <FormulaRow label={t("× working days in the month")}>{fmt(plan.calendar.jo[month])}</FormulaRow>
+          <FormulaRow label={t("× freelancer daily cost (hypothesis)")}>{eur(H.coutFree)}</FormulaRow>
+          <FormulaRow total label={`= ${TITLES.free}`}>{eur(total)}</FormulaRow>
           <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-            Mois prévisionnel : calculé depuis les hypothèses. Modifiez « Coût journalier freelance » ou « Part de freelances »
-            pour ajuster. Les jours ouvrés suivent le calendrier (fériés exclus).
+            {t("Forecast month: computed from the hypotheses. Change “Freelancer daily cost” or “Share of freelancers” to adjust. Working days follow the calendar (public holidays excluded).")}
           </p>
-          <h3 className="m-0 mt-2 text-base font-medium">Freelances actuels</h3>
+          <h3 className="m-0 mt-2 text-base font-medium">{t("Current freelancers")}</h3>
           {current.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">Aucun freelance en poste aujourd'hui.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("No freelancer in post today.")}</p>
           ) : (
             <>
               <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-                {plural(current.length, "freelance")} aujourd'hui
-                {avgRate !== null && <> · taux moyen réel {eur(avgRate)} / jour (hypothèse : {eur(H.coutFree)})</>}
+                {tn(current.length, "{count} freelancer today", "{count} freelancers today")}
+                {avgRate !== null && ` · ${t("actual average rate {amount} / day (hypothesis: {hypothesis})", { amount: eur(avgRate), hypothesis: eur(H.coutFree) })}`}
               </p>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Freelance</TableHead>
-                    <TableHead>Statut</TableHead>
-                    <TableHead numeric>Taux / jour</TableHead>
+                    <TableHead>{t("Freelancer")}</TableHead>
+                    <TableHead>{t("Status")}</TableHead>
+                    <TableHead numeric>{t("Rate / day")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1377,12 +1368,12 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
                       <TableRow key={l.employeeId} className={gone ? "opacity-50" : undefined}>
                         <TableCell className="whitespace-normal">
                           <span className="font-medium">{l.name}</span>
-                          {l.exitDate && <div className="text-xs text-muted-foreground">{gone ? "Sorti le " : "Fin prévue le "}{frDate(l.exitDate)}</div>}
+                          {l.exitDate && <div className="text-xs text-muted-foreground">{gone ? t("Left on {date}", { date: frDate(l.exitDate) }) : t("Planned end on {date}", { date: frDate(l.exitDate) })}</div>}
                         </TableCell>
                         <TableCell className="whitespace-normal">
-                          <Badge variant={l.staffed ? "success" : "secondary"}>{l.staffed ? "Staffé" : "Sans mission"}</Badge>
+                          <Badge variant={l.staffed ? "success" : "secondary"}>{l.staffed ? t("Staffed") : t("No assignment")}</Badge>
                         </TableCell>
-                        <TableCell numeric>{l.rate === null ? <span className="text-xs text-muted-foreground">non renseigné</span> : eur(l.rate)}</TableCell>
+                        <TableCell numeric>{l.rate === null ? <span className="text-xs text-muted-foreground">{t("not on file")}</span> : eur(l.rate)}</TableCell>
                       </TableRow>
                     );
                   })}
@@ -1400,7 +1391,7 @@ function FreelanceBody({ year, month, plan, agg, hypotheses: H }: BodyProps) {
 
 const LINE_OPTIONS: { value: FixedChargeLine; label: string }[] = [
   ...(["loyer", "outils", "marketing", "honoraires", "deplacements", "divers"] as const).map((k) => ({ value: k, label: TITLES[k] })),
-  { value: "hors_charges_fixes", label: "Hors charges fixes" },
+  { value: "hors_charges_fixes", label: t("Not a fixed cost") },
 ];
 const HYPOTHESIS_OF: Record<FixedLineKey, keyof Hypotheses> = {
   loyer: "fLoyer", outils: "fOutils", marketing: "fMarketing", honoraires: "fHonoraires", deplacements: "fDeplacements", divers: "fDivers",
@@ -1427,21 +1418,21 @@ function FixedBody({ line, month, plan, hypotheses: H, bank }: BodyProps & { lin
   if (!covered) {
     // Mean of the last three covered closed months of the year, if any.
     const recent = bank.fixed.filter((f): f is FixedActuals => f !== null).slice(-3);
-    const mean = recent.length ? recent.reduce((t, f) => t + f[line], 0) / recent.length : null;
-    const months = recent.length > 1 ? `${recent.length} derniers mois clôturés` : "dernier mois clôturé";
+    const mean = recent.length ? recent.reduce((acc, f) => acc + f[line], 0) / recent.length : null;
+    const months = tn(recent.length, "last closed month", "last {count} closed months");
     return (
       <>
         <PanelStats>
-          <PanelStat label={<>Montant HT (hypothèse)</>}>{eur(total)}</PanelStat>
-          <PanelStat label={<>{mean === null ? "Moyenne réelle" : `Moyenne réelle (${months})`}</>}>{mean === null ? "—" : eur(mean)}</PanelStat>
+          <PanelStat label={t("Amount excl. VAT (hypothesis)")}>{eur(total)}</PanelStat>
+          <PanelStat label={mean === null ? t("Actual average") : t("Actual average ({months})", { months })}>{mean === null ? "—" : eur(mean)}</PanelStat>
         </PanelStats>
         <p className="m-0 text-xs leading-relaxed text-muted-foreground">
           {actual
-            ? "Pas de données Qonto pour ce mois : hypothèse affichée."
-            : `Mois prévisionnel : hypothèse « ${TITLES[line]} » (${eur(hypothesis)} / mois), modifiable dans l'onglet Hypothèses.`}{" "}
+            ? t("No Qonto data for this month: hypothesis shown.")
+            : t("Forecast month: “{line}” hypothesis ({amount} / month), editable in the Hypotheses tab.", { line: TITLES[line], amount: eur(hypothesis) })}{" "}
           {mean === null
-            ? "Aucun mois clôturé de l'année n'est encore couvert par Qonto."
-            : `Moyenne réelle : transactions Qonto HT classées sur ${recent.length > 1 ? `les ${recent.length} derniers mois clôturés couverts` : "le dernier mois clôturé couvert"}.`}
+            ? t("No closed month of the year is covered by Qonto yet.")
+            : tn(recent.length, "Actual average: classified Qonto transactions excl. VAT over the last covered closed month.", "Actual average: classified Qonto transactions excl. VAT over the last {count} covered closed months.")}
         </p>
       </>
     );
@@ -1455,33 +1446,33 @@ function FixedBody({ line, month, plan, hypotheses: H, bank }: BodyProps & { lin
     try {
       await bank.onClassify(id, next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Le reclassement a échoué.");
+      setError(e instanceof Error ? e.message : t("Reclassifying failed."));
     }
   };
 
   return (
     <>
       <PanelStats>
-        <PanelStat label={<>Total HT</>}>{eur(total)}</PanelStat>
-        <PanelStat label={<>Transactions</>}>{mine.length}</PanelStat>
-        <PanelStat label={<>À vérifier</>}>{toReview}</PanelStat>
+        <PanelStat label={t("Total excl. VAT")}>{eur(total)}</PanelStat>
+        <PanelStat label={t("Transactions")}>{mine.length}</PanelStat>
+        <PanelStat label={t("To check")}>{toReview}</PanelStat>
       </PanelStats>
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="m-0 text-base font-medium">{others ? "Hors charges fixes et non classées" : TITLES[line]}</h3>
+        <h3 className="m-0 text-base font-medium">{others ? t("Not fixed costs and unclassified") : TITLES[line]}</h3>
         <Button variant="link" size="sm" className="h-auto px-0 text-left whitespace-normal" onClick={() => setOthers(!others)}>
-          {others ? `Revenir à « ${TITLES[line]} »` : "Voir les transactions hors charges fixes et non classées"}
+          {others ? t("Back to “{line}”", { line: TITLES[line] }) : t("See transactions that are not fixed costs or unclassified")}
         </Button>
       </div>
       {rows.length === 0 ? (
-        <p className="m-0 text-sm text-muted-foreground">{others ? "Aucune transaction hors charges fixes ce mois-ci." : "Aucune transaction classée sur cette ligne ce mois-ci."}</p>
+        <p className="m-0 text-sm text-muted-foreground">{others ? t("No non-fixed-cost transaction this month.") : t("No transaction classified on this line this month.")}</p>
       ) : (
         <Table className="[&_td]:align-top">
           <TableHeader>
             <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Transaction</TableHead>
-              <TableHead numeric>Montant HT</TableHead>
+              <TableHead>{t("Date")}</TableHead>
+              <TableHead>{t("Transaction")}</TableHead>
+              <TableHead numeric>{t("Amount excl. VAT")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1489,33 +1480,33 @@ function FixedBody({ line, month, plan, hypotheses: H, bank }: BodyProps & { lin
               <TableRow key={r.id}>
                 <TableCell className="num text-[13px] text-muted-foreground">{bankDay(r) ? frDate(bankDay(r)) : "—"}</TableCell>
                 <TableCell className="whitespace-normal">
-                  <span className="font-medium">{r.counterparty || "Sans contrepartie"}</span>
-                  {r.needs_review && <> <Badge variant="warning">à vérifier</Badge></>}
-                  {r.manual_line && <> <Badge variant="outline">corrigé</Badge></>}
+                  <span className="font-medium">{r.counterparty || t("No counterparty")}</span>
+                  {r.needs_review && <> <Badge variant="warning">{t("to check")}</Badge></>}
+                  {r.manual_line && <> <Badge variant="outline">{t("corrected")}</Badge></>}
                   {r.label && r.label !== r.counterparty && <div className="text-xs text-muted-foreground">{r.label}</div>}
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     <NativeSelect
                       size="sm"
                       className="max-w-full"
-                      aria-label={`Ligne de ${r.counterparty || "la transaction"}`}
+                      aria-label={r.counterparty ? t("Line for {name}", { name: r.counterparty }) : t("Line for the transaction")}
                       value={r.line ?? ""}
                       onChange={(e) => e.target.value && void classify(r.id, e.target.value as FixedChargeLine)}
                     >
-                      {r.line === null && <NativeSelectOption value="">Non classée</NativeSelectOption>}
+                      {r.line === null && <NativeSelectOption value="">{t("Unclassified")}</NativeSelectOption>}
                       {LINE_OPTIONS.map((o) => (
                         <NativeSelectOption key={o.value} value={o.value}>{o.label}</NativeSelectOption>
                       ))}
                     </NativeSelect>
                     {r.needs_review && r.line && (
                       <Button variant="outline" size="sm" onClick={() => void classify(r.id, r.line!)}>
-                        Valider
+                        {t("Confirm||classification")}
                       </Button>
                     )}
                   </div>
                 </TableCell>
                 <TableCell numeric>
                   {cents(r.amount_ht_cents)}
-                  {r.amount_cents !== r.amount_ht_cents && <div className="text-xs text-muted-foreground">{cents(r.amount_cents)} TTC</div>}
+                  {r.amount_cents !== r.amount_ht_cents && <div className="text-xs text-muted-foreground">{t("{amount} incl. VAT", { amount: cents(r.amount_cents) })}</div>}
                 </TableCell>
               </TableRow>
             ))}
@@ -1523,7 +1514,7 @@ function FixedBody({ line, month, plan, hypotheses: H, bank }: BodyProps & { lin
           {!others && (
             <TableFooter>
               <TableRow>
-                <TableHead scope="row" className="text-foreground" colSpan={2}>Total</TableHead>
+                <TableHead scope="row" className="text-foreground" colSpan={2}>{t("Total")}</TableHead>
                 <TableCell numeric>{eur(total)}</TableCell>
               </TableRow>
             </TableFooter>
@@ -1531,8 +1522,7 @@ function FixedBody({ line, month, plan, hypotheses: H, bank }: BodyProps & { lin
         </Table>
       )}
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-        Débits Qonto réglés, classés par l'IA (Kimi) ou corrigés à la main, montants hors taxes (TTC − TVA ; sans TVA connue, HT = TTC).
-        Changer la ligne d'une transaction recalcule le plan ; la correction sert d'exemple aux prochains classements.
+        {t("Settled Qonto debits, classified by AI (Kimi) or corrected by hand, amounts excl. VAT (incl. VAT − VAT; with no known VAT, excl. = incl.). Changing a transaction's line recomputes the plan; the correction serves as an example for future classifications.")}
       </p>
     </>
   );
@@ -1557,10 +1547,10 @@ function SalaryRoster({
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Consultant</TableHead>
-          <TableHead>Statut</TableHead>
-          <TableHead numeric>Brut / mois</TableHead>
-          <TableHead numeric>Brut du mois</TableHead>
+          <TableHead>{t("Consultant")}</TableHead>
+          <TableHead>{t("Status")}</TableHead>
+          <TableHead numeric>{t("Gross / month")}</TableHead>
+          <TableHead numeric>{t("Gross for the month")}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -1571,17 +1561,17 @@ function SalaryRoster({
               <TableCell className="whitespace-normal">
                 <span className="font-medium">{l.name}</span>
                 {l.contractType && <span className="text-xs text-muted-foreground"> · {l.contractType}</span>}
-                {l.exitDate && <div className="text-xs text-muted-foreground">{gone ? "Sorti le " : "Départ prévu le "}{frDate(l.exitDate)}</div>}
+                {l.exitDate && <div className="text-xs text-muted-foreground">{gone ? t("Left on {date}", { date: frDate(l.exitDate) }) : t("Planned departure on {date}", { date: frDate(l.exitDate) })}</div>}
               </TableCell>
               <TableCell className="whitespace-normal">
-                <Badge variant={l.staffed ? "success" : "secondary"}>{l.staffed ? "Staffé" : "Inter-contrat"}</Badge>
-                {l.missionDays && <div className="text-xs text-muted-foreground">structure, {dec(l.missionDays)} j en mission</div>}
+                <Badge variant={l.staffed ? "success" : "secondary"}>{l.staffed ? t("Staffed") : t("Inter-contract")}</Badge>
+                {l.missionDays && <div className="text-xs text-muted-foreground">{t("overhead, {days} d on assignment", { days: dec(l.missionDays) })}</div>}
               </TableCell>
-              <TableCell numeric>{l.salary === null ? <span className="text-xs text-muted-foreground">non renseigné</span> : eur(l.salary)}</TableCell>
+              <TableCell numeric>{l.salary === null ? <span className="text-xs text-muted-foreground">{t("not on file")}</span> : eur(l.salary)}</TableCell>
               <TableCell numeric>
                 {eur(l.cost)}
-                {l.contractType === "Internship" && <span className="text-xs text-muted-foreground"> stage</span>}
-                {l.days && <div className="text-xs text-muted-foreground">prorata {dec(l.days[0])}/{dec(l.days[1])} j ouvrés hors structure</div>}
+                {l.contractType === "Internship" && <span className="text-xs text-muted-foreground"> {t("internship")}</span>}
+                {l.days && <div className="text-xs text-muted-foreground">{t("prorated {worked}/{total} working days outside overhead", { worked: dec(l.days[0]), total: dec(l.days[1]) })}</div>}
               </TableCell>
             </TableRow>
           );
@@ -1589,7 +1579,7 @@ function SalaryRoster({
       </TableBody>
       <TableFooter>
         <TableRow>
-          <TableHead scope="row" className="text-foreground" colSpan={3}>Total</TableHead>
+          <TableHead scope="row" className="text-foreground" colSpan={3}>{t("Total")}</TableHead>
           <TableCell numeric>{eur(total)}</TableCell>
         </TableRow>
       </TableFooter>

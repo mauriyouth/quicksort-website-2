@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, ExternalLink, Link2, RefreshCw, Send, Trash2 } from "lucide-react";
 import { cn } from "cn";
+import { formatNumber, t } from "@quicksort/i18n";
 import {
   Alert,
   AlertAction,
@@ -47,7 +48,23 @@ const DUE_PRESETS = [15, 30, 45, 60];
 
 type LineEdit = { id: string; quantity: string; unitPrice: string; description: string };
 type Confirm = "validate" | "delete" | "cancel" | "send" | "resend" | null;
-const recipientsUnread = (provider: string) => `Couldn't read the client's invoice emails from ${provider}. Refresh and try again.`;
+const recipientsUnread = (provider: string) => t("Couldn't read the client's invoice emails from {provider}. Refresh and try again.", { provider });
+// History entries: the event kinds the server records, as read in the panel.
+const EVENT_LABELS: Record<string, () => string> = {
+  create_draft: () => t("Draft created"),
+  update_draft: () => t("Draft updated"),
+  regenerate_draft: () => t("Draft regenerated"),
+  finalize: () => t("Validated||event"),
+  send: () => t("Sent||event"),
+  cancel: () => t("Canceled||event"),
+  assign: () => t("Project assigned"),
+  assign_consultant: () => t("Consultant assigned"),
+  set_period: () => t("Billing month set"),
+  link_cra: () => t("Linked to a CRA"),
+  marked_paid: () => t("Marked as paid"),
+};
+const eventLabel = (kind: string) => EVENT_LABELS[kind]?.() ?? kind.replace(/_/g, " ");
+const vatPercent = (rate: number | string) => formatNumber(Math.round(Number(rate) * 1000) / 10);
 
 const QTY = /^\d{1,6}(\.\d{1,4})?$/;
 const PRICE = /^\d{1,9}(\.\d{1,2})?$/;
@@ -121,7 +138,7 @@ export function InvoiceDraftPanel({
       const next = await api.get<InvoiceDetail>({ resource: "invoice", id: invoiceId });
       if (current.current === invoiceId) apply(next);
     } catch (e) {
-      if (current.current === invoiceId) setError(errorText(e, "Could not load the invoice."));
+      if (current.current === invoiceId) setError(errorText(e, t("Could not load the invoice.")));
     }
   }, [api, invoiceId, apply]);
 
@@ -193,27 +210,27 @@ export function InvoiceDraftPanel({
     dueDate,
     purchaseOrder: purchaseOrder.trim(),
     lines: lines.map((l) => ({ id: l.id, quantity: l.quantity.trim(), unitPrice: l.unitPrice.trim(), description: l.description })),
-  }), async (r) => { await load(); if (!r.warning) setMessage(`Draft saved in ${pname}.`); });
+  }), async (r) => { await load(); if (!r.warning) setMessage(t("Draft saved in {provider}.", { provider: pname })); });
 
   const regenerate = () => run("regenerate", () => api.post<DraftResponse>("regenerate_draft", { invoiceId }), async (r) => {
     setRegenerated(true);
     await load();
-    if (!r.warning) setMessage("Draft regenerated from the CRA.");
+    if (!r.warning) setMessage(t("Draft regenerated from the CRA."));
   });
 
   const remove = () => run("delete", () => api.post<{ deleted: boolean }>("delete_draft", { invoiceId }), () => {
     setDeleted(true);
-    setMessage("Draft deleted.");
+    setMessage(t("Draft deleted."));
   });
 
   const validate = () => run("validate", () => api.post<InvoiceResponse>("finalize", { invoiceId }), async (r) => {
     await load();
-    setMessage(`Invoice validated${r.invoice?.number ? ` as ${r.invoice.number}` : ""}.`);
+    setMessage(r.invoice?.number ? t("Invoice validated as {number}.", { number: r.invoice.number }) : t("Invoice validated."));
   });
 
   const send = (resend: boolean) => run("send", () => api.post<InvoiceResponse & { sent: boolean }>("send", { invoiceId, ...(resend ? { resend: true } : {}) }), async () => {
     await load();
-    setMessage("Invoice sent.");
+    setMessage(t("Invoice sent."));
   });
 
   // The PDF link expires within minutes, so it is fetched on click. The tab opens first so the popup blocker allows it.
@@ -226,13 +243,13 @@ export function InvoiceDraftPanel({
       if (tab) { tab.opener = null; tab.location.href = r.url; } else window.open(r.url, "_blank", "noopener");
     } catch (e) {
       tab?.close();
-      setError(errorText(e, "Could not open the PDF."));
+      setError(errorText(e, t("Could not open the PDF.")));
     } finally { setBusy(null); }
   };
 
   const cancel = () => run("cancel", () => api.post<InvoiceResponse>("cancel", { invoiceId }), async () => {
     await load();
-    setMessage(`Invoice canceled in ${pname}.`);
+    setMessage(t("Invoice canceled in {provider}.", { provider: pname }));
   });
 
   // Imported invoices: which consultant-month of the CRA this invoice covers. Both fields save together.
@@ -258,7 +275,7 @@ export function InvoiceDraftPanel({
     return { warning: warnings.join(" ") };
   }, async (r) => {
     await load();
-    if (!r.warning) setMessage("CRA link saved.");
+    if (!r.warning) setMessage(t("CRA link saved."));
   });
 
   const resetLink = () => { setPeriodMonth(savedPeriod); setConsultantId(savedConsultant); };
@@ -267,7 +284,7 @@ export function InvoiceDraftPanel({
 
   // Moving to another invoice would drop unsaved edits, so it waits until they are saved or reset.
   const navBlocked = busy !== null || confirm !== null || dirty || linkDirty;
-  const navHint = dirty || linkDirty ? "Save or reset your changes first" : undefined;
+  const navHint = dirty || linkDirty ? t("Save or reset your changes first") : undefined;
   const goPrev = !navBlocked ? nav?.onPrev : undefined;
   const goNext = !navBlocked ? nav?.onNext : undefined;
   useEffect(() => {
@@ -295,31 +312,31 @@ export function InvoiceDraftPanel({
           <div className="flex items-center gap-3 pr-10">
             {invoice && <ProviderTag provider={invoice.provider} />}
             <span className="label-mono">
-              {invoice ? `${sourceLabel(invoice.source, invoice.provider)} · ${monthLabel(invoice.period_month ?? invoice.issue_date)}` : "Invoice"}
+              {invoice ? `${sourceLabel(invoice.source, invoice.provider)} · ${monthLabel(invoice.period_month ?? invoice.issue_date)}` : t("Invoice")}
             </span>
             {nav && nav.total > 1 && (
-              <div className="ml-auto flex items-center gap-1" aria-label="Browse invoices">
-                <Button variant="ghost" size="icon-sm" aria-label="Previous invoice" aria-keyshortcuts="ArrowLeft"
-                  title={navHint ?? "Previous (←)"} disabled={!goPrev} onClick={goPrev}><ChevronLeft /></Button>
+              <div className="ml-auto flex items-center gap-1" aria-label={t("Browse invoices")}>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Previous invoice")} aria-keyshortcuts="ArrowLeft"
+                  title={navHint ?? t("Previous (←)")} disabled={!goPrev} onClick={goPrev}><ChevronLeft /></Button>
                 <span className="num min-w-12 text-center text-xs text-muted-foreground">
                   {nav.index >= 0 ? `${nav.index + 1} / ${nav.total}` : `– / ${nav.total}`}
                 </span>
-                <Button variant="ghost" size="icon-sm" aria-label="Next invoice" aria-keyshortcuts="ArrowRight"
-                  title={navHint ?? "Next (→)"} disabled={!goNext} onClick={goNext}><ChevronRight /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Next invoice")} aria-keyshortcuts="ArrowRight"
+                  title={navHint ?? t("Next (→)")} disabled={!goNext} onClick={goNext}><ChevronRight /></Button>
               </div>
             )}
           </div>
           <SheetTitle className="text-2xl">
-            {invoice ? invoice.number || (invoice.status === "draft" ? "Draft invoice" : "Invoice") : "Loading…"}
+            {invoice ? invoice.number || (invoice.status === "draft" ? t("Draft invoice") : t("Invoice")) : t("Loading…")}
           </SheetTitle>
           {invoice && (
             <SheetDescription render={<div />} className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <InvoiceStatusBadge label={invoiceRowLabel(invoice)} />
               {invoice.consultant_name && (craHref(invoice)
-                ? <Link className="text-foreground underline-offset-4 hover:underline" to={craHref(invoice)!} title="Open the CRA this invoice covers">{invoice.consultant_name}</Link>
+                ? <Link className="text-foreground underline-offset-4 hover:underline" to={craHref(invoice)!} title={t("Open the CRA this invoice covers")}>{invoice.consultant_name}</Link>
                 : <span className="text-foreground">{invoice.consultant_name}</span>)}
               {invoice.project_title && <span>{invoice.project_title}</span>}
-              {invoice.client_name && <span>Billed to {invoice.client_name}</span>}
+              {invoice.client_name && <span>{t("Billed to {client}", { client: invoice.client_name })}</span>}
             </SheetDescription>
           )}
         </SheetHeader>
@@ -330,36 +347,36 @@ export function InvoiceDraftPanel({
           <PageAlerts message={message} />
 
           {deleted ? (
-            <p className="m-0 text-sm text-muted-foreground">This draft no longer exists.</p>
+            <p className="m-0 text-sm text-muted-foreground">{t("This draft no longer exists.")}</p>
           ) : !detail || !invoice ? (
-            !error && <p role="status" className="m-0 text-sm text-muted-foreground">Loading the invoice…</p>
+            !error && <p role="status" className="m-0 text-sm text-muted-foreground">{t("Loading the invoice…")}</p>
           ) : (
             <>
               {craChanged && !regenerated && editable && (
                 <Alert variant="warning" role="status">
-                  <AlertDescription>CRA changed. Regenerate this draft so it matches the timesheet.</AlertDescription>
+                  <AlertDescription>{t("CRA changed. Regenerate this draft so it matches the timesheet.")}</AlertDescription>
                   <AlertAction>
                     <Button variant="outline" size="sm" disabled={locked} onClick={regenerate}>
-                      <RefreshCw data-icon="inline-start" /> {busy === "regenerate" ? "Regenerating…" : "Regenerate"}
+                      <RefreshCw data-icon="inline-start" /> {busy === "regenerate" ? t("Regenerating…") : t("Regenerate")}
                     </Button>
                   </AlertAction>
                 </Alert>
               )}
               {notInProvider && (
                 <Alert variant="warning" role="status">
-                  <AlertDescription>This draft was never created in {pname} (the request was interrupted). Delete it, then create the draft again.</AlertDescription>
+                  <AlertDescription>{t("This draft was never created in {provider} (the request was interrupted). Delete it, then create the draft again.", { provider: pname })}</AlertDescription>
                 </Alert>
               )}
               {invoice.source === "imported" && invoice.status === "draft" && (
                 <Alert variant="warning" role="status">
-                  <AlertDescription>Imported from {pname}, not created from a CRA. Check that it is not a duplicate of a CRA draft before validating it; edit its lines in {pname}.</AlertDescription>
+                  <AlertDescription>{t("Imported from {provider}, not created from a CRA. Check that it is not a duplicate of a CRA draft before validating it; edit its lines in {provider}.", { provider: pname })}</AlertDescription>
                 </Alert>
               )}
 
               {invoice.source === "imported" && (
                 <Card size="sm">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2"><Link2 className="size-4 text-muted-foreground" aria-hidden /> CRA link</CardTitle>
+                    <CardTitle className="flex items-center gap-2"><Link2 className="size-4 text-muted-foreground" aria-hidden /> {t("CRA link")}</CardTitle>
                     <CardDescription>
                       <CraLinkSummary invoice={invoice} consultants={detail.consultants} />
                     </CardDescription>
@@ -367,33 +384,33 @@ export function InvoiceDraftPanel({
                   <CardContent className="flex flex-col gap-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                       <Field className="gap-1.5">
-                        <FieldLabel htmlFor="inv-consultant">Consultant</FieldLabel>
+                        <FieldLabel htmlFor="inv-consultant">{t("Consultant")}</FieldLabel>
                         <NativeSelect id="inv-consultant" className="w-full" value={consultantId}
                           disabled={locked || !canAssign || !detail.consultants?.length} onChange={(e) => setConsultantId(e.target.value)}>
-                          <NativeSelectOption value="">Not assigned</NativeSelectOption>
+                          <NativeSelectOption value="">{t("Not assigned")}</NativeSelectOption>
                           {(detail.consultants ?? []).map((c) => <NativeSelectOption key={c.id} value={c.id}>{c.name}</NativeSelectOption>)}
                         </NativeSelect>
                         <FieldDescription className="text-xs">
                           {!canAssign
-                            ? "Attach the invoice to a project first: link it from a CRA row in the list."
-                            : detail.consultants?.length ? "Staffed on this project." : "Nobody is staffed on this project yet."}
+                            ? t("Attach the invoice to a project first: link it from a CRA row in the list.")
+                            : detail.consultants?.length ? t("Staffed on this project.") : t("Nobody is staffed on this project yet.")}
                         </FieldDescription>
                       </Field>
                       <Field className="gap-1.5">
-                        <FieldLabel htmlFor="inv-period">Billing month</FieldLabel>
+                        <FieldLabel htmlFor="inv-period">{t("Billing month")}</FieldLabel>
                         <NativeSelect id="inv-period" className="w-full" value={periodMonth} disabled={locked} onChange={(e) => setPeriodMonth(e.target.value)}>
-                          <NativeSelectOption value="">Issue month{invoice.issue_date ? ` (${monthLabel(invoice.issue_date)})` : ""}</NativeSelectOption>
+                          <NativeSelectOption value="">{invoice.issue_date ? t("Issue month ({month})", { month: monthLabel(invoice.issue_date) }) : t("Issue month")}</NativeSelectOption>
                           {periodOptions.map((m) => <NativeSelectOption key={m} value={m}>{monthLabel(m)}</NativeSelectOption>)}
                         </NativeSelect>
-                        <FieldDescription className="text-xs">The month the work was done.</FieldDescription>
+                        <FieldDescription className="text-xs">{t("The month the work was done.")}</FieldDescription>
                       </Field>
                     </div>
                     {linkDirty && (
                       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                        <span className="mr-auto text-xs text-muted-foreground">Unsaved changes</span>
-                        <Button variant="ghost" size="sm" disabled={locked} onClick={resetLink}>Reset</Button>
+                        <span className="mr-auto text-xs text-muted-foreground">{t("Unsaved changes")}</span>
+                        <Button variant="ghost" size="sm" disabled={locked} onClick={resetLink}>{t("Reset")}</Button>
                         <Button size="sm" disabled={locked} onClick={() => void saveLink()}>
-                          {busy === "link" ? "Saving…" : "Save link"}
+                          {busy === "link" ? t("Saving…") : t("Save link")}
                         </Button>
                       </div>
                     )}
@@ -403,13 +420,13 @@ export function InvoiceDraftPanel({
 
               <Card size="sm">
                 <CardHeader>
-                  <CardTitle>Lines</CardTitle>
-                  {editable && <CardDescription>Values that differ from the CRA computation are highlighted.</CardDescription>}
+                  <CardTitle>{t("Lines")}</CardTitle>
+                  {editable && <CardDescription>{t("Values that differ from the CRA computation are highlighted.")}</CardDescription>}
                 </CardHeader>
                 <CardContent>
                   {detail.lines.length === 0 ? (
                     <p className="m-0 text-sm text-muted-foreground">
-                      {invoice.source === "imported" ? `Lines of imported invoices are kept in ${pname}.` : "No lines saved here. Regenerate the draft."}
+                      {invoice.source === "imported" ? t("Lines of imported invoices are kept in {provider}.", { provider: pname }) : t("No lines saved here. Regenerate the draft.")}
                     </p>
                   ) : (
                     <div className="flex flex-col divide-y divide-border">
@@ -427,34 +444,34 @@ export function InvoiceDraftPanel({
                               <>
                                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4.5rem]">
                                   <Field className="gap-1.5">
-                                    <FieldLabel htmlFor={`inv-qty-${l.id}`}>Quantity ({l.unit})</FieldLabel>
+                                    <FieldLabel htmlFor={`inv-qty-${l.id}`}>{t("Quantity ({unit})", { unit: l.unit })}</FieldLabel>
                                     <Input id={`inv-qty-${l.id}`} inputMode="decimal" value={e.quantity} disabled={locked}
                                       className={cn("num", qtyOff && changedInput)}
                                       onChange={(ev) => setLine(l.id, { quantity: ev.target.value })} />
-                                    {qtyOff && <FieldDescription className="num text-xs">CRA: {Number(l.computed_quantity)}</FieldDescription>}
+                                    {qtyOff && <FieldDescription className="num text-xs">{t("CRA: {quantity}", { quantity: formatNumber(Number(l.computed_quantity)) })}</FieldDescription>}
                                   </Field>
                                   <Field className="gap-1.5">
-                                    <FieldLabel htmlFor={`inv-price-${l.id}`}>Unit price HT</FieldLabel>
+                                    <FieldLabel htmlFor={`inv-price-${l.id}`}>{t("Unit price HT")}</FieldLabel>
                                     <Input id={`inv-price-${l.id}`} inputMode="decimal" value={e.unitPrice} disabled={locked}
                                       className={cn("num", priceOff && changedInput)}
                                       onChange={(ev) => setLine(l.id, { unitPrice: ev.target.value })} />
-                                    {priceOff && <FieldDescription className="num text-xs">TJM: {money(l.computed_unit_price, currency)}</FieldDescription>}
+                                    {priceOff && <FieldDescription className="num text-xs">{t("TJM: {rate}", { rate: money(l.computed_unit_price, currency) })}</FieldDescription>}
                                   </Field>
                                   <Field className="gap-1.5">
-                                    <span className="text-sm font-medium">VAT</span>
-                                    <span className="num flex h-10 items-center text-sm text-muted-foreground">{Math.round(Number(l.vat_rate) * 1000) / 10} %</span>
+                                    <span className="text-sm font-medium">{t("VAT")}</span>
+                                    <span className="num flex h-10 items-center text-sm text-muted-foreground">{vatPercent(l.vat_rate)} %</span>
                                   </Field>
                                 </div>
                                 <Field className="gap-1.5">
-                                  <FieldLabel htmlFor={`inv-desc-${l.id}`}>Description</FieldLabel>
+                                  <FieldLabel htmlFor={`inv-desc-${l.id}`}>{t("Description")}</FieldLabel>
                                   <Textarea id={`inv-desc-${l.id}`} className="min-h-20 text-sm md:text-sm" value={e.description} disabled={locked}
                                     onChange={(ev) => setLine(l.id, { description: ev.target.value })} />
                                 </Field>
                               </>
                             ) : (
                               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-                                <span className="num">{Number(l.quantity)} {l.unit} × {money(l.unit_price, currency)}</span>
-                                <span className="text-muted-foreground">VAT {Math.round(Number(l.vat_rate) * 1000) / 10} %</span>
+                                <span className="num">{formatNumber(Number(l.quantity))} {l.unit} × {money(l.unit_price, currency)}</span>
+                                <span className="text-muted-foreground">{t("VAT {rate} %", { rate: vatPercent(l.vat_rate) })}</span>
                                 {l.description && <p className="m-0 w-full whitespace-pre-line text-muted-foreground">{l.description}</p>}
                               </div>
                             )}
@@ -472,71 +489,71 @@ export function InvoiceDraftPanel({
                     {editable ? (
                       <>
                         <Field className="gap-1.5">
-                          <FieldLabel htmlFor="inv-due-date">Due date</FieldLabel>
+                          <FieldLabel htmlFor="inv-due-date">{t("Due date")}</FieldLabel>
                           <Input id="inv-due-date" type="date" value={dueDate} min={invoice.issue_date ?? undefined} disabled={locked}
                             onChange={(e) => setDueDate(e.target.value)} />
-                          <ToggleGroup variant="outline" size="sm" aria-label="Payment terms" className="mt-1"
+                          <ToggleGroup variant="outline" size="sm" aria-label={t("Payment terms")} className="mt-1"
                             value={DUE_PRESETS.filter((n) => dueDate === addDays(invoice.issue_date ?? parisToday(), n)).map(String)}
                             onValueChange={(v) => { const n = Number(v[0]); if (v[0]) setDueDate(addDays(invoice.issue_date ?? parisToday(), n)); }}>
                             {DUE_PRESETS.map((n) => (
-                              <ToggleGroupItem key={n} value={String(n)} disabled={locked} title={`Due ${shortDate(addDays(invoice.issue_date ?? parisToday(), n))}`}>
+                              <ToggleGroupItem key={n} value={String(n)} disabled={locked} title={t("Due {date}", { date: shortDate(addDays(invoice.issue_date ?? parisToday(), n)) })}>
                                 J+{n}
                               </ToggleGroupItem>
                             ))}
                           </ToggleGroup>
                         </Field>
                         <Field className="gap-1.5">
-                          <FieldLabel htmlFor="inv-po">Purchase order <span className="font-normal text-muted-foreground">(optional)</span></FieldLabel>
+                          <FieldLabel htmlFor="inv-po">{t("Purchase order")} <span className="font-normal text-muted-foreground">{t("(optional)")}</span></FieldLabel>
                           <Input id="inv-po" value={purchaseOrder} maxLength={200} disabled={locked} onChange={(e) => setPurchaseOrder(e.target.value)} />
                         </Field>
                       </>
                     ) : (
                       <>
-                        <ReadField label="Issue date">{shortDate(invoice.issue_date)}</ReadField>
-                        <ReadField label="Due date">{shortDate(invoice.due_date)}</ReadField>
-                        {invoice.purchase_order && <ReadField label="Purchase order">{invoice.purchase_order}</ReadField>}
-                        {invoice.sent_at && <ReadField label="Sent">{dateTime(invoice.sent_at)}</ReadField>}
-                        {invoice.paid_at && <ReadField label="Paid">{shortDate(invoice.paid_at)}</ReadField>}
+                        <ReadField label={t("Issue date")}>{shortDate(invoice.issue_date)}</ReadField>
+                        <ReadField label={t("Due date")}>{shortDate(invoice.due_date)}</ReadField>
+                        {invoice.purchase_order && <ReadField label={t("Purchase order")}>{invoice.purchase_order}</ReadField>}
+                        {invoice.sent_at && <ReadField label={t("Sent||date")}>{dateTime(invoice.sent_at)}</ReadField>}
+                        {invoice.paid_at && <ReadField label={t("Paid||date")}>{shortDate(invoice.paid_at)}</ReadField>}
                       </>
                     )}
                   </div>
                   {totals && (
                     <dl className="m-0 flex flex-col gap-1.5 border-t border-border pt-4 text-sm">
-                      <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Total HT</dt><dd className="num m-0">{money(totals.ht, currency)}</dd></div>
-                      <div className="flex justify-between gap-4"><dt className="text-muted-foreground">VAT</dt><dd className="num m-0">{money(totals.vat, currency)}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("Total HT")}</dt><dd className="num m-0">{money(totals.ht, currency)}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("VAT")}</dt><dd className="num m-0">{money(totals.vat, currency)}</dd></div>
                       <div className="flex items-baseline justify-between gap-4 pt-1 text-base font-medium">
-                        <dt>Total TTC{dirty ? <span className="font-normal text-muted-foreground"> (unsaved)</span> : ""}</dt>
+                        <dt>{t("Total TTC")}{dirty ? <span className="font-normal text-muted-foreground"> {t("(unsaved)")}</span> : ""}</dt>
                         <dd className="num m-0">{money(totals.ttc, currency)}</dd>
                       </div>
                     </dl>
                   )}
-                  {invalid && <p role="alert" className="m-0 text-sm text-destructive">Quantities must be positive (up to 4 decimals) and prices have at most 2 decimals.</p>}
+                  {invalid && <p role="alert" className="m-0 text-sm text-destructive">{t("Quantities must be positive (up to 4 decimals) and prices have at most 2 decimals.")}</p>}
                 </CardContent>
               </Card>
 
               {validated && (
                 <Card size="sm">
                   <CardHeader>
-                    <CardTitle>Send</CardTitle>
+                    <CardTitle>{t("Send")}</CardTitle>
                     <CardDescription>
                       {detail.recipients === null
                         ? recipientsUnread(pname)
                         : detail.recipients.length
-                          ? `To ${detail.recipients.join(", ")}`
-                          : `This client has no invoice email in ${pname}.`}
+                          ? t("To {recipients}", { recipients: detail.recipients.join(", ") })
+                          : t("This client has no invoice email in {provider}.", { provider: pname })}
                     </CardDescription>
                   </CardHeader>
-                  {invoice.sent_at && <CardContent><p className="m-0 text-sm text-muted-foreground">Already sent on {dateTime(invoice.sent_at)}.</p></CardContent>}
+                  {invoice.sent_at && <CardContent><p className="m-0 text-sm text-muted-foreground">{t("Already sent on {date}.", { date: dateTime(invoice.sent_at) })}</p></CardContent>}
                 </Card>
               )}
 
               {detail.events.length > 0 && (
                 <section aria-labelledby="inv-history-title" className="flex flex-col gap-2">
-                  <h3 id="inv-history-title" className="label-mono m-0">History</h3>
+                  <h3 id="inv-history-title" className="label-mono m-0">{t("History")}</h3>
                   <ul className="m-0 flex list-none flex-col divide-y divide-border p-0 text-sm">
                     {detail.events.map((ev) => (
                       <li key={ev.id} className="flex justify-between gap-4 py-2 first:pt-0">
-                        <span className="first-letter:uppercase">{ev.kind.replace(/_/g, " ")}</span>
+                        <span className="first-letter:uppercase">{eventLabel(ev.kind)}</span>
                         <span className="num shrink-0 text-xs text-muted-foreground">{dateTime(ev.created_at)}</span>
                       </li>
                     ))}
@@ -551,48 +568,48 @@ export function InvoiceDraftPanel({
           <SheetFooter className="flex-row flex-wrap justify-end">
             {invoice.status === "draft" && (
               <Button variant="ghost" className="mr-auto text-destructive hover:text-destructive" disabled={locked} onClick={() => setConfirm("delete")}>
-                <Trash2 data-icon="inline-start" /> Delete draft
+                <Trash2 data-icon="inline-start" /> {t("Delete draft")}
               </Button>
             )}
             {editable && (
               <Button variant="outline" disabled={locked} onClick={regenerate}>
-                <RefreshCw data-icon="inline-start" /> {busy === "regenerate" ? "Regenerating…" : "Regenerate"}
+                <RefreshCw data-icon="inline-start" /> {busy === "regenerate" ? t("Regenerating…") : t("Regenerate")}
               </Button>
             )}
             {editable && (
               <Button variant="outline" disabled={locked || !dirty || invalid} data-save-shortcut onClick={save}>
-                {busy === "save" ? "Saving…" : "Save changes"}
+                {busy === "save" ? t("Saving…") : t("Save changes")}
               </Button>
             )}
             {invoice.status === "draft" && invoice.provider_invoice_id && (
               <Button disabled={locked || dirty}
-                title={dirty ? "Save your changes before validating." : undefined} onClick={() => setConfirm("validate")}>
-                {busy === "validate" ? "Validating…" : "Validate"}
+                title={dirty ? t("Save your changes before validating.") : undefined} onClick={() => setConfirm("validate")}>
+                {busy === "validate" ? t("Validating…") : t("Validate")}
               </Button>
             )}
             {invoice.status === "finalized" && isPennylane && (
-              <span className="mr-auto text-xs text-muted-foreground">Cancel in Pennylane with a credit note</span>
+              <span className="mr-auto text-xs text-muted-foreground">{t("Cancel in Pennylane with a credit note")}</span>
             )}
             {invoice.status === "finalized" && !isPennylane && (
               <Button variant="ghost" className="mr-auto text-destructive hover:text-destructive" disabled={locked} onClick={() => setConfirm("cancel")}>
-                {busy === "cancel" ? "Canceling…" : "Cancel invoice"}
+                {busy === "cancel" ? t("Canceling…") : t("Cancel invoice")}
               </Button>
             )}
             {isPennylane && invoice.status !== "draft" && (
               <Button variant="outline" disabled={locked} onClick={() => void openPdf()}>
-                <ExternalLink data-icon="inline-start" /> {busy === "pdf" ? "Opening…" : "Open PDF"}
+                <ExternalLink data-icon="inline-start" /> {busy === "pdf" ? t("Opening…") : t("Open PDF")}
               </Button>
             )}
             {!isPennylane && invoice.invoice_url && (
               <a className={linkButton({ variant: "outline" })} href={invoice.invoice_url} target="_blank" rel="noreferrer">
-                <ExternalLink data-icon="inline-start" /> Open in {pname}
+                <ExternalLink data-icon="inline-start" /> {t("Open in {provider}", { provider: pname })}
               </a>
             )}
             {validated && (
               <Button disabled={locked || !detail.recipients || detail.recipients.length === 0}
                 title={detail.recipients === null ? recipientsUnread(pname) : undefined}
                 onClick={() => setConfirm(invoice.sent_at ? "resend" : "send")}>
-                <Send data-icon="inline-start" /> {busy === "send" ? "Sending…" : invoice.sent_at ? "Resend" : "Send"}
+                <Send data-icon="inline-start" /> {busy === "send" ? t("Sending…") : invoice.sent_at ? t("Resend") : t("Send")}
               </Button>
             )}
           </SheetFooter>
@@ -605,31 +622,33 @@ export function InvoiceDraftPanel({
                 <AlertDialogHeader>
                   {confirm === "validate" && (
                     <>
-                      <AlertDialogTitle>Validate this invoice?</AlertDialogTitle>
-                      <AlertDialogDescription>{pname} will assign a number and the invoice can no longer be edited{isPennylane ? "; it can only be canceled in Pennylane with a credit note." : ", only canceled."}</AlertDialogDescription>
-                      {invoice.source === "imported" && <p className="m-0 text-sm text-destructive">This draft was imported from {pname}, not created from a CRA.</p>}
-                      <p className="num m-0 pt-2 text-2xl font-medium">{money(invoice.total_ttc, currency)} <span className="text-sm text-muted-foreground">TTC</span></p>
+                      <AlertDialogTitle>{t("Validate this invoice?")}</AlertDialogTitle>
+                      <AlertDialogDescription>{isPennylane
+                        ? t("{provider} will assign a number and the invoice can no longer be edited; it can only be canceled in Pennylane with a credit note.", { provider: pname })
+                        : t("{provider} will assign a number and the invoice can no longer be edited, only canceled.", { provider: pname })}</AlertDialogDescription>
+                      {invoice.source === "imported" && <p className="m-0 text-sm text-destructive">{t("This draft was imported from {provider}, not created from a CRA.", { provider: pname })}</p>}
+                      <p className="num m-0 pt-2 text-2xl font-medium">{money(invoice.total_ttc, currency)} <span className="text-sm text-muted-foreground">{t("TTC")}</span></p>
                     </>
                   )}
                   {confirm === "delete" && (
                     <>
-                      <AlertDialogTitle>Delete this draft?</AlertDialogTitle>
-                      <AlertDialogDescription>{invoice.provider_invoice_id ? `It is deleted in ${pname} and here.` : `It only exists here; nothing is sent to ${pname}.`}</AlertDialogDescription>
+                      <AlertDialogTitle>{t("Delete this draft?")}</AlertDialogTitle>
+                      <AlertDialogDescription>{invoice.provider_invoice_id ? t("It is deleted in {provider} and here.", { provider: pname }) : t("It only exists here; nothing is sent to {provider}.", { provider: pname })}</AlertDialogDescription>
                     </>
                   )}
                   {confirm === "cancel" && (
                     <>
-                      <AlertDialogTitle>Cancel invoice {invoice.number}?</AlertDialogTitle>
-                      <AlertDialogDescription>The {money(invoice.total_ttc, currency)} TTC invoice is canceled in {pname}. This cannot be undone.</AlertDialogDescription>
+                      <AlertDialogTitle>{t("Cancel invoice {number}?", { number: invoice.number })}</AlertDialogTitle>
+                      <AlertDialogDescription>{t("The {amount} TTC invoice is canceled in {provider}. This cannot be undone.", { amount: money(invoice.total_ttc, currency), provider: pname })}</AlertDialogDescription>
                     </>
                   )}
                   {confirm === "send" && (
                     <>
-                      <AlertDialogTitle>Send invoice {invoice.number}?</AlertDialogTitle>
+                      <AlertDialogTitle>{t("Send invoice {number}?", { number: invoice.number })}</AlertDialogTitle>
                       <AlertDialogDescription>
                         {isPennylane
-                          ? `Pennylane emails the ${money(invoice.total_ttc, currency)} TTC invoice with its own template (not a custom subject or message) to the customer's emails:`
-                          : `Qonto emails the ${money(invoice.total_ttc, currency)} TTC invoice to:`}
+                          ? t("Pennylane emails the {amount} TTC invoice with its own template (not a custom subject or message) to the customer's emails:", { amount: money(invoice.total_ttc, currency) })
+                          : t("Qonto emails the {amount} TTC invoice to:", { amount: money(invoice.total_ttc, currency) })}
                       </AlertDialogDescription>
                       <ul className="m-0 list-none p-0 text-sm">
                         {(detail?.recipients ?? []).map((r) => <li key={r} className="num">{r}</li>)}
@@ -638,13 +657,15 @@ export function InvoiceDraftPanel({
                   )}
                   {confirm === "resend" && (
                     <>
-                      <AlertDialogTitle>Send this invoice again?</AlertDialogTitle>
-                      <AlertDialogDescription>It was already sent on {dateTime(invoice.sent_at)}. It will be emailed again{isPennylane ? " by Pennylane with its own template" : ""} to {detail?.recipients?.join(", ") || `the client's ${pname} emails`}.</AlertDialogDescription>
+                      <AlertDialogTitle>{t("Send this invoice again?")}</AlertDialogTitle>
+                      <AlertDialogDescription>{(isPennylane
+                        ? t("It was already sent on {date}. It will be emailed again by Pennylane with its own template to {recipients}.", { date: dateTime(invoice.sent_at), recipients: detail?.recipients?.join(", ") || t("the client's {provider} emails", { provider: pname }) })
+                        : t("It was already sent on {date}. It will be emailed again to {recipients}.", { date: dateTime(invoice.sent_at), recipients: detail?.recipients?.join(", ") || t("the client's {provider} emails", { provider: pname }) }))}</AlertDialogDescription>
                     </>
                   )}
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel disabled={locked}>Back</AlertDialogCancel>
+                  <AlertDialogCancel disabled={locked}>{t("Back")}</AlertDialogCancel>
                   <Button
                     variant={confirm === "validate" || confirm === "send" || confirm === "resend" ? "default" : "destructive"}
                     disabled={locked}
@@ -656,8 +677,8 @@ export function InvoiceDraftPanel({
                     }}
                   >
                     {locked
-                      ? "Working…"
-                      : confirm === "validate" ? "Validate" : confirm === "delete" ? "Delete draft" : confirm === "cancel" ? "Cancel invoice" : confirm === "send" ? "Send" : "Send again"}
+                      ? t("Working…")
+                      : confirm === "validate" ? t("Validate") : confirm === "delete" ? t("Delete draft") : confirm === "cancel" ? t("Cancel invoice") : confirm === "send" ? t("Send") : t("Send again")}
                   </Button>
                 </AlertDialogFooter>
               </>
@@ -682,8 +703,8 @@ function craHref(invoice: InvoiceDetail["invoice"]): string | null {
 // What an imported invoice currently covers in the CRA, as a link to it.
 function CraLinkSummary({ invoice, consultants }: { invoice: InvoiceDetail["invoice"]; consultants: InvoiceDetail["consultants"] }) {
   const name = invoice.consultant_name ?? consultants?.find((c) => c.id === invoice.employee_id)?.name;
-  if (!invoice.employee_id || !name) return <>Not linked to a consultant.</>;
-  const label = `${name} · ${monthLabel(invoice.period_month ?? invoice.issue_date)} CRA`;
+  if (!invoice.employee_id || !name) return <>{t("Not linked to a consultant.")}</>;
+  const label = t("{name} · {month} CRA", { name, month: monthLabel(invoice.period_month ?? invoice.issue_date) });
   const href = craHref(invoice);
   return href
     ? <Link className="text-foreground underline underline-offset-4" to={href}>{label}</Link>

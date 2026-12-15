@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { t } from "@quicksort/i18n";
 
 /**
  * Small building blocks shared by the overview's right panels
@@ -6,18 +7,33 @@ import { cn } from "cn";
  */
 
 export const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
+  t("January"),
+  t("February"),
+  t("March"),
+  t("April"),
+  t("May"),
+  t("June"),
+  t("July"),
+  t("August"),
+  t("September"),
+  t("October"),
+  t("November"),
+  t("December"),
+];
+
+export const MONTHS_SHORT = [
+  t("Jan"),
+  t("Feb"),
+  t("Mar"),
+  t("Apr"),
+  t("May||short month"),
+  t("Jun"),
+  t("Jul"),
+  t("Aug"),
+  t("Sep"),
+  t("Oct"),
+  t("Nov"),
+  t("Dec"),
 ];
 
 /** "AICHA BOUZID" / "Amadou Ngam" → "Aicha Bouzid". */
@@ -63,7 +79,7 @@ export function MonthStrip({
 }) {
   const max = Math.max(1, ...values.map((v) => Math.abs(v)));
   return (
-    <div role="group" aria-label="Months" className="grid grid-cols-12 gap-1">
+    <div role="group" aria-label={t("Months")} className="grid grid-cols-12 gap-1">
       {MONTHS.map((name, m) => {
         const v = Math.abs(values[m] ?? 0);
         const on = m === selected;
@@ -113,7 +129,7 @@ export function MonthStrip({
                 on ? "font-medium text-foreground" : "text-muted-foreground",
               )}
             >
-              {name[0]}
+              {name[0].toUpperCase()}
             </span>
           </button>
         );

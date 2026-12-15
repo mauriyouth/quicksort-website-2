@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { db, errorMessage, type Row } from "@quicksort/hr-db";
+import { formatMoney, t } from "@quicksort/i18n";
 
 /**
  * Shared sales data layer (sales.md §9). All five tables are loaded together
@@ -21,13 +22,13 @@ export type SalesData = {
 };
 
 export const STAGES = [
-  { key: "lead", label: "Lead", probability: 10 },
-  { key: "qualified", label: "Qualified", probability: 25 },
-  { key: "meeting", label: "Meeting", probability: 40 },
-  { key: "proposal", label: "Proposal", probability: 60 },
-  { key: "negotiation", label: "Negotiation", probability: 80 },
-  { key: "won", label: "Won", probability: 100 },
-  { key: "lost", label: "Lost", probability: 0 },
+  { key: "lead", label: t("Lead"), probability: 10 },
+  { key: "qualified", label: t("Qualified"), probability: 25 },
+  { key: "meeting", label: t("Meeting"), probability: 40 },
+  { key: "proposal", label: t("Proposal"), probability: 60 },
+  { key: "negotiation", label: t("Negotiation"), probability: 80 },
+  { key: "won", label: t("Won"), probability: 100 },
+  { key: "lost", label: t("Lost"), probability: 0 },
 ] as const;
 
 export const STAGE_COLORS: Record<string, string> = {
@@ -41,19 +42,27 @@ export const STAGE_COLORS: Record<string, string> = {
 };
 
 export const HEALTH_META: Record<string, { label: string; color: string }> = {
-  good: { label: "Good", color: "#22c55e" },
-  warning: { label: "Warning", color: "#f59e0b" },
-  risk: { label: "At risk", color: "#ef4444" },
+  good: { label: t("Good"), color: "#22c55e" },
+  warning: { label: t("Warning"), color: "#f59e0b" },
+  risk: { label: t("At risk"), color: "#ef4444" },
 };
 
 export const INFLUENCE_META: Record<string, { label: string; color: string }> = {
-  champion: { label: "Champion", color: "#16a34a" },
-  supporter: { label: "Supporter", color: "#65a30d" },
-  neutral: { label: "Neutral", color: "#64748b" },
-  blocker: { label: "Blocker", color: "#dc2626" },
+  champion: { label: t("Champion"), color: "#16a34a" },
+  supporter: { label: t("Supporter"), color: "#65a30d" },
+  neutral: { label: t("Neutral"), color: "#64748b" },
+  blocker: { label: t("Blocker"), color: "#dc2626" },
 };
 
 export const ACTIVITY_TYPES = ["call", "email", "meeting", "note"] as const;
+
+/** Display labels of the activity types (the stored value stays the key). */
+export const ACTIVITY_LABELS: Record<string, string> = {
+  call: t("call"),
+  email: t("email"),
+  meeting: t("meeting"),
+  note: t("note"),
+};
 
 export const stageLabel = (key: string) =>
   STAGES.find((s) => s.key === key)?.label || key;
@@ -62,11 +71,7 @@ export const isOpen = (o: Pick<SalesOpportunity, "stage">) =>
   o.stage !== "won" && o.stage !== "lost";
 
 export const money = (value: number, currency = "EUR") =>
-  new Intl.NumberFormat("fr-FR", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
-  }).format(value || 0);
+  formatMoney(value || 0, { currency, maximumFractionDigits: 0 });
 
 export const daysSince = (iso: string | null | undefined) =>
   iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null;
@@ -152,7 +157,7 @@ export function useSales(actorEmail: string) {
   /** Log an activity and bump the client/person last-activity timestamps. */
   async function logActivity(
     entry: Omit<SalesActivity, "id" | "created_at" | "author_email">,
-    success = "Activity logged.",
+    success = t("Activity logged."),
   ) {
     await action(async () => {
       const result = await db()

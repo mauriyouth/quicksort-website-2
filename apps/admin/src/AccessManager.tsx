@@ -31,15 +31,24 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@quicksort-sas/ui";
+import { t, tNode } from "@quicksort/i18n";
 import { EmptyState, PageAlerts, StatusBadge } from "./ui";
 
 type Confirmation = { email: string; decision: string };
 
-const CONFIRM_VERB: Record<string, string> = {
-  approved: "approval",
-  revoked: "revocation",
-  rejected: "rejection",
+const CONFIRM_LABEL: Record<string, string> = {
+  approved: t("Confirm approval"),
+  revoked: t("Confirm revocation"),
+  rejected: t("Confirm rejection"),
 };
+
+/** An access decision as it reads in a sentence ("approved"). */
+const DECISION_LABEL: Record<string, string> = {
+  approved: t("approved||access"),
+  revoked: t("revoked||access"),
+  rejected: t("rejected||access"),
+};
+const decisionLabel = (decision: string) => DECISION_LABEL[decision] ?? decision;
 
 export function AccessManager() {
   const [requests, setRequests] = useState<Row<"admin_access_requests">[]>([]),
@@ -86,7 +95,7 @@ export function AccessManager() {
     try {
       const { error } = await db().rpc("review_admin_access", { target_email: confirmation.email, decision: confirmation.decision });
       if (error) throw error;
-      setMessage(`Access ${confirmation.decision} for ${confirmation.email}.`);
+      setMessage(t("Access {decision} for {email}.", { decision: decisionLabel(confirmation.decision), email: confirmation.email }));
       setConfirmation(null);
       await load();
     } catch (e) {
@@ -107,7 +116,7 @@ export function AccessManager() {
       const target = String(f.get("email")).trim();
       const { error } = await db().rpc("assign_workspace_role", { target_email: target, role: String(f.get("role")) });
       if (error) throw error;
-      setMessage(`Workspace rights assigned for ${target}.`);
+      setMessage(t("Workspace rights assigned for {email}.", { email: target }));
       form.reset();
       await load();
     } catch (e) {
@@ -123,7 +132,7 @@ export function AccessManager() {
     try {
       const { error } = await db().rpc("assign_workspace_role", { target_email: email(userId), role: "candidate" });
       if (error) throw error;
-      setMessage(`Workspace rights removed for ${email(userId)}.`);
+      setMessage(t("Workspace rights removed for {email}.", { email: email(userId) }));
       await load();
     } catch (e) {
       setError(errorMessage(e));
@@ -143,49 +152,51 @@ export function AccessManager() {
       <AlertDialog open={!!confirmation} onOpenChange={(open) => { if (!open && !busy) setConfirmation(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirm access change</AlertDialogTitle>
+            <AlertDialogTitle>{t("Confirm access change")}</AlertDialogTitle>
             <AlertDialogDescription>
-              <strong className="text-foreground">{confirmation?.email}</strong> will have their admin access{" "}
-              <strong className="text-foreground">{confirmation?.decision}</strong>.
+              {tNode("{email} will have their admin access {decision}.", {
+                email: <strong className="text-foreground">{confirmation?.email}</strong>,
+                decision: <strong className="text-foreground">{decisionLabel(confirmation?.decision ?? "")}</strong>,
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant={confirmation?.decision === "approved" ? "default" : "destructive"}
               disabled={busy}
               onClick={() => void decide()}
             >
-              Confirm {CONFIRM_VERB[confirmation?.decision ?? ""] ?? confirmation?.decision}
+              {CONFIRM_LABEL[confirmation?.decision ?? ""] ?? t("Confirm {decision}", { decision: confirmation?.decision })}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      <Section title="Approve an existing account" description="Ask the person to sign in first, then enter their verified account email.">
+      <Section title={t("Approve an existing account")} description={t("Ask the person to sign in first, then enter their verified account email.")}>
         <form onSubmit={grant}>
           <FieldGroup>
             <EmailField />
             <div>
-              <Button type="submit" disabled={busy}>Review approval</Button>
+              <Button type="submit" disabled={busy}>{t("Review approval")}</Button>
             </div>
           </FieldGroup>
         </form>
       </Section>
 
       <Section
-        title="Access requests"
+        title={t("Access requests")}
         action={
           <Button variant="ghost" size="sm" onClick={() => void load()}>
             <RefreshCw data-icon="inline-start" />
-            Refresh requests
+            {t("Refresh requests")}
           </Button>
         }
       >
         {loading ? (
-          <p role="status" className="text-sm text-muted-foreground">Loading access requests…</p>
+          <p role="status" className="text-sm text-muted-foreground">{t("Loading access requests…")}</p>
         ) : requests.length === 0 ? (
-          <EmptyState title="No requests yet">People can request admin access after signing in.</EmptyState>
+          <EmptyState title={t("No requests yet")}>{t("People can request admin access after signing in.")}</EmptyState>
         ) : (
           <ItemGroup>
             {requests.map((r) => (
@@ -193,17 +204,17 @@ export function AccessManager() {
                 key={r.user_id}
                 title={email(r.user_id)}
                 status={r.status}
-                detail={`Requested ${formatDate(r.created_at)}`}
+                detail={t("Requested {date}", { date: formatDate(r.created_at) })}
                 actions={
                   <>
                     {r.status !== "approved" && (
                       <Button size="sm" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "approved" })}>
-                        Approve
+                        {t("Approve")}
                       </Button>
                     )}
                     {r.status === "pending" && (
                       <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "rejected" })}>
-                        Reject
+                        {t("Reject||access")}
                       </Button>
                     )}
                   </>
@@ -214,7 +225,7 @@ export function AccessManager() {
         )}
       </Section>
 
-      <Section title="Current administrators" description="Owner accounts are protected from removal here.">
+      <Section title={t("Current administrators")} description={t("Owner accounts are protected from removal here.")}>
         <ItemGroup>
           {roles
             .filter((r) => r.role === "admin")
@@ -226,7 +237,7 @@ export function AccessManager() {
                 actions={
                   !isOwner(r.user_id) && (
                     <Button size="sm" variant="destructive" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "revoked" })}>
-                      Revoke access
+                      {t("Revoke access")}
                     </Button>
                   )
                 }
@@ -236,24 +247,24 @@ export function AccessManager() {
       </Section>
 
       <Section
-        title="Workspace rights"
-        description="Fine-grained staff rights: employee, HR, or sales. Admin access is reviewed above; owner accounts are excluded."
+        title={t("Workspace rights")}
+        description={t("Fine-grained staff rights: employee, HR, or sales. Admin access is reviewed above; owner accounts are excluded.")}
       >
         <form onSubmit={assignRole}>
           <FieldGroup>
             <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
               <EmailField />
               <Field>
-                <FieldLabel htmlFor="access-role">Role</FieldLabel>
+                <FieldLabel htmlFor="access-role">{t("Role||access")}</FieldLabel>
                 <NativeSelect id="access-role" name="role" defaultValue="employee">
-                  <NativeSelectOption value="employee">Employee</NativeSelectOption>
-                  <NativeSelectOption value="hr">HR</NativeSelectOption>
-                  <NativeSelectOption value="sales">Sales</NativeSelectOption>
+                  <NativeSelectOption value="employee">{t("Employee")}</NativeSelectOption>
+                  <NativeSelectOption value="hr">{t("HR")}</NativeSelectOption>
+                  <NativeSelectOption value="sales">{t("Sales||role")}</NativeSelectOption>
                 </NativeSelect>
               </Field>
             </div>
             <div>
-              <Button type="submit" disabled={busy}>Assign rights</Button>
+              <Button type="submit" disabled={busy}>{t("Assign rights")}</Button>
             </div>
           </FieldGroup>
         </form>
@@ -266,28 +277,30 @@ export function AccessManager() {
                 status={x.role}
                 actions={
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void removeRole(x.user_id)}>
-                    Remove rights
+                    {t("Remove rights")}
                   </Button>
                 }
               />
             ))}
           </ItemGroup>
         ) : (
-          <p className="text-sm text-muted-foreground">No staff rights assigned yet.</p>
+          <p className="text-sm text-muted-foreground">{t("No staff rights assigned yet.")}</p>
         )}
       </Section>
 
-      <Section title="Recent access changes">
+      <Section title={t("Recent access changes")}>
         {audit.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No access changes yet.</p>
+          <p className="text-sm text-muted-foreground">{t("No access changes yet.")}</p>
         ) : (
           <ul className="flex flex-col divide-y divide-border text-sm">
             {audit.map((item) => (
               <li key={item.id} className="flex items-baseline justify-between gap-4 py-2.5">
                 <span>
-                  {email(item.actor_id)}{" "}
-                  {item.action === "impersonated" ? "impersonated" : item.action === "created" ? "created an account for" : `${item.action} access for`}{" "}
-                  {email(item.target_id)}
+                  {item.action === "impersonated"
+                    ? t("{actor} impersonated {target}", { actor: email(item.actor_id), target: email(item.target_id) })
+                    : item.action === "created"
+                      ? t("{actor} created an account for {target}", { actor: email(item.actor_id), target: email(item.target_id) })
+                      : t("{actor} {action} access for {target}", { actor: email(item.actor_id), action: decisionLabel(item.action), target: email(item.target_id) })}
                 </span>
                 <span className="num shrink-0 text-xs text-muted-foreground">{formatDate(item.created_at)}</span>
               </li>
@@ -316,7 +329,7 @@ function EmailField() {
   const id = useId();
   return (
     <Field>
-      <FieldLabel htmlFor={id}>Email address</FieldLabel>
+      <FieldLabel htmlFor={id}>{t("Email address")}</FieldLabel>
       <Input id={id} name="email" type="email" required placeholder="colleague@quicksort.fr" />
     </Field>
   );

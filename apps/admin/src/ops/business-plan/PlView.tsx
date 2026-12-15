@@ -1,5 +1,6 @@
 import { Badge, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@quicksort-sas/ui";
 import { cn } from "cn";
+import { t, tn } from "@quicksort/i18n";
 import type { DetailKind } from "./DetailPanel";
 import { fmt, MONTH_NAMES, pct } from "./model";
 import { plRows, type ClientMargin, type ClientMargins, type MarginCell, type MarginChannel, type PlResult } from "./pl";
@@ -29,11 +30,10 @@ export function PlView({
     <>
       <section aria-labelledby="bp-marges" className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <SectionTitle id="bp-marges" title="P&L en cascade de marges">
-            Temps des consultants salariés valorisé à leur CJM, lissé sur le forfait jours : jours client en coûts directs, jours sans
-            mission en bench, jours « interne » en business development. Le coût des congés et la provision CP sont en coûts indirects.
+          <SectionTitle id="bp-marges" title={t("P&L as a margin cascade")}>
+            {t("Salaried consultants’ time valued at their CJM, smoothed over the day-based contract: client days in direct costs, days without a mission on the bench, “internal” days in business development. Leave cost and the paid-leave provision are in indirect costs.")}
           </SectionTitle>
-          <span className="ml-auto text-xs text-muted-foreground">Faites défiler horizontalement →</span>
+          <span className="ml-auto text-xs text-muted-foreground">{t("Scroll horizontally →")}</span>
         </div>
         <Card className="py-0">
           <Table aria-labelledby="bp-marges" className="min-w-[1356px] table-fixed">
@@ -49,11 +49,11 @@ export function PlView({
                   <TableHead key={name} numeric className={cn("h-auto px-2 py-2 align-bottom first:pl-2 last:pr-3", pl.actual[m] && ACTUAL)}>
                     <span className="flex flex-col items-end gap-1">
                       <span>{name}</span>
-                      {pl.actual[m] ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">Réel</Badge> : <span className="text-faint">{`T${Math.floor(m / 3) + 1}`}</span>}
+                      {pl.actual[m] ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">{t("Actual")}</Badge> : <span className="text-faint">{t("Q{n}", { n: Math.floor(m / 3) + 1 })}</span>}
                     </span>
                   </TableHead>
                 ))}
-                <TableHead numeric className="h-auto border-l border-border px-3 py-2 align-bottom">Total</TableHead>
+                <TableHead numeric className="h-auto border-l border-border px-3 py-2 align-bottom">{t("Total")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -68,7 +68,7 @@ export function PlView({
                           type="button"
                           className={cn(DRILL, "px-3 text-left underline decoration-muted-foreground decoration-dotted underline-offset-[3px]")}
                           onClick={() => onDetail(r.key!, lastActual)}
-                          title="Voir le détail"
+                          title={t("View details")}
                         >
                           {r.label} <span className="text-muted-foreground no-underline" aria-hidden="true">›</span>
                         </button>
@@ -83,7 +83,7 @@ export function PlView({
                             type="button"
                             className={cn(DRILL, "num px-2 text-right")}
                             onClick={() => onDetail(r.key!, m)}
-                            aria-label={`${r.label}, détail ${MONTH_NAMES[m]}`}
+                            aria-label={t("{row}, {month} details", { row: r.label, month: MONTH_NAMES[m] })}
                           >
                             {fmt(v)}
                           </button>
@@ -93,9 +93,9 @@ export function PlView({
                           key={m}
                           numeric
                           className={cn(CELL, pl.actual[m] && ACTUAL)}
-                          title={r.indicator && pl.craIncomplete[m] ? "CRA incomplet : jours non saisis comptés en bench" : undefined}
+                          title={r.indicator && pl.craIncomplete[m] ? t("Incomplete CRA: unfilled days counted as bench") : undefined}
                         >
-                          {r.indicator && pl.craIncomplete[m] && <span className="mr-1 text-muted-foreground" aria-label="CRA incomplet">*</span>}
+                          {r.indicator && pl.craIncomplete[m] && <span className="mr-1 text-muted-foreground" aria-label={t("Incomplete CRA")}>*</span>}
                           {r.kind === "pct" ? pct(v) : fmt(v)}
                         </TableCell>
                       ),
@@ -110,10 +110,11 @@ export function PlView({
           </Table>
         </Card>
         <p className="m-0 max-w-[96ch] text-xs leading-relaxed text-muted-foreground">
-          L’EBITDA cash inclut les amortissements (en coûts de structure) : il correspond à l’EBIT de l’onglet Plan.
-          Mois réels : jours lus dans les CRA, coût chargé de chaque consultant (salaire, cotisations, provision congés payés)
-          réparti au prorata de ses jours{partial ? " ; * CRA incomplet, les jours non saisis sont comptés en bench" : ""}.
-          Prévisionnel : jours en prod selon le TACI, biz dev selon l’hypothèse « Temps biz dev », le reste en bench.
+          {t("Cash EBITDA includes depreciation (in overhead costs): it matches the Plan tab’s EBIT.")}{" "}
+          {partial
+            ? t("Actual months: days read from the CRAs, each consultant’s loaded cost (salary, social charges, paid-leave provision) spread pro rata over their days; * incomplete CRA, unfilled days are counted as bench.")
+            : t("Actual months: days read from the CRAs, each consultant’s loaded cost (salary, social charges, paid-leave provision) spread pro rata over their days.")}{" "}
+          {t("Forecast: client-work days from the TACI, biz dev from the “Biz dev time” hypothesis, the rest on the bench.")}
         </p>
       </section>
 
@@ -166,7 +167,7 @@ function MarginRow({ r, total }: { r: ClientMargin; total?: boolean }) {
 function ChannelRow({ c }: { c: MarginChannel }) {
   return (
     <TableRow className={ROW.sub}>
-      <th scope="row" className={cn(LAB, LAB_BG.sub, "pl-7 whitespace-normal")}>{c.via ? `via ${c.via}` : "en direct"}</th>
+      <th scope="row" className={cn(LAB, LAB_BG.sub, "pl-7 whitespace-normal")}>{c.via ? t("via {name}", { name: c.via }) : t("direct")}</th>
       <MarginCells m={c} />
     </TableRow>
   );
@@ -183,36 +184,33 @@ function MarginCells({ m }: { m: Pick<ClientMargin, "interne" | "externe" | "non
   );
 }
 
-const SUB = ["Jours", "CA", "TJM", "CJM", "Marge"];
+const SUB = [t("Days"), t("Revenue||short"), t("TJM"), t("CJM"), t("Margin")];
 
 function ClientMarginsTable({ margins }: { margins: ClientMargins | null }) {
   const n = margins?.months ?? 0;
   return (
     <section aria-labelledby="bp-clients" className="flex min-w-0 flex-col gap-4">
-      <SectionTitle id="bp-clients" title={`Marge de production par client${n ? ` · ${n} mois` : ""}`}>
-        Mois réels uniquement. Interne = consultants salariés (jours CRA × CJM), externe = freelances (leur coût du mois).
-        Le CA est rattaché au client final du projet, même facturé via un intermédiaire ; le détail par intermédiaire
-        apparaît sous le client.
-        Un client travaillé mais pas encore facturé garde sa ligne, avec une marge négative.
+      <SectionTitle id="bp-clients" title={n ? tn(n, "Production margin by client · {count} month", "Production margin by client · {count} months") : t("Production margin by client")}>
+        {t("Actual months only. Salaried = salaried consultants (CRA days × CJM), freelance = freelancers (their cost for the month). Revenue is attached to the project’s end client, even when billed through an intermediary; the breakdown by intermediary appears under the client. A client worked for but not yet invoiced keeps its row, with a negative margin.")}
       </SectionTitle>
       {!margins || n === 0 || margins.rows.length === 0 ? (
-        <p className="m-0 text-sm text-muted-foreground">{n === 0 ? "Aucun mois clos sur l’année." : "Aucune facture ni aucun jour client sur les mois clos."}</p>
+        <p className="m-0 text-sm text-muted-foreground">{n === 0 ? t("No closed month this year.") : t("No invoice and no client day in the closed months.")}</p>
       ) : (
         <Card className="overflow-x-auto py-0">
           <Table aria-labelledby="bp-clients" className="min-w-[1480px]">
             <TableHeader>
               <TableRow className="bg-card hover:bg-card">
-                <th scope="col" rowSpan={2} className={cn(LAB, "h-auto bg-card py-2.5 text-sm font-medium")}>Client</th>
-                <TableHead colSpan={5} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>Interne (salariés)</TableHead>
-                <TableHead colSpan={5} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>Externe (freelances)</TableHead>
-                <TableHead rowSpan={2} numeric className={cn("h-auto px-2 py-2 align-bottom", GROUP_START)}>Non affecté</TableHead>
-                <TableHead colSpan={6} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>Total</TableHead>
+                <th scope="col" rowSpan={2} className={cn(LAB, "h-auto bg-card py-2.5 text-sm font-medium")}>{t("Client")}</th>
+                <TableHead colSpan={5} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>{t("Salaried (employees)")}</TableHead>
+                <TableHead colSpan={5} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>{t("Freelance (freelancers)")}</TableHead>
+                <TableHead rowSpan={2} numeric className={cn("h-auto px-2 py-2 align-bottom", GROUP_START)}>{t("Unassigned||margin")}</TableHead>
+                <TableHead colSpan={6} className={cn("h-auto px-2 py-2 text-center", GROUP_START)}>{t("Total")}</TableHead>
               </TableRow>
               <TableRow className="bg-card hover:bg-card">
                 {[0, 1].flatMap((g) =>
                   SUB.map((s, i) => <TableHead key={`${g}${s}`} numeric className={cn("h-auto px-2 py-2", i === 0 && GROUP_START)}>{s}</TableHead>),
                 )}
-                {[...SUB, "Marge %"].map((s, i) => <TableHead key={`t${s}`} numeric className={cn("h-auto px-2 py-2", i === 0 && GROUP_START)}>{s}</TableHead>)}
+                {[...SUB, t("Margin %")].map((s, i) => <TableHead key={`t${s}`} numeric className={cn("h-auto px-2 py-2", i === 0 && GROUP_START)}>{s}</TableHead>)}
               </TableRow>
             </TableHeader>
             <TableBody>

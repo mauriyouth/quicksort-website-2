@@ -17,6 +17,7 @@ import {
 import { loadDocumentTypes } from "../documents/client";
 import { ConnectionBadge, Hint, SettingsCard, SettingsRow } from "../settings-ui";
 import { PageAlerts } from "../ui";
+import { t, tNode } from "@quicksort/i18n";
 import { postSignatures, SIGNER_LABELS, type SignatureSettings as Settings, type SignatureTemplate, type SignerKind } from "./client";
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -36,12 +37,12 @@ export function SignatureSettings() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    postSignatures<Settings>({ action: "get-settings" }).then(setSettings, (e) => setError(errorText(e, "Could not load the signature settings.")));
+    postSignatures<Settings>({ action: "get-settings" }).then(setSettings, (e) => setError(errorText(e, t("Could not load the signature settings."))));
     postSignatures<{ templates: SignatureTemplate[] }>({ action: "list-templates" }).then(
       (r) => setTemplates(r.templates),
-      (e) => setError(errorText(e, "Could not load the templates.")),
+      (e) => setError(errorText(e, t("Could not load the templates."))),
     );
-    loadDocumentTypes().then((all) => setTypes(all.filter((t) => t.owner_kinds.includes("person"))), () => setTypes([]));
+    loadDocumentTypes().then((all) => setTypes(all.filter((tpl) => tpl.owner_kinds.includes("person"))), () => setTypes([]));
   }, []);
 
   return (
@@ -54,7 +55,7 @@ export function SignatureSettings() {
         serviceAccountEmail={settings?.serviceAccountEmail || ""}
         onSaved={(saved) =>
           setTemplates((current) =>
-            [...current.filter((t) => t.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)),
+            [...current.filter((tpl) => tpl.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)),
           )
         }
       />
@@ -96,78 +97,78 @@ function YoutrustCard({ settings, onSaved }: { settings: Settings | null; onSave
       setApiKey("");
       setWebhookSecret("");
       onSaved(next);
-      setMessage("Youtrust settings saved.");
+      setMessage(t("Youtrust settings saved."));
     } catch (e) {
-      setError(errorText(e, "Could not save the Youtrust settings."));
+      setError(errorText(e, t("Could not save the Youtrust settings.")));
     } finally {
       setBusy(false);
     }
   }
 
   const ready = !!settings?.hasApiKey && !!settings.hasWebhookSecret && !!settings.signatoryEmail;
-  const savedHint = (saved: boolean | undefined) => (saved ? "Saved" : "Not set");
+  const savedHint = (saved: boolean | undefined) => (saved ? t("Saved") : t("Not set"));
   return (
     <form onSubmit={save} className="flex flex-col gap-4">
       <PageAlerts error={error} message={message} />
       <SettingsCard
         title="Youtrust"
-        description="Contracts are sent for e-signature through Youtrust. The API key and webhook secret are stored encrypted and never shown again."
+        description={t("Contracts are sent for e-signature through Youtrust. The API key and webhook secret are stored encrypted and never shown again.")}
         action={
           <ConnectionBadge tone={!settings ? "neutral" : ready ? "ok" : "neutral"}>
-            {!settings ? "Checking…" : ready ? "Configured" : "Not configured"}
+            {!settings ? t("Checking…") : ready ? t("Configured") : t("Not configured")}
           </ConnectionBadge>
         }
         footer={
           <>
             <Hint role="status">
-              {settings ? (settings.staging ? "Requests go to the Youtrust sandbox." : "Requests go to Youtrust production.") : "Loading…"}
+              {settings ? (settings.staging ? t("Requests go to the Youtrust sandbox.") : t("Requests go to Youtrust production.")) : t("Loading…")}
             </Hint>
             <Button type="submit" variant="pivot" disabled={busy || !settings}>
-              {busy ? "Saving…" : "Save"}
+              {busy ? t("Saving…") : t("Save")}
             </Button>
           </>
         }
       >
-        <SettingsRow label="Environment" hint="Use the sandbox until the contracts are ready.">
-          <NativeSelect aria-label="Environment" value={staging ? "sandbox" : "production"} onChange={(e) => setStaging(e.target.value === "sandbox")}>
-            <NativeSelectOption value="sandbox">Sandbox</NativeSelectOption>
-            <NativeSelectOption value="production">Production</NativeSelectOption>
+        <SettingsRow label={t("Environment")} hint={t("Use the sandbox until the contracts are ready.")}>
+          <NativeSelect aria-label={t("Environment")} value={staging ? "sandbox" : "production"} onChange={(e) => setStaging(e.target.value === "sandbox")}>
+            <NativeSelectOption value="sandbox">{t("Sandbox")}</NativeSelectOption>
+            <NativeSelectOption value="production">{t("Production")}</NativeSelectOption>
           </NativeSelect>
         </SettingsRow>
-        <SettingsRow label="API key" hint={savedHint(settings?.hasApiKey)}>
+        <SettingsRow label={t("API key")} hint={savedHint(settings?.hasApiKey)}>
           <Input
             type="password"
-            aria-label="API key"
+            aria-label={t("API key")}
             autoComplete="off"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
-            placeholder={settings?.hasApiKey ? "Saved. Paste a new key to replace it" : "Paste the Youtrust API key"}
+            placeholder={settings?.hasApiKey ? t("Saved. Paste a new key to replace it") : t("Paste the Youtrust API key")}
           />
         </SettingsRow>
-        <SettingsRow label="Webhook secret" hint={savedHint(settings?.hasWebhookSecret)}>
+        <SettingsRow label={t("Webhook secret")} hint={savedHint(settings?.hasWebhookSecret)}>
           <Input
             type="password"
-            aria-label="Webhook secret"
+            aria-label={t("Webhook secret")}
             autoComplete="off"
             value={webhookSecret}
             onChange={(e) => setWebhookSecret(e.target.value)}
-            placeholder={settings?.hasWebhookSecret ? "Saved. Paste a new secret to replace it" : "Paste the webhook secret from Youtrust"}
+            placeholder={settings?.hasWebhookSecret ? t("Saved. Paste a new secret to replace it") : t("Paste the webhook secret from Youtrust")}
           />
         </SettingsRow>
-        <SettingsRow label="Quicksort signatory" hint="Signs after the person, on every template that needs Quicksort.">
-          <Input aria-label="Signatory name" value={signatoryName} onChange={(e) => setSignatoryName(e.target.value)} placeholder="Full name" />
-          <Input type="email" aria-label="Signatory email" value={signatoryEmail} onChange={(e) => setSignatoryEmail(e.target.value)} placeholder="name@quicksort.fr" />
+        <SettingsRow label={t("Quicksort signatory")} hint={t("Signs after the person, on every template that needs Quicksort.")}>
+          <Input aria-label={t("Signatory name")} value={signatoryName} onChange={(e) => setSignatoryName(e.target.value)} placeholder={t("Full name")} />
+          <Input type="email" aria-label={t("Signatory email")} value={signatoryEmail} onChange={(e) => setSignatoryEmail(e.target.value)} placeholder="name@quicksort.fr" />
         </SettingsRow>
-        <SettingsRow label="Webhook URL" hint="Paste it in Youtrust, with the secret above.">
+        <SettingsRow label={t("Webhook URL")} hint={t("Paste it in Youtrust, with the secret above.")}>
           <div className="flex gap-2">
-            <Input aria-label="Webhook URL" readOnly className="font-mono text-xs md:text-xs" value={settings?.webhookUrl || ""} onFocus={(e) => e.currentTarget.select()} />
+            <Input aria-label={t("Webhook URL")} readOnly className="font-mono text-xs md:text-xs" value={settings?.webhookUrl || ""} onFocus={(e) => e.currentTarget.select()} />
             <Button
               type="button"
               variant="outline"
               disabled={!settings?.webhookUrl}
               onClick={() => void navigator.clipboard?.writeText(settings?.webhookUrl || "")}
             >
-              Copy
+              {t("Copy")}
             </Button>
           </div>
         </SettingsRow>
@@ -199,7 +200,7 @@ function TemplatesCard({
   const [error, setError] = useState("");
   const [folderDocs, setFolderDocs] = useState<TemplateDocs | null>(null);
   const [folderError, setFolderError] = useState("");
-  const typeLabel = (code: string) => types.find((t) => t.code === code)?.label || code;
+  const typeLabel = (code: string) => types.find((tpl) => tpl.code === code)?.label || code;
   const docsOpen = !!draft;
 
   // Listed each time the form opens, so Docs just added to the folder show up.
@@ -212,7 +213,7 @@ function TemplatesCard({
       (e) => {
         if (cancelled) return;
         setFolderDocs(null);
-        setFolderError(errorText(e, "Could not list the templates folder."));
+        setFolderError(errorText(e, t("Could not list the templates folder.")));
       },
     );
     return () => {
@@ -241,7 +242,7 @@ function TemplatesCard({
       setDraft({ ...draft, id: result.template.id });
       setFields(result.fields);
     } catch (e) {
-      setError(errorText(e, "Could not save the template."));
+      setError(errorText(e, t("Could not save the template.")));
     } finally {
       setBusy(false);
     }
@@ -255,66 +256,66 @@ function TemplatesCard({
 
   return (
     <SettingsCard
-      title="Templates"
+      title={t("Templates")}
       description={
         <Hint className="text-sm">
-          Google Docs with <strong>{"{{field}}"}</strong> placeholders. Values known from the person's record are filled in; the others are asked when sending.
+          {tNode("Google Docs with {field} placeholders. Values known from the person's record are filled in; the others are asked when sending.", { field: <strong>{"{{field}}"}</strong> })}
         </Hint>
       }
       action={
         !draft && (
           <Button variant="outline" size="sm" onClick={() => edit(blank)}>
-            Add template
+            {t("Add template")}
           </Button>
         )
       }
     >
       <SettingsRow
-        label="Service account"
-        hint={folderDocs?.folder ? `Share the "${folderDocs.folder.name}" folder with this address` : "Share each template Doc, or the templates folder, with this address"}
+        label={t("Service account")}
+        hint={folderDocs?.folder ? t("Share the \"{folder}\" folder with this address", { folder: folderDocs.folder.name }) : t("Share each template Doc, or the templates folder, with this address")}
       >
-        {serviceAccountEmail ? <span className="font-mono text-xs break-all">{serviceAccountEmail}</span> : <Hint>Connect Google Drive in Settings → Google Drive contracts first.</Hint>}
+        {serviceAccountEmail ? <span className="font-mono text-xs break-all">{serviceAccountEmail}</span> : <Hint>{t("Connect Google Drive in Settings → Google Drive contracts first.")}</Hint>}
       </SettingsRow>
       <div className="py-5 first:pt-0 last:pb-0">
         {templates.length ? (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Signers</TableHead>
-                <TableHead>Document type</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{t("Name")}</TableHead>
+                <TableHead>{t("Signers")}</TableHead>
+                <TableHead>{t("Document type")}</TableHead>
+                <TableHead>{t("Status")}</TableHead>
                 <TableHead className="text-right">
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t("Actions")}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {templates.map((t) => (
-                <TableRow key={t.id}>
-                  <TableCell className="font-medium">{t.name}</TableCell>
-                  <TableCell>{SIGNER_LABELS[t.signers]}</TableCell>
-                  <TableCell>{typeLabel(t.type_code)}</TableCell>
+              {templates.map((tpl) => (
+                <TableRow key={tpl.id}>
+                  <TableCell className="font-medium">{tpl.name}</TableCell>
+                  <TableCell>{SIGNER_LABELS[tpl.signers]}</TableCell>
+                  <TableCell>{typeLabel(tpl.type_code)}</TableCell>
                   <TableCell>
-                    <Badge variant={t.active ? "success" : "secondary"}>{t.active ? "Active" : "Inactive"}</Badge>
+                    <Badge variant={tpl.active ? "success" : "secondary"}>{tpl.active ? t("Active||template") : t("Inactive||template")}</Badge>
                   </TableCell>
                   <TableCell className="text-right">
                     <Button
                       variant="ghost"
                       size="xs"
-                      aria-label={`Edit ${t.name}`}
+                      aria-label={t("Edit {name}", { name: tpl.name })}
                       onClick={() =>
                         edit({
-                          id: t.id,
-                          name: t.name,
-                          googleDocUrl: `https://docs.google.com/document/d/${t.google_doc_id}/edit`,
-                          signers: t.signers,
-                          typeCode: t.type_code,
-                          active: t.active,
+                          id: tpl.id,
+                          name: tpl.name,
+                          googleDocUrl: `https://docs.google.com/document/d/${tpl.google_doc_id}/edit`,
+                          signers: tpl.signers,
+                          typeCode: tpl.type_code,
+                          active: tpl.active,
                         })
                       }
                     >
-                      Edit
+                      {t("Edit")}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -322,19 +323,19 @@ function TemplatesCard({
             </TableBody>
           </Table>
         ) : (
-          <Hint>No templates yet.</Hint>
+          <Hint>{t("No templates yet.")}</Hint>
         )}
       </div>
       {draft && (
-        <form onSubmit={save} className="flex flex-col gap-4 py-5 first:pt-0 last:pb-0" aria-label={draft.id ? "Edit template" : "New template"}>
-          <div className="text-sm font-medium">{draft.id ? `Edit ${draft.name || "template"}` : "New template"}</div>
+        <form onSubmit={save} className="flex flex-col gap-4 py-5 first:pt-0 last:pb-0" aria-label={draft.id ? t("Edit template") : t("New template")}>
+          <div className="text-sm font-medium">{draft.id ? (draft.name ? t("Edit {name}", { name: draft.name }) : t("Edit template")) : t("New template")}</div>
           <PageAlerts error={error} />
           <div className="flex flex-col divide-y divide-border">
-            <SettingsRow label="Name">
-              <Input aria-label="Template name" required value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Contrat CDI" />
+            <SettingsRow label={t("Name")}>
+              <Input aria-label={t("Template name")} required value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Contrat CDI" />
             </SettingsRow>
             {folderDocs?.folder ? (
-              <SettingsRow label="Google Doc" hint={`From the "${folderDocs.folder.name}" folder`}>
+              <SettingsRow label="Google Doc" hint={t("From the \"{folder}\" folder", { folder: folderDocs.folder.name })}>
                 <TemplateDocSelect
                   docs={folderDocs.docs}
                   value={draft.googleDocUrl ? docIdOf(draft.googleDocUrl) : ""}
@@ -342,9 +343,9 @@ function TemplatesCard({
                 />
               </SettingsRow>
             ) : (
-              <SettingsRow label="Google Doc link" hint={folderError || undefined}>
+              <SettingsRow label={t("Google Doc link")} hint={folderError || undefined}>
                 <Input
-                  aria-label="Google Doc link"
+                  aria-label={t("Google Doc link")}
                   required
                   value={draft.googleDocUrl}
                   onChange={(e) => set({ googleDocUrl: e.target.value })}
@@ -352,8 +353,8 @@ function TemplatesCard({
                 />
               </SettingsRow>
             )}
-            <SettingsRow label="Signers">
-              <NativeSelect aria-label="Signers" value={draft.signers} onChange={(e) => set({ signers: e.target.value as SignerKind })}>
+            <SettingsRow label={t("Signers")}>
+              <NativeSelect aria-label={t("Signers")} value={draft.signers} onChange={(e) => set({ signers: e.target.value as SignerKind })}>
                 {(Object.keys(SIGNER_LABELS) as SignerKind[]).map((kind) => (
                   <NativeSelectOption key={kind} value={kind}>
                     {SIGNER_LABELS[kind]}
@@ -361,20 +362,20 @@ function TemplatesCard({
                 ))}
               </NativeSelect>
             </SettingsRow>
-            <SettingsRow label="Document type" hint="The signed copy is filed under this type.">
-              <NativeSelect aria-label="Document type" required value={draft.typeCode} onChange={(e) => set({ typeCode: e.target.value })}>
-                <NativeSelectOption value="">Choose a type</NativeSelectOption>
-                {types.map((t) => (
-                  <NativeSelectOption key={t.code} value={t.code}>
-                    {t.label}
+            <SettingsRow label={t("Document type")} hint={t("The signed copy is filed under this type.")}>
+              <NativeSelect aria-label={t("Document type")} required value={draft.typeCode} onChange={(e) => set({ typeCode: e.target.value })}>
+                <NativeSelectOption value="">{t("Choose a type")}</NativeSelectOption>
+                {types.map((tpl) => (
+                  <NativeSelectOption key={tpl.code} value={tpl.code}>
+                    {tpl.label}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </SettingsRow>
-            <SettingsRow label="Active" hint="Inactive templates can't be sent.">
+            <SettingsRow label={t("Active||template")} hint={t("Inactive templates can't be sent.")}>
               <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={draft.active} onCheckedChange={(checked) => set({ active: checked === true })} aria-label="Active" />
-                Offer this template when sending
+                <Checkbox checked={draft.active} onCheckedChange={(checked) => set({ active: checked === true })} aria-label={t("Active||template")} />
+                {t("Offer this template when sending")}
               </label>
             </SettingsRow>
           </div>
@@ -382,19 +383,19 @@ function TemplatesCard({
             <Hint role="status">
               {fields.length ? (
                 <>
-                  Saved. Fields found: <strong>{fields.join(", ")}</strong>
+                  {tNode("Saved. Fields found: {fields}", { fields: <strong>{fields.join(", ")}</strong> })}
                 </>
               ) : (
-                "Saved. No {{field}} placeholders were found in this Doc."
+                t("Saved. No {{field}} placeholders were found in this Doc.")
               )}
             </Hint>
           )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => edit(null)}>
-              Close
+              {t("Close")}
             </Button>
             <Button type="submit" variant="pivot" disabled={busy || !draft.name.trim() || !draft.googleDocUrl.trim() || !draft.typeCode}>
-              {busy ? "Saving…" : "Save template"}
+              {busy ? t("Saving…") : t("Save template")}
             </Button>
           </div>
         </form>
@@ -422,8 +423,8 @@ function TemplateDocSelect({
         value={value}
         onChange={(e) => onChange(docs.find((d) => d.id === e.target.value) || (e.target.value ? { id: e.target.value, name: "" } : null))}
       >
-        <NativeSelectOption value="">{docs.length ? "Choose a Doc" : "No Google Docs in this folder yet"}</NativeSelectOption>
-        {outside && <NativeSelectOption value={value}>Current Doc (outside the folder)</NativeSelectOption>}
+        <NativeSelectOption value="">{docs.length ? t("Choose a Doc") : t("No Google Docs in this folder yet")}</NativeSelectOption>
+        {outside && <NativeSelectOption value={value}>{t("Current Doc (outside the folder)")}</NativeSelectOption>}
         {docs.map((d) => (
           <NativeSelectOption key={d.id} value={d.id}>
             {d.name}
@@ -432,7 +433,7 @@ function TemplateDocSelect({
       </NativeSelect>
       {value && (
         <a className="text-xs text-muted-foreground underline" href={`https://docs.google.com/document/d/${value}/edit`} target="_blank" rel="noreferrer">
-          Open in Google Docs
+          {t("Open in Google Docs")}
         </a>
       )}
     </>

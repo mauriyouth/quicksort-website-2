@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSession } from "@clerk/react";
+import { t } from "@quicksort/i18n";
 import type { BankRow } from "./actuals";
 import type { FixedChargeLine } from "./model";
 
@@ -44,7 +45,7 @@ export function useBankApi() {
   const sessionId = session?.id;
   const request = useCallback(async <T,>(method: "GET" | "POST", query: string, body?: object): Promise<T> => {
     const token = await sessionRef.current?.getToken({ template: "supabase" });
-    if (!token) throw new BankError("Reconnectez-vous pour charger les transactions Qonto.", 401);
+    if (!token) throw new BankError(t("Sign in again to load the Qonto transactions."), 401);
     let response: Response;
     try {
       response = await fetch(`${PATH}${query}`, {
@@ -53,14 +54,14 @@ export function useBankApi() {
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     } catch {
-      throw new BankError("Données Qonto indisponibles.", 0);
+      throw new BankError(t("Qonto data unavailable."), 0);
     }
     if (!response.headers.get("content-type")?.includes("application/json")) {
-      throw new BankError("Données Qonto indisponibles.", 0);
+      throw new BankError(t("Qonto data unavailable."), 0);
     }
     const result = (await response.json()) as Record<string, unknown>;
     if (!response.ok) {
-      throw new BankError(typeof result.error === "string" && result.error ? result.error : "La requête bancaire a échoué.", response.status);
+      throw new BankError(typeof result.error === "string" && result.error ? result.error : t("The bank request failed."), response.status);
     }
     return result as T;
     // eslint-disable-next-line react-hooks/exhaustive-deps

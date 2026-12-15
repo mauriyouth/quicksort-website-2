@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Alert, AlertDescription, Button, Input } from "@quicksort-sas/ui";
+import { formatDateTime, t, tn, tNode } from "@quicksort/i18n";
 import { PageAlerts } from "../../ui";
 import { ConnectionBadge, Hint, SettingsCard, SettingsRow } from "../../settings-ui";
 import { errorText } from "./api";
@@ -10,16 +11,28 @@ const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function when(iso: string | null): string {
-  if (!iso) return "never";
+  if (!iso) return t("never");
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? "—" : formatDateTime(d, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 function syncSummary(r: SyncResult): string {
   const poll = "messages" in r.poll
-    ? `${r.poll.invoices} new invoice${r.poll.invoices === 1 ? "" : "s"} from ${r.poll.messages} email${r.poll.messages === 1 ? "" : "s"}${r.poll.duplicates ? `, ${r.poll.duplicates} duplicate${r.poll.duplicates === 1 ? "" : "s"}` : ""}${r.poll.notInvoices ? `, ${r.poll.notInvoices} other attachment${r.poll.notInvoices === 1 ? "" : "s"} skipped` : ""}${r.poll.failed ? `, ${r.poll.failed} failed` : ""}${r.poll.partial ? " (more left for the next run)" : ""}`
-    : `Mailbox not read: ${r.poll.skipped}`;
-  return `${poll}. ${r.matched} paid from Qonto, ${r.suggested} payment${r.suggested === 1 ? "" : "s"} to confirm, ${r.reviewed} approved.`;
+    ? t("{invoices} from {emails}", {
+      invoices: tn(r.poll.invoices, "{count} new invoice", "{count} new invoices"),
+      emails: tn(r.poll.messages, "{count} email", "{count} emails"),
+    })
+      + (r.poll.duplicates ? `, ${tn(r.poll.duplicates, "{count} duplicate", "{count} duplicates")}` : "")
+      + (r.poll.notInvoices ? `, ${tn(r.poll.notInvoices, "{count} other attachment skipped", "{count} other attachments skipped")}` : "")
+      + (r.poll.failed ? `, ${tn(r.poll.failed, "{count} failed", "{count} failed")}` : "")
+      + (r.poll.partial ? ` ${t("(more left for the next run)")}` : "")
+    : t("Mailbox not read: {reason}", { reason: r.poll.skipped });
+  return t("{poll}. {matched} paid from Qonto, {suggested} to confirm, {reviewed} approved.", {
+    poll,
+    matched: r.matched,
+    suggested: tn(r.suggested, "{count} payment", "{count} payments"),
+    reviewed: r.reviewed,
+  });
 }
 
 /**
@@ -41,7 +54,7 @@ export function MailboxSettings({ api, onSynced }: { api: FreelancerInvoicesApi;
       setSettings(s);
       setAddress(s.mailbox);
       setBackfillFrom(s.backfillFrom ?? "");
-    } catch (e) { setError(errorText(e, "Could not load the mailbox settings.")); }
+    } catch (e) { setError(errorText(e, t("Could not load the mailbox settings."))); }
   }, [api]);
   useEffect(() => { void load(); }, [load]);
 
@@ -50,7 +63,7 @@ export function MailboxSettings({ api, onSynced }: { api: FreelancerInvoicesApi;
     setBusy("save"); setError(""); setMessage("");
     try {
       await api.post("save_mailbox", { address: address.trim(), backfillFrom });
-      setMessage("Mailbox settings saved.");
+      setMessage(t("Mailbox settings saved."));
       await load();
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(null); }
@@ -75,48 +88,49 @@ export function MailboxSettings({ api, onSynced }: { api: FreelancerInvoicesApi;
     <div className="flex flex-col gap-4">
       <PageAlerts error={error} message={message} />
       <SettingsCard
-        title="Invoice mailbox"
-        description="Freelancers email their invoices here. Only PDFs from a known freelancer address are read."
+        title={t("Invoice mailbox")}
+        description={t("Freelancers email their invoices here. Only PDFs from a known freelancer address are read.")}
         action={settings && (
-          settings.lastError ? <ConnectionBadge tone="danger">Last run failed</ConnectionBadge>
-            : settings.lastPolledAt ? <ConnectionBadge tone="ok">Read {when(settings.lastPolledAt)}</ConnectionBadge>
-            : <ConnectionBadge tone="neutral">Never read</ConnectionBadge>
+          settings.lastError ? <ConnectionBadge tone="danger">{t("Last run failed")}</ConnectionBadge>
+            : settings.lastPolledAt ? <ConnectionBadge tone="ok">{t("Read {when}", { when: when(settings.lastPolledAt) })}</ConnectionBadge>
+            : <ConnectionBadge tone="neutral">{t("Never read")}</ConnectionBadge>
         )}
         footer={(
           <>
             <Button variant="outline" disabled={locked} onClick={() => void sync()}>
-              <RefreshCw data-icon="inline-start" className={busy === "sync" ? "animate-spin" : undefined} /> {busy === "sync" ? "Syncing…" : "Sync now"}
+              <RefreshCw data-icon="inline-start" className={busy === "sync" ? "animate-spin" : undefined} /> {busy === "sync" ? t("Syncing…") : t("Sync now")}
             </Button>
-            <Button disabled={locked || !dirty || !valid} onClick={() => void save()}>{busy === "save" ? "Saving…" : "Save"}</Button>
+            <Button disabled={locked || !dirty || !valid} onClick={() => void save()}>{busy === "save" ? t("Saving…") : t("Save")}</Button>
           </>
         )}
       >
         {!settings ? (
-          !error && <p role="status" className="m-0 text-sm text-muted-foreground">Loading…</p>
+          !error && <p role="status" className="m-0 text-sm text-muted-foreground">{t("Loading…")}</p>
         ) : (
           <>
-            <SettingsRow label="Mailbox address" hint="The Google Workspace inbox invoices arrive in.">
-              <Input aria-label="Mailbox address" type="email" value={address} disabled={locked} onChange={(e) => setAddress(e.target.value)} />
+            <SettingsRow label={t("Mailbox address")} hint={t("The Google Workspace inbox invoices arrive in.")}>
+              <Input aria-label={t("Mailbox address")} type="email" value={address} disabled={locked} onChange={(e) => setAddress(e.target.value)} />
             </SettingsRow>
-            <SettingsRow label="Read from" hint="Emails received before this date are ignored.">
-              <Input aria-label="Read from" type="date" className="max-w-48" value={backfillFrom} disabled={locked} onChange={(e) => setBackfillFrom(e.target.value)} />
+            <SettingsRow label={t("Read from")} hint={t("Emails received before this date are ignored.")}>
+              <Input aria-label={t("Read from")} type="date" className="max-w-48" value={backfillFrom} disabled={locked} onChange={(e) => setBackfillFrom(e.target.value)} />
             </SettingsRow>
-            <SettingsRow label="Last run">
+            <SettingsRow label={t("Last run")}>
               <span className="text-sm">{when(settings.lastPolledAt)}</span>
               {settings.lastError && (
                 <Alert variant="destructive" role="alert"><AlertDescription>{settings.lastError}</AlertDescription></Alert>
               )}
             </SettingsRow>
-            <SettingsRow label="Setup" hint="Once, by a Google Workspace super admin.">
+            <SettingsRow label={t("Setup")} hint={t("Once, by a Google Workspace super admin.")}>
               <Hint>
-                In Google Workspace Admin → Security → Access and data control → API controls → Manage domain-wide delegation,
-                add the service account's client ID with the scope <code className="break-all">{GMAIL_SCOPE}</code>.
+                {tNode("In Google Workspace Admin → Security → Access and data control → API controls → Manage domain-wide delegation, add the service account's client ID with the scope {scope}.", {
+                  scope: <code className="break-all">{GMAIL_SCOPE}</code>,
+                })}
               </Hint>
               <Hint>
-                Service account:{" "}
+                {t("Service account:")}{" "}
                 {settings.driveServiceAccountEmail
                   ? <strong className="break-all">{settings.driveServiceAccountEmail}</strong>
-                  : "connect Google Drive first, in Settings → Google Drive."}
+                  : t("connect Google Drive first, in Settings → Google Drive.")}
               </Hint>
             </SettingsRow>
           </>

@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@quicksort-sas/ui";
 import { db, errorMessage, isMissingRelationError } from "@quicksort/hr-db";
+import { t, tNode } from "@quicksort/i18n";
 import { EmptyState, PageAlerts, PageHeading, linkButton } from "../../ui";
 import { paged } from "../business-plan/actuals";
 import { loadPayroll } from "../../payslips/client";
@@ -40,15 +41,17 @@ import {
  * payslips, month by month, plus the invoices that need attention whatever
  * their month (overdue, not linked). Rules live in ./rules.ts.
  */
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** Month names start with a capital, as headings and labels (the French dictionary has them lower-case). */
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const MONTHS = [t("Jan"), t("Feb"), t("Mar"), t("Apr"), t("May"), t("Jun"), t("Jul"), t("Aug"), t("Sep"), t("Oct"), t("Nov"), t("Dec")].map(capital);
+const MONTH_NAMES = [t("January"), t("February"), t("March"), t("April"), t("May"), t("June"), t("July"), t("August"), t("September"), t("October"), t("November"), t("December")].map(capital);
 const WINDOW = 12; // months checked, current one included
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CHUNK = 100;
 const GROUPS: { id: CheckGroup; title: string; empty: string }[] = [
-  { id: "cra", title: "CRA & staffing", empty: "Every CRA is filed, complete and matches the staffing." },
-  { id: "invoices", title: "Invoices", empty: "Every consultant-month is invoiced." },
-  { id: "payslips", title: "Payslips", empty: "Every payslip is filed." },
+  { id: "cra", title: t("CRA & staffing"), empty: t("Every CRA is filed, complete and matches the staffing.") },
+  { id: "invoices", title: t("Invoices"), empty: t("Every consultant-month is invoiced.") },
+  { id: "payslips", title: t("Payslips"), empty: t("Every payslip is filed.") },
 ];
 
 const isoToday = () => {
@@ -98,18 +101,18 @@ function fixLink(issue: Issue): { to: string; label: string } | null {
     case "cra_unstaffed_days":
     case "cra_outside_employment":
     case "staffed_no_days":
-      return issue.personId ? { to: `/hr/people/${issue.personId}/cra/${m}`, label: "Open CRA" } : null;
+      return issue.personId ? { to: `/hr/people/${issue.personId}/cra/${m}`, label: t("Open CRA") } : null;
     case "invoice_missing":
     case "invoice_draft":
     case "invoice_cra_changed":
     case "invoice_without_days":
-      return { to: `/sales/invoicing/${m}`, label: "Invoicing" };
+      return { to: `/sales/invoicing/${m}`, label: t("Invoicing") };
     case "payslip_missing":
-      return { to: `/hr/payslips?month=${issue.month}`, label: "Payslips" };
+      return { to: `/hr/payslips?month=${issue.month}`, label: t("Payslips") };
     case "invoice_unassigned":
-      return { to: "/sales/invoicing/unassigned", label: "Link it" };
+      return { to: "/sales/invoicing/unassigned", label: t("Link it") };
     case "invoice_overdue":
-      return { to: "/sales/invoicing/invoices", label: "Invoices" };
+      return { to: "/sales/invoicing/invoices", label: t("Invoices") };
   }
 }
 
@@ -126,7 +129,7 @@ function IssueTable({ issues, label, onOpenInvoice }: { issues: Issue[]; label: 
               className={cn(meta.severity === "error" && "bg-destructive/5", issue.invoiceId && "cursor-pointer")}
               {...(issue.invoiceId && {
                 tabIndex: 0,
-                "aria-label": `Open ${issue.invoiceNumber || "draft invoice"}`,
+                "aria-label": issue.invoiceNumber ? t("Open {number}", { number: issue.invoiceNumber }) : t("Open draft invoice"),
                 // Links and buttons inside the row keep their own behaviour.
                 onClick: (e: MouseEvent) => {
                   if (!(e.target as HTMLElement).closest("a,button")) onOpenInvoice(issue.invoiceId as string);
@@ -153,7 +156,7 @@ function IssueTable({ issues, label, onOpenInvoice }: { issues: Issue[]; label: 
                   {issue.invoiceId && (
                     <button type="button" className="num text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                       onClick={() => onOpenInvoice(issue.invoiceId as string)}>
-                      {issue.invoiceNumber || "Draft"}
+                      {issue.invoiceNumber || t("Draft||invoice")}
                     </button>
                   )}
                 </div>
@@ -162,7 +165,7 @@ function IssueTable({ issues, label, onOpenInvoice }: { issues: Issue[]; label: 
               <TableCell className="align-top">
                 <div className="flex justify-end gap-1.5">
                   {issue.invoiceUrl && (
-                    <a href={issue.invoiceUrl} target="_blank" rel="noreferrer" aria-label="Open the invoice PDF"
+                    <a href={issue.invoiceUrl} target="_blank" rel="noreferrer" aria-label={t("Open the invoice PDF")}
                       className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
                       <ExternalLink className="size-3.5" />
                     </a>
@@ -183,12 +186,12 @@ function IssueTable({ issues, label, onOpenInvoice }: { issues: Issue[]; label: 
 function countLine(issues: Issue[]) {
   const errors = issues.filter((i) => CHECK_META[i.kind].severity === "error").length;
   const warnings = issues.length - errors;
-  if (!issues.length) return <span>Nothing to fix</span>;
+  if (!issues.length) return <span>{t("Nothing to fix")}</span>;
   return (
     <>
-      {errors > 0 && <span className="text-destructive">{errors} to fix</span>}
+      {errors > 0 && <span className="text-destructive">{t("{count} to fix", { count: errors })}</span>}
       {errors > 0 && warnings > 0 && " · "}
-      {warnings > 0 && <span>{warnings} to review</span>}
+      {warnings > 0 && <span>{t("{count} to review", { count: warnings })}</span>}
     </>
   );
 }
@@ -255,19 +258,18 @@ export function Checks() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeading
-        title="Checks"
+        title={t("Checks")}
         action={
           <Button variant="outline" onClick={() => void load()} disabled={loading}>
-            <RefreshCw data-icon="inline-start" className={cn(loading && "animate-spin")} aria-hidden="true" /> Refresh
+            <RefreshCw data-icon="inline-start" className={cn(loading && "animate-spin")} aria-hidden="true" /> {t("Refresh")}
           </Button>
         }
       >
-        What doesn't add up: missing or incomplete CRAs, days off the staffing, consultant-months not invoiced, missing payslips
-        and invoices to chase.
+        {t("What doesn't add up: missing or incomplete CRAs, days off the staffing, consultant-months not invoiced, missing payslips and invoices to chase.")}
       </PageHeading>
       <PageAlerts error={error} />
 
-      <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Month">
+      <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t("Month")}>
         {months.map((m) => {
           const list = byMonth.get(m) ?? [];
           const errors = list.filter((i) => CHECK_META[i.kind].severity === "error").length;
@@ -293,12 +295,12 @@ export function Checks() {
         })}
       </div>
 
-      {!data && loading && <p role="status" className="text-sm text-muted-foreground">Running checks…</p>}
+      {!data && loading && <p role="status" className="text-sm text-muted-foreground">{t("Running checks…")}</p>}
 
       {data && (
         <>
           <p role="status" className="-mt-2 text-sm text-muted-foreground">
-            {monthLabel(month)}{month === current && " (in progress)"} · {countLine(issues)}
+            {month === current ? t("{month} (in progress)", { month: monthLabel(month) }) : monthLabel(month)} · {countLine(issues)}
           </p>
           {GROUPS.map((g) => {
             const list = issues.filter((i) => CHECK_META[i.kind].group === g.id);
@@ -312,31 +314,31 @@ export function Checks() {
                 <CardContent>
                   {list.length
                     ? <IssueTable issues={list} label={`${g.title} · ${monthLabel(month)}`} onOpenInvoice={setInvoiceId} />
-                    : <EmptyState title={month === current && g.id !== "cra" ? "Checked once the month is over" : g.empty} />}
+                    : <EmptyState title={month === current && g.id !== "cra" ? t("Checked once the month is over") : g.empty} />}
                 </CardContent>
               </Card>
             );
           })}
           <Card>
             <CardHeader>
-              <CardTitle>Payment overdue</CardTitle>
-              <CardDescription>Any month · {countLine(overdue)}</CardDescription>
+              <CardTitle>{t("Payment overdue")}</CardTitle>
+              <CardDescription>{tNode("Any month · {count}", { count: countLine(overdue) })}</CardDescription>
             </CardHeader>
             <CardContent>
               {overdue.length
-                ? <IssueTable issues={overdue} label="Payment overdue" onOpenInvoice={setInvoiceId} />
-                : <EmptyState title="No validated invoice is past its due date." />}
+                ? <IssueTable issues={overdue} label={t("Payment overdue")} onOpenInvoice={setInvoiceId} />
+                : <EmptyState title={t("No validated invoice is past its due date.")} />}
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Invoices to link</CardTitle>
-              <CardDescription>Any month · {countLine(unlinked)}</CardDescription>
+              <CardTitle>{t("Invoices to link")}</CardTitle>
+              <CardDescription>{tNode("Any month · {count}", { count: countLine(unlinked) })}</CardDescription>
             </CardHeader>
             <CardContent>
               {unlinked.length
-                ? <IssueTable issues={unlinked} label="Invoices to link" onOpenInvoice={setInvoiceId} />
-                : <EmptyState title="Every invoice is linked to a project, consultant and month." />}
+                ? <IssueTable issues={unlinked} label={t("Invoices to link")} onOpenInvoice={setInvoiceId} />
+                : <EmptyState title={t("Every invoice is linked to a project, consultant and month.")} />}
             </CardContent>
           </Card>
         </>

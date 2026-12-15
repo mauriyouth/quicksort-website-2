@@ -130,6 +130,7 @@ import {
 } from "./ProjectStaffing";
 import { ProjectInvoices } from "./invoicing/ProjectInvoices";
 import { placeContractFolder } from "./contract-folder";
+import { formatDate, formatNumber, t } from "@quicksort/i18n";
 
 /**
  * Projects (sales.md §14 Phase 2) — the delivery continuation of won deals.
@@ -231,18 +232,20 @@ function legacyProjectRedirect(): string | null {
 
 /** Compact date for the timeline column — day + short month. */
 const shortDate = (iso: string) =>
-  new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
+  formatDate(`${iso}T12:00:00`, {
     day: "numeric",
     month: "short",
   });
 
 /** Day count for display: whole days plain, half days with one decimal. */
 const fmtDays = (n: number) =>
-  Number.isInteger(n) ? String(n) : n.toFixed(1);
+  Number.isInteger(n)
+    ? String(n)
+    : formatNumber(n, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** Longer date for the header meta and stat subtitles — day + month + year. */
 const longDate = (iso: string) =>
-  new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
+  formatDate(`${iso}T12:00:00`, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -510,10 +513,10 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
   useEffect(() => {
     document.title =
       editing === null
-        ? "New project · Quicksort Admin"
+        ? `${t("New project")} · Quicksort Admin`
         : editing
           ? `${editing.title} · Quicksort Admin`
-          : "Projects · Quicksort Admin";
+          : `${t("Projects")} · Quicksort Admin`;
   }, [editing]);
 
   // The open page follows the URL: back/forward, header tabs and links
@@ -576,7 +579,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
             id: e.id,
             full_name:
               staffing.people.find((p) => p.id === e.person_id)?.full_name ||
-              "Person",
+              t("Person"),
             start_date: e.start_date,
             status: e.status,
           })),
@@ -853,14 +856,29 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
       // Needs attention: budget exceeded, then per-line cap exceeded.
       let flag: string | null = null;
       if (budgetDays > 0 && consumedDays > budgetDays)
-        flag = `Budget exceeded by ${fmtDays(consumedDays - budgetDays)} days (${usedPct}% of ${fmtDays(budgetDays)} days)`;
+        flag = t("Budget exceeded by {over} days ({pct}% of {budget} days)", {
+          over: fmtDays(consumedDays - budgetDays),
+          pct: usedPct,
+          budget: fmtDays(budgetDays),
+        });
       if (!flag) {
         const over = lineCaps.filter((c) => c.consumed > c.cap);
         if (over.length)
           flag = over
             .map(
               (c) =>
-                `${c.name ? `${c.name} ` : ""}cap exceeded for ${currentYear}: ${fmtDays(c.consumed)} of ${fmtDays(c.cap)} days used`,
+                c.name
+                  ? t("{line} cap exceeded for {year}: {used} of {cap} days used", {
+                      line: c.name,
+                      year: currentYear,
+                      used: fmtDays(c.consumed),
+                      cap: fmtDays(c.cap),
+                    })
+                  : t("Cap exceeded for {year}: {used} of {cap} days used", {
+                      year: currentYear,
+                      used: fmtDays(c.consumed),
+                      cap: fmtDays(c.cap),
+                    }),
             )
             .join(" · ");
       }
@@ -874,7 +892,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
           ])
         : [];
       const rateLabel = !isRegie
-        ? "Forfait"
+        ? t("Forfait")
         : rateChips.length === 1
           ? rateChips[0].name
             ? `${rateChips[0].name} · ${money(rateChips[0].tjm, p.currency)}/j`
@@ -892,7 +910,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
           ? team.length > 1
             ? `${team[0]} +${team.length - 1}`
             : team[0]
-          : "Unassigned",
+          : t("Unassigned"),
         initials: team.length
           ? team[0]
               .split(/\s+/)
@@ -906,7 +924,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
         rateChips,
         metaLine: [
           client?.name,
-          intermediary ? `billed to ${intermediary.name}` : "",
+          intermediary ? t("billed to {name}", { name: intermediary.name }) : "",
           p.type ? typeLabel(ref.types, p.type) : "",
           rateLabel,
         ]
@@ -969,8 +987,8 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
     r.lineCaps.some((c) => c.consumed > c.cap),
   ).length;
   const attentionSub = [
-    overBudgetCount ? `${overBudgetCount} over budget` : "",
-    overCapCount ? `${overCapCount} over annual cap` : "",
+    overBudgetCount ? t("{count} over budget", { count: overBudgetCount }) : "",
+    overCapCount ? t("{count} over annual cap", { count: overCapCount }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1121,7 +1139,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
             status: a.status,
             rationale: `Pricing line renamed to "${to}" on the contract page.`,
           });
-    }, "Project saved.");
+    }, t("Project saved."));
     closeProjectDialog();
   }
 
@@ -1134,8 +1152,11 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
       await placeContractFolder(projectId, archived);
     } catch (e) {
       void load();
+      const reason = e instanceof Error ? e.message : String(e);
       throw new Error(
-        `Project ${archived ? "archived" : "restored"}, but its Drive folder could not be moved: ${e instanceof Error ? e.message : String(e)}`,
+        archived
+          ? t("Project archived, but its Drive folder could not be moved: {reason}", { reason })
+          : t("Project restored, but its Drive folder could not be moved: {reason}", { reason }),
       );
     }
   }
@@ -1158,16 +1179,16 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
     <div className="@container flex flex-col gap-6">
       <PageAlerts error={error || loadError} message={message} />
       {ref.missing && (
-        <PageAlerts error="The admin_settings migration is missing. Apply supabase/migrations/20261007090000_sales_projects_admin_settings.sql; until then, built-in defaults are used." />
+        <PageAlerts error={t("The admin_settings migration is missing. Apply {file}; until then, built-in defaults are used.", { file: "supabase/migrations/20261007090000_sales_projects_admin_settings.sql" })} />
       )}
       <AlertDialog open={!!deleting} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete project "{deleting?.title}"?</AlertDialogTitle>
-            <AlertDialogDescription>The project is removed for good. This can't be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t("Delete project \"{title}\"?", { title: deleting?.title })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("The project is removed for good. This can't be undone.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={busy}
@@ -1183,10 +1204,10 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                     .select("id")
                     .single();
                   if (r.error) throw r.error;
-                }, "Project deleted.");
+                }, t("Project deleted."));
               }}
             >
-              Delete
+              {t("Delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1196,13 +1217,13 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
           <div className="flex flex-col items-start gap-3">
             <Button variant="ghost" size="sm" className="-ml-2" onClick={closeProjectDialog}>
               <ArrowLeft data-icon="inline-start" />
-              Projects
+              {t("Projects")}
             </Button>
             <header className="flex w-full flex-wrap items-start justify-between gap-4">
               <div className="flex min-w-0 flex-col gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <h1 className="m-0 text-3xl font-medium tracking-tight" id="pj-title">
-                    {editing ? "Edit project" : "Create a project"}
+                    {editing ? t("Edit project") : t("Create a project")}
                   </h1>
                   {editing && (
                     <Badge variant="outline" className="h-6 max-w-80 truncate px-2 text-xs normal-case tracking-normal">
@@ -1244,14 +1265,14 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                       if (intermediary)
                         items.push(
                           <span key="intermediary">
-                            {`Billed to ${intermediary.name} (intermediary)`}
+                            {t("Billed to {name} (intermediary)", { name: intermediary.name })}
                           </span>,
                         );
                       items.push(
                         <span key="pricing">
                           {editing.pricing_model === "regie"
-                            ? "Régie"
-                            : "Forfait"}
+                            ? t("Régie")
+                            : t("Forfait")}
                           {` · ${editing.currency}`}
                         </span>,
                       );
@@ -1301,9 +1322,9 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
             }
             onCancel={closeProjectDialog}
             onSubmit={save}
-            onDocumentsChanged={() => setReloadTick((t) => t + 1)}
-            onExtensionsChanged={() => setReloadTick((t) => t + 1)}
-            onStaffingChanged={() => setReloadTick((t) => t + 1)}
+            onDocumentsChanged={() => setReloadTick((n) => n + 1)}
+            onExtensionsChanged={() => setReloadTick((n) => n + 1)}
+            onStaffingChanged={() => setReloadTick((n) => n + 1)}
             staffing={editingStaffing}
             staffingPeople={employees}
             talentPool={talentPool}
@@ -1323,8 +1344,8 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
           />
           <SaveBar
             form="pj-form"
-            status={editing ? undefined : "The project is created once you save"}
-            saveLabel={editing ? "Save changes" : "Create project"}
+            status={editing ? undefined : t("The project is created once you save")}
+            saveLabel={editing ? t("Save changes") : t("Create project")}
             disabled={busy}
             onCancel={closeProjectDialog}
           />
@@ -1333,41 +1354,41 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
       {editing === undefined && (
         <>
           <PageHeading
-            title="Projects"
+            title={t("Projects")}
             action={
               <Button variant="pivot" onClick={() => openProjectPage(null)}>
                 <Plus data-icon="inline-start" />
-                New project
+                {t("New project")}
               </Button>
             }
           >
-            Delivery, consumption and billing across your engagements
+            {t("Delivery, consumption and billing across your engagements")}
           </PageHeading>
-          <Card role="region" aria-label="Summary">
+          <Card role="region" aria-label={t("Summary")}>
             <CardContent>
               <StatGrid className="grid-cols-2 @2xl:grid-cols-3 @6xl:grid-cols-5">
                 <Stat size="sm" {...statLink("all")}>
                   <StatValue className={STAT_VALUE}>{activeCount}</StatValue>
-                  <StatLabel>Active projects</StatLabel>
+                  <StatLabel>{t("Active projects")}</StatLabel>
                   <StatSource>
-                    {staffedCount} staffed · {activeCount - staffedCount} unassigned
+                    {t("{staffed} staffed · {unassigned} unassigned", { staffed: staffedCount, unassigned: activeCount - staffedCount })}
                   </StatSource>
                 </Stat>
                 <Stat size="sm">
                   <StatValue className={STAT_VALUE}><Figure value={money(activeTotal)} /></StatValue>
-                  <StatLabel>Contract value</StatLabel>
-                  <StatSource>Régie + forfait, active contracts</StatSource>
+                  <StatLabel>{t("Contract value")}</StatLabel>
+                  <StatSource>{t("Régie + forfait, active contracts")}</StatSource>
                 </Stat>
                 <Stat size="sm">
                   <StatValue className={STAT_VALUE}>
                     <span className="text-muted-foreground">≈</span>
                     <Figure value={money(consumedTotal)} />
                   </StatValue>
-                  <StatLabel>Consumed to date</StatLabel>
+                  <StatLabel>{t("Consumed to date")}</StatLabel>
                   <StatSource>
                     {trackedRows.length
-                      ? `Tracked on ${trackedRows.filter((r) => r.consumedDays > 0).length} of ${trackedRows.length} régie projects`
-                      : "No régie contracts active"}
+                      ? t("Tracked on {tracked} of {total} régie projects", { tracked: trackedRows.filter((r) => r.consumedDays > 0).length, total: trackedRows.length })
+                      : t("No régie contracts active")}
                   </StatSource>
                 </Stat>
                 <Stat size="sm">
@@ -1381,9 +1402,9 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                       "—"
                     )}
                   </StatValue>
-                  <StatLabel>Billed</StatLabel>
+                  <StatLabel>{t("Billed")}</StatLabel>
                   <StatSource>
-                    {money(invoicedTotal)} of {money(contractTotal)} contract value
+                    {t("{billed} of {total} contract value", { billed: money(invoicedTotal), total: money(contractTotal) })}
                   </StatSource>
                 </Stat>
                 <Stat size="sm" {...statLink("attention")}>
@@ -1395,8 +1416,8 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                   >
                     {attentionRows.length}
                   </StatValue>
-                  <StatLabel>Needs attention</StatLabel>
-                  <StatSource>{attentionSub || "Nothing flagged"}</StatSource>
+                  <StatLabel>{t("Needs attention")}</StatLabel>
+                  <StatSource>{attentionSub || t("Nothing flagged")}</StatSource>
                 </Stat>
               </StatGrid>
             </CardContent>
@@ -1404,7 +1425,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
           <Card
             ref={listRef}
             role="region"
-            aria-label="Project list"
+            aria-label={t("Project list")}
             className="scroll-mt-4 pb-0"
           >
             <CardHeader className="flex flex-col gap-3 @5xl:flex-row @5xl:items-center @5xl:justify-between">
@@ -1415,15 +1436,15 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
               >
                 <TabsList
                   variant="line"
-                  aria-label="Filter projects"
+                  aria-label={t("Filter projects")}
                   className="max-w-full flex-wrap justify-start gap-x-4 gap-y-1 group-data-horizontal/tabs:h-auto"
                 >
                   {(
                     [
-                      ["all", "All", activeCount],
-                      ["attention", "Needs attention", attentionRows.length],
-                      ["ending", "Ending in 30 days", endingSoon],
-                      ["archived", "Archived", archivedCount],
+                      ["all", t("All"), activeCount],
+                      ["attention", t("Needs attention"), attentionRows.length],
+                      ["ending", t("Ending in 30 days"), endingSoon],
+                      ["archived", t("Archived"), archivedCount],
                     ] as [ProjectsTab, string, number][]
                   ).map(([id, label, count]) => (
                     <TabsTrigger key={id} value={id} className="gap-1.5 py-2">
@@ -1442,8 +1463,8 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                   </InputGroupAddon>
                   <InputGroupInput
                     type="search"
-                    aria-label="Search projects"
-                    placeholder="Search code, consultant, client"
+                    aria-label={t("Search projects")}
+                    placeholder={t("Search code, consultant, client")}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
@@ -1451,8 +1472,8 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                 <Button
                   variant="outline"
                   size="icon"
-                  aria-label="Refresh"
-                  title="Refresh"
+                  aria-label={t("Refresh")}
+                  title={t("Refresh")}
                   disabled={loading}
                   onClick={() => void load()}
                 >
@@ -1466,30 +1487,30 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                   <EmptyState
                     title={
                       projects.length
-                        ? "No projects match this view."
-                        : "No projects yet"
+                        ? t("No projects match this view.")
+                        : t("No projects yet")
                     }
                   >
                     {projects.length
                       ? undefined
-                      : "Convert a won deal from the pipeline, or create a project manually."}
+                      : t("Convert a won deal from the pipeline, or create a project manually.")}
                   </EmptyState>
                 </div>
               ) : (
-                <Table aria-label="Projects">
+                <Table aria-label={t("Projects")}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="pl-(--card-spacing)!">Project</TableHead>
-                      <TableHead>Timeline</TableHead>
+                      <TableHead className="pl-(--card-spacing)!">{t("Project")}</TableHead>
+                      <TableHead>{t("Timeline")}</TableHead>
                       <TableHead>
-                        Consumption
+                        {t("Consumption")}
                         <span className="hidden normal-case tracking-normal text-faint @5xl:inline">
-                          {" "}· bar = days used, tick = time elapsed
+                          {" "}· {t("bar = days used, tick = time elapsed")}
                         </span>
                       </TableHead>
-                      <TableHead>Status</TableHead>
+                      <TableHead>{t("Status")}</TableHead>
                       <TableHead className="w-12 pr-(--card-spacing)!">
-                        <span className="sr-only">Actions</span>
+                        <span className="sr-only">{t("Actions")}</span>
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -1563,7 +1584,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                     <span className="num text-[13px] whitespace-nowrap">{`${shortDate(p.start_date)} → ${shortDate(r.effEnd)}`}</span>
                                     {r.extended && (
-                                      <Badge variant="outline">extended</Badge>
+                                      <Badge variant="outline">{t("extended")}</Badge>
                                     )}
                                     {r.daysLeft !== null && (
                                       <span
@@ -1573,8 +1594,8 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                         )}
                                       >
                                         {ended
-                                          ? `Ended ${Math.abs(r.daysLeft)}d ago`
-                                          : `${r.daysLeft}d left`}
+                                          ? t("Ended {count}d ago", { count: Math.abs(r.daysLeft) })
+                                          : t("{count}d left", { count: r.daysLeft })}
                                       </span>
                                     )}
                                   </div>
@@ -1582,7 +1603,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                     <div
                                       className="h-1 w-full overflow-hidden rounded-full bg-border"
                                       role="progressbar"
-                                      aria-label="Contract time elapsed"
+                                      aria-label={t("Contract time elapsed")}
                                       aria-valuenow={r.timePct}
                                       aria-valuemin={0}
                                       aria-valuemax={100}
@@ -1597,8 +1618,8 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                               ) : (
                                 <span className="text-[13px] text-muted-foreground">
                                   {p.start_date
-                                    ? `Starts ${shortDate(p.start_date)}`
-                                    : "No dates"}
+                                    ? t("Starts {date}", { date: shortDate(p.start_date) })
+                                    : t("No dates")}
                                 </span>
                               )}
                             </TableCell>
@@ -1623,7 +1644,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                     <div
                                       className="relative h-1.5 w-full rounded-full bg-border"
                                       role="progressbar"
-                                      aria-label="Contract days consumed"
+                                      aria-label={t("Contract days consumed")}
                                       aria-valuenow={Math.min(r.usedPct, 100)}
                                       aria-valuemin={0}
                                       aria-valuemax={100}
@@ -1652,9 +1673,9 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                       <span className="text-muted-foreground">
                                         {r.isRegie
                                           ? r.consumedDays > 0
-                                            ? `${fmtDays(r.consumedDays)} logged · set a day budget`
-                                            : "No days logged yet"
-                                          : "Forfait, no day budget"}
+                                            ? t("{days} logged · set a day budget", { days: fmtDays(r.consumedDays) })
+                                            : t("No days logged yet")
+                                          : t("Forfait, no day budget")}
                                       </span>
                                       <span className="num">
                                         <span className="text-muted-foreground">
@@ -1679,9 +1700,9 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                         : "text-muted-foreground",
                                     )}
                                   >
-                                    {currentYear}
-                                    {c.name ? ` ${c.name}` : ""} cap:{" "}
-                                    {fmtDays(c.consumed)} / {fmtDays(c.cap)} days
+                                    {c.name
+                                      ? t("{year} {line} cap: {used} / {cap} days", { year: currentYear, line: c.name, used: fmtDays(c.consumed), cap: fmtDays(c.cap) })
+                                      : t("{year} cap: {used} / {cap} days", { year: currentYear, used: fmtDays(c.consumed), cap: fmtDays(c.cap) })}
                                   </div>
                                 ))}
                               </div>
@@ -1711,7 +1732,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                     <Button
                                       variant="ghost"
                                       size="icon-sm"
-                                      aria-label={`More actions for ${p.title}`}
+                                      aria-label={t("More actions for {title}", { title: p.title })}
                                     />
                                   }
                                 >
@@ -1723,7 +1744,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                     onClick={() => openProjectPage(p)}
                                   >
                                     <Pencil />
-                                    Edit
+                                    {t("Edit")}
                                   </DropdownMenuItem>
                                   {r.meta.is_terminal
                                     ? defaultStatus &&
@@ -1734,12 +1755,12 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                             setStatus(
                                               p,
                                               defaultStatus.key,
-                                              "Project restored.",
+                                              t("Project restored."),
                                             )
                                           }
                                         >
                                           <ArchiveRestore />
-                                          Restore
+                                          {t("Restore")}
                                         </DropdownMenuItem>
                                       )
                                     : terminalStatus &&
@@ -1750,12 +1771,12 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                             setStatus(
                                               p,
                                               terminalStatus.key,
-                                              "Project archived.",
+                                              t("Project archived."),
                                             )
                                           }
                                         >
                                           <Archive />
-                                          Archive
+                                          {t("Archive")}
                                         </DropdownMenuItem>
                                       )}
                                   <DropdownMenuSeparator />
@@ -1765,7 +1786,7 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
                                     onClick={() => setDeleting(p)}
                                   >
                                     <Trash2 />
-                                    Delete
+                                    {t("Delete")}
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
                               </DropdownMenu>
@@ -1793,9 +1814,9 @@ export function Projects({ actorEmail }: { actorEmail: string }) {
             </CardContent>
             <CardFooter className="flex flex-wrap justify-between gap-2 py-3 text-xs text-muted-foreground">
               <span>
-                Showing {visible.length} of {rows.length} projects
+                {t("Showing {shown} of {total} projects", { shown: visible.length, total: rows.length })}
               </span>
-              <span className="truncate">Account owner · {actorEmail}</span>
+              <span className="truncate">{t("Account owner")} · {actorEmail}</span>
             </CardFooter>
           </Card>
         </>
@@ -1965,20 +1986,20 @@ function ProjectStatsStrip({
   }
   const progress = timelineProgress({ ...project, end_date: effEnd });
   return (
-    <Card role="region" aria-label="Project figures">
+    <Card role="region" aria-label={t("Project figures")}>
       <CardContent>
         <StatGrid className="grid-cols-2 @2xl:grid-cols-3 @6xl:grid-cols-6">
           <Stat size="sm">
             <StatValue className={STAT_VALUE}>
               <Figure value={money(cappedTotal, project.currency)} />
             </StatValue>
-            <StatLabel>Contract value</StatLabel>
+            <StatLabel>{t("Contract value")}</StatLabel>
             <StatSource>
               {isRegie
-                ? `${fmtDays(budgetCapped)} billable days`
-                : "Forfait"}
-              {extAmount > 0 ? " · incl. extensions" : ""}
-              {capped ? " · capped by annual caps" : ""}
+                ? t("{days} billable days", { days: fmtDays(budgetCapped) })
+                : t("Forfait")}
+              {extAmount > 0 ? ` · ${t("incl. extensions")}` : ""}
+              {capped ? ` · ${t("capped by annual caps")}` : ""}
             </StatSource>
           </Stat>
           {staffed && (
@@ -1987,10 +2008,9 @@ function ProjectStatsStrip({
                 {staffed.pct}
                 <StatUnit>%</StatUnit>
               </StatValue>
-              <StatLabel>Staffed</StatLabel>
+              <StatLabel>{t("Staffed")}</StatLabel>
               <StatSource>
-                {fmtDays(staffed.staffedDays)} of {fmtDays(staffed.days)} days
-                have someone on them
+                {t("{staffed} of {total} days have someone on them", { staffed: fmtDays(staffed.staffedDays), total: fmtDays(staffed.days) })}
               </StatSource>
             </Stat>
           )}
@@ -2001,15 +2021,15 @@ function ProjectStatsStrip({
               ) : (
                 <>
                   {fmtDays(craDays)}
-                  <StatUnit>days</StatUnit>
+                  <StatUnit>{t("days")}</StatUnit>
                 </>
               )}
             </StatValue>
-            <StatLabel>Consumed (CRA)</StatLabel>
+            <StatLabel>{t("Consumed (CRA)")}</StatLabel>
             <StatSource>
               {budgetCapped > 0
-                ? `${fmtDays(effDays)} of ${fmtDays(budgetCapped)} days · ${pct}%`
-                : "from CRA timesheets"}
+                ? t("{used} of {total} days · {pct}%", { used: fmtDays(effDays), total: fmtDays(budgetCapped), pct })
+                : t("from CRA timesheets")}
             </StatSource>
           </Stat>
           {billedHt !== null && (
@@ -2017,11 +2037,11 @@ function ProjectStatsStrip({
               <StatValue className={STAT_VALUE}>
                 <Figure value={money(billedHt, project.currency)} />
               </StatValue>
-              <StatLabel>Billed</StatLabel>
+              <StatLabel>{t("Billed")}</StatLabel>
               <StatSource>
                 {cappedTotal > 0
-                  ? `${Math.round((billedHt / cappedTotal) * 100)}% of contract value`
-                  : "Finalized and paid invoices, HT"}
+                  ? t("{pct}% of contract value", { pct: Math.round((billedHt / cappedTotal) * 100) })
+                  : t("Finalized and paid invoices, HT")}
               </StatSource>
             </Stat>
           )}
@@ -2033,31 +2053,31 @@ function ProjectStatsStrip({
                 "—"
               )}
             </StatValue>
-            <StatLabel>Remaining</StatLabel>
+            <StatLabel>{t("Remaining")}</StatLabel>
             <StatSource>
               {budgetCapped > 0
-                ? `${fmtDays(budgetCapped - effDays)} days left to deliver`
-                : "Fixed price"}
+                ? t("{days} days left to deliver", { days: fmtDays(budgetCapped - effDays) })
+                : t("Fixed price")}
             </StatSource>
           </Stat>
           <Stat size="sm">
             <StatValue className={STAT_VALUE}>
               {progress ? (
                 progress.left < 0 ? (
-                  "Ended"
+                  t("Ended")
                 ) : (
                   <>
                     {progress.left}
-                    <StatUnit>days</StatUnit>
+                    <StatUnit>{t("days")}</StatUnit>
                   </>
                 )
               ) : (
                 "—"
               )}
             </StatValue>
-            <StatLabel>Time left</StatLabel>
+            <StatLabel>{t("Time left")}</StatLabel>
             <StatSource>
-              {effEnd ? `Ends ${longDate(effEnd)}` : "No end date"}
+              {effEnd ? t("Ends {date}", { date: longDate(effEnd) }) : t("No end date")}
             </StatSource>
           </Stat>
         </StatGrid>
@@ -2332,7 +2352,7 @@ function ProjectForm({
           <CardContent>
             <Field className="max-w-xl">
               <FieldLabel htmlFor="pj-opportunity">
-                Convert a won deal (optional)
+                {t("Convert a won deal (optional)")}
               </FieldLabel>
               <NativeSelect
                 id="pj-opportunity"
@@ -2351,12 +2371,12 @@ function ProjectForm({
                   }
                 }}
               >
-                <NativeSelectOption value="">Create manually</NativeSelectOption>
+                <NativeSelectOption value="">{t("Create manually")}</NativeSelectOption>
                 {convertible.map((o) => (
                   <NativeSelectOption key={o.id} value={o.id}>
                     {o.title},{" "}
                     {clients.find((c) => c.id === o.client_id)?.name ||
-                      "Client"}
+                      t("Client")}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
@@ -2374,15 +2394,15 @@ function ProjectForm({
         <div className="@container flex min-w-0 flex-col gap-4">
           <Card>
             <CardHeader>
-              <SectionTitle>General</SectionTitle>
+              <SectionTitle>{t("General")}</SectionTitle>
               <CardDescription>
-                Who the project is for and who owns it.
+                {t("Who the project is for and who owns it.")}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-5">
               <div className="grid gap-5 @2xl:grid-cols-2">
                 <Field className="@2xl:col-span-2">
-                  <FieldLabel htmlFor="pj-title-input">Project title</FieldLabel>
+                  <FieldLabel htmlFor="pj-title-input">{t("Project title")}</FieldLabel>
                   <Input
                     id="pj-title-input"
                     name="title"
@@ -2391,12 +2411,11 @@ function ProjectForm({
                     maxLength={200}
                   />
                   <FieldDescription>
-                    Same as the code: give it a readable name, e.g. "Credit
-                    Chain · AI squad"
+                    {t("Same as the code: give it a readable name, e.g. \"Credit Chain · AI squad\"")}
                   </FieldDescription>
                 </Field>
                 <Field>
-                  <FieldLabel>Client</FieldLabel>
+                  <FieldLabel>{t("Client")}</FieldLabel>
                   <ClientPicker
                     clients={clients}
                     value={clientId}
@@ -2410,8 +2429,8 @@ function ProjectForm({
                 </Field>
                 <Field>
                   <FieldLabel>
-                    Intermediary
-                    <span className="font-normal text-muted-foreground">(optional)</span>
+                    {t("Intermediary")}
+                    <span className="font-normal text-muted-foreground">{t("(optional)")}</span>
                   </FieldLabel>
                   <ClientPicker
                     clients={clients.filter((c) => c.id !== clientId)}
@@ -2421,12 +2440,12 @@ function ProjectForm({
                   />
                   <FieldDescription>
                     {intermediaryId
-                      ? `Billed to ${clients.find((c) => c.id === intermediaryId)?.name || "the intermediary"}: the main client isn't invoiced.`
-                      : "No intermediary: the main client is billed directly."}
+                      ? t("Billed to {name}: the main client isn't invoiced.", { name: clients.find((c) => c.id === intermediaryId)?.name || t("the intermediary") })
+                      : t("No intermediary: the main client is billed directly.")}
                   </FieldDescription>
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="pj-status">Status</FieldLabel>
+                  <FieldLabel htmlFor="pj-status">{t("Status")}</FieldLabel>
                   <NativeSelect
                     id="pj-status"
                     name="status"
@@ -2438,13 +2457,13 @@ function ProjectForm({
                     {statuses.map((s) => (
                       <NativeSelectOption key={s.key} value={s.key}>
                         {s.label}
-                        {s.is_default ? " (default)" : ""}
+                        {s.is_default ? ` ${t("(default)")}` : ""}
                       </NativeSelectOption>
                     ))}
                   </NativeSelect>
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="pj-owner">Owner</FieldLabel>
+                  <FieldLabel htmlFor="pj-owner">{t("Owner")}</FieldLabel>
                   <InputGroup>
                     <InputGroupAddon>
                       <span
@@ -2470,15 +2489,14 @@ function ProjectForm({
 
           <Card>
             <CardHeader>
-              <SectionTitle>Contract</SectionTitle>
+              <SectionTitle>{t("Contract")}</SectionTitle>
               <CardDescription>
-                The initial contract window and its pricing. Renewals
-                continue as extensions below.
+                {t("The initial contract window and its pricing. Renewals continue as extensions below.")}
               </CardDescription>
               {contractDays > 0 && (
                 <CardAction>
                   <Badge variant="secondary" className="h-6 px-2 text-xs normal-case tracking-normal">
-                    {contractDays} working days
+                    {t("{count} working days", { count: contractDays })}
                   </Badge>
                 </CardAction>
               )}
@@ -2496,29 +2514,29 @@ function ProjectForm({
                   >
                     1
                   </span>
-                  <span className="font-medium">Initial contract</span>
+                  <span className="font-medium">{t("Initial contract")}</span>
                   {startDate && (
                     <span className="text-muted-foreground">
-                      From {shortDate(startDate)}
+                      {t("From {date}", { date: shortDate(startDate) })}
                     </span>
                   )}
                 </div>
 
                 <div className="grid gap-4 @lg:grid-cols-2">
                   <Field>
-                    <FieldLabel>Start date</FieldLabel>
+                    <FieldLabel>{t("Start date")}</FieldLabel>
                     <DateField
                       name="start_date"
-                      aria-label="Start date"
+                      aria-label={t("Start date")}
                       defaultValue={editing?.start_date || ""}
                       onChange={(value) => setStartDate(value)}
                     />
                   </Field>
                   <Field>
-                    <FieldLabel>End date</FieldLabel>
+                    <FieldLabel>{t("End date")}</FieldLabel>
                     <DateField
                       name="end_date"
-                      aria-label="End date"
+                      aria-label={t("End date")}
                       value={endDate}
                       onChange={(value) => setEndDate(value)}
                     />
@@ -2526,7 +2544,7 @@ function ProjectForm({
                 </div>
                 {pricingModel === "regie" && openDays > 0 && daysDiffer && (
                   <p className="m-0 flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
-                    The profile windows don't match the contract end date.
+                    {t("The profile windows don't match the contract end date.")}
                     <Button
                       type="button"
                       variant="link"
@@ -2534,7 +2552,7 @@ function ProjectForm({
                       className="h-auto px-0 text-[13px]"
                       onClick={() => setProfile(0, { end_date: endDate })}
                     >
-                      Run the first profile to {longDate(endDate)}
+                      {t("Run the first profile to {date}", { date: longDate(endDate) })}
                     </Button>
                   </p>
                 )}
@@ -2543,7 +2561,7 @@ function ProjectForm({
                     <div
                       className="relative h-1 rounded-full bg-border"
                       role="progressbar"
-                      aria-label="Contract window elapsed"
+                      aria-label={t("Contract window elapsed")}
                       aria-valuenow={timeline.pct}
                       aria-valuemin={0}
                       aria-valuemax={100}
@@ -2560,7 +2578,7 @@ function ProjectForm({
                     <div className="num flex items-baseline justify-between gap-3 text-xs text-muted-foreground">
                       <span className="whitespace-nowrap">{shortDate(startDate)}</span>
                       <span className="text-center text-foreground/80">
-                        Today · {timeline.pct}% of the window elapsed
+                        {t("Today · {pct}% of the window elapsed", { pct: timeline.pct })}
                       </span>
                       <span className="whitespace-nowrap">{shortDate(endDate)}</span>
                     </div>
@@ -2569,17 +2587,17 @@ function ProjectForm({
 
                 <div className="grid gap-4 @lg:grid-cols-2">
                   <Field>
-                    <FieldLabel>Pricing model</FieldLabel>
+                    <FieldLabel>{t("Pricing model")}</FieldLabel>
                     <ToggleGroup
-                      aria-label="Pricing model"
+                      aria-label={t("Pricing model")}
                       className="w-full *:flex-1"
                       value={[pricingModel]}
                       onValueChange={(v) => {
                         if (v[0]) setPricingModel(v[0] as string);
                       }}
                     >
-                      <ToggleGroupItem value="regie">Régie</ToggleGroupItem>
-                      <ToggleGroupItem value="forfait">Forfait</ToggleGroupItem>
+                      <ToggleGroupItem value="regie">{t("Régie")}</ToggleGroupItem>
+                      <ToggleGroupItem value="forfait">{t("Forfait")}</ToggleGroupItem>
                     </ToggleGroup>
                     <input
                       type="hidden"
@@ -2588,7 +2606,7 @@ function ProjectForm({
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="pj-currency">Currency</FieldLabel>
+                    <FieldLabel htmlFor="pj-currency">{t("Currency")}</FieldLabel>
                     <NativeSelect
                       id="pj-currency"
                       name="currency"
@@ -2596,15 +2614,15 @@ function ProjectForm({
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
                     >
-                      <NativeSelectOption value="EUR">EUR (Euro)</NativeSelectOption>
-                      <NativeSelectOption value="SAR">SAR (Saudi riyal)</NativeSelectOption>
-                      <NativeSelectOption value="USD">USD (US dollar)</NativeSelectOption>
+                      <NativeSelectOption value="EUR">{t("EUR (Euro)")}</NativeSelectOption>
+                      <NativeSelectOption value="SAR">{t("SAR (Saudi riyal)")}</NativeSelectOption>
+                      <NativeSelectOption value="USD">{t("USD (US dollar)")}</NativeSelectOption>
                     </NativeSelect>
                   </Field>
                 </div>
                 {pricingModel === "forfait" && (
                   <Field className="max-w-xs">
-                    <FieldLabel htmlFor="pj-fixed-price">Forfait</FieldLabel>
+                    <FieldLabel htmlFor="pj-fixed-price">{t("Forfait")}</FieldLabel>
                     <InputGroup>
                       <InputGroupInput
                         id="pj-fixed-price"
@@ -2662,11 +2680,11 @@ function ProjectForm({
                         >
                           <div className="grid grid-cols-1 items-start gap-3 p-3.5 @xs:grid-cols-2 @2xl:grid-cols-[minmax(0,1.1fr)_minmax(7.5rem,1fr)_minmax(10rem,1.1fr)_minmax(7.25rem,0.7fr)_auto_auto]">
                             <Field className="gap-2 @xs:col-span-2 @2xl:col-span-1">
-                              <FieldLabel htmlFor={`pj-line-${i}-name`}>Profile</FieldLabel>
+                              <FieldLabel htmlFor={`pj-line-${i}-name`}>{t("Profile")}</FieldLabel>
                               <Input
                                 id={`pj-line-${i}-name`}
-                                aria-label={`Profile ${i + 1} name`}
-                                placeholder="Name this profile, e.g. Data Engineer"
+                                aria-label={t("Profile {n} name", { n: i + 1 })}
+                                placeholder={t("Name this profile, e.g. Data Engineer")}
                                 value={profile.name}
                                 maxLength={100}
                                 onChange={(e) =>
@@ -2675,11 +2693,11 @@ function ProjectForm({
                               />
                             </Field>
                             <Field className="gap-2">
-                              <FieldLabel htmlFor={`pj-line-${i}-rate`}>Daily rate</FieldLabel>
+                              <FieldLabel htmlFor={`pj-line-${i}-rate`}>{t("Daily rate")}</FieldLabel>
                               <InputGroup>
                                 <InputGroupInput
                                   id={`pj-line-${i}-rate`}
-                                  aria-label={`Profile ${i + 1} daily rate`}
+                                  aria-label={t("Profile {n} daily rate", { n: i + 1 })}
                                   type="number"
                                   min="0"
                                   step="0.01"
@@ -2692,15 +2710,15 @@ function ProjectForm({
                                 />
                                 <InputGroupAddon align="inline-end">
                                   <InputGroupText className="text-xs whitespace-nowrap">
-                                    {currencySymbol} / day
+                                    {t("{currency} / day", { currency: currencySymbol })}
                                   </InputGroupText>
                                 </InputGroupAddon>
                               </InputGroup>
                             </Field>
                             <Field className="gap-2">
-                              <FieldLabel>End date</FieldLabel>
+                              <FieldLabel>{t("End date")}</FieldLabel>
                               <DateField
-                                aria-label={`Profile ${i + 1} end date`}
+                                aria-label={t("Profile {n} end date", { n: i + 1 })}
                                 value={profile.end_date}
                                 min={startDate || undefined}
                                 max={endDate || undefined}
@@ -2710,34 +2728,34 @@ function ProjectForm({
                               />
                             </Field>
                             <Field className="gap-2">
-                              <FieldLabel htmlFor={`pj-line-${i}-cap`}>Cap / year</FieldLabel>
+                              <FieldLabel htmlFor={`pj-line-${i}-cap`}>{t("Cap / year")}</FieldLabel>
                               <Input
                                 id={`pj-line-${i}-cap`}
-                                aria-label={`Profile ${i + 1} yearly billable cap`}
+                                aria-label={t("Profile {n} yearly billable cap", { n: i + 1 })}
                                 type="number"
                                 min="0"
                                 step="1"
                                 className="num"
                                 value={profile.cap}
-                                placeholder="e.g. 210"
+                                placeholder={t("e.g. 210")}
                                 onChange={(e) =>
                                   setProfile(i, { cap: e.target.value })
                                 }
                               />
                               {capThisYear !== null && (
                                 <span className="num -mt-1 text-[11px] whitespace-nowrap text-muted-foreground">
-                                  ≈ {fmtDays(capThisYear)} d in {currentYear}
+                                  ≈ {t("{days} d in {year}", { days: fmtDays(capThisYear), year: currentYear })}
                                 </span>
                               )}
                             </Field>
                             <Field className="gap-2">
-                              <span className="text-sm leading-none font-medium @2xl:text-right">Subtotal</span>
+                              <span className="text-sm leading-none font-medium @2xl:text-right">{t("Subtotal")}</span>
                               <span
                                 className="num flex h-10 items-center text-sm font-medium whitespace-nowrap @2xl:justify-end"
                                 title={
                                   billableDays < days
-                                    ? `${fmtDays(billableDays)} billable of ${days} working days (annual cap)`
-                                    : `${days} working days`
+                                    ? t("{billable} billable of {days} working days (annual cap)", { billable: fmtDays(billableDays), days })
+                                    : t("{count} working days", { count: days })
                                 }
                               >
                                 {money(cleaned.tjm * billableDays, currency)}
@@ -2749,11 +2767,11 @@ function ProjectForm({
                                 variant="ghost"
                                 size="icon-sm"
                                 className="text-muted-foreground hover:text-destructive"
-                                aria-label={`Remove profile ${i + 1}`}
+                                aria-label={t("Remove profile {n}", { n: i + 1 })}
                                 title={
                                   profiles.length <= 1
-                                    ? "A régie project needs at least one profile"
-                                    : "Remove profile"
+                                    ? t("A régie project needs at least one profile")
+                                    : t("Remove profile")
                                 }
                                 disabled={profiles.length <= 1}
                                 onClick={() => removeProfile(i)}
@@ -2767,20 +2785,20 @@ function ProjectForm({
                               own end date — a read-out of the window the
                               fields above define. */}
                           <div className="num flex flex-wrap items-center gap-x-3.5 gap-y-2 px-3.5 pb-3 text-[13px]">
-                            <span className="text-muted-foreground">Billed</span>
+                            <span className="text-muted-foreground">{t("Billed")}</span>
                             <span>
                               {startDate ? shortDate(startDate) : "—"} →{" "}
                               {cleaned.end_date ? shortDate(cleaned.end_date) : "—"}
                             </span>
                             <span className="text-muted-foreground">
-                              {fmtDays(days)} working days ×{" "}
+                              {t("{count} working days", { count: fmtDays(days) })} ×{" "}
                               {money(cleaned.tjm, currency)}
                             </span>
                             {!!cleaned.end_date &&
                               !!endDate &&
                               cleaned.end_date === endDate && (
                                 <Badge variant="secondary" className="normal-case tracking-normal">
-                                  Same as contract
+                                  {t("Same as contract")}
                                 </Badge>
                               )}
                           </div>
@@ -2804,7 +2822,7 @@ function ProjectForm({
                               </div>
                             ) : cleaned.name ? (
                               <p className="m-0 border-t border-border bg-muted/40 px-3.5 py-3 text-[13px] text-muted-foreground">
-                                Save changes to staff this line.
+                                {t("Save changes to staff this line.")}
                               </p>
                             ) : null)}
                         </div>
@@ -2837,7 +2855,7 @@ function ProjectForm({
                         onClick={addProfile}
                       >
                         <Plus data-icon="inline-start" />
-                        Add profile
+                        {t("Add profile")}
                       </Button>
                       <EstimatedValue amount={money(regieTotal, currency)} />
                     </div>
@@ -2901,9 +2919,9 @@ function ProjectForm({
 
           <Card>
             <CardHeader>
-              <SectionTitle>Notes</SectionTitle>
+              <SectionTitle>{t("Notes")}</SectionTitle>
               <CardDescription>
-                Scope, team, renewal terms: anything the next person needs.
+                {t("Scope, team, renewal terms: anything the next person needs.")}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -2912,8 +2930,8 @@ function ProjectForm({
                 className="min-h-32"
                 defaultValue={editing?.notes}
                 maxLength={5000}
-                placeholder="Scope, team, renewal terms…"
-                aria-label="Notes"
+                placeholder={t("Scope, team, renewal terms…")}
+                aria-label={t("Notes")}
               />
             </CardContent>
           </Card>
@@ -2929,11 +2947,11 @@ function ProjectForm({
                   .map((a) => ({
                     employeeId: a.employee_id,
                     name:
-                      personNameByEmployee.get(a.employee_id) || "Person",
+                      personNameByEmployee.get(a.employee_id) || t("Person"),
                     line: a.pricing_line,
                     alloc: a.allocation_pct,
                     period: `${shortDate(a.start_date)} → ${
-                      a.end_date ? shortDate(a.end_date) : "open"
+                      a.end_date ? shortDate(a.end_date) : t("open||no end date")
                     }`,
                     status: a.status,
                   }))
@@ -2946,26 +2964,26 @@ function ProjectForm({
             )}
             <Card size="sm">
               <CardHeader>
-                <SectionTitle>Consumption (CRA)</SectionTitle>
+                <SectionTitle>{t("Consumption (CRA)")}</SectionTitle>
                 <CardAction>
                   <a
                     className="text-[13px] whitespace-nowrap text-muted-foreground underline underline-offset-4 hover:text-foreground"
                     href="/hr/people"
                   >
-                    Timesheets →
+                    {t("Timesheets")} →
                   </a>
                 </CardAction>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1">
                   <span className="text-[13px] text-muted-foreground">
-                    Value billed / Estimated value
+                    {t("Value billed / Estimated value")}
                   </span>
                   <p className="num m-0 flex flex-wrap items-baseline gap-1.5">
                     <strong className="text-[26px] leading-tight font-medium tracking-[-0.03em]">
                       {consumptionBudget > 0
                         ? money(consumedValue, currency)
-                        : `${fmtDays(consumedDays)} days`}
+                        : t("{count} days", { count: fmtDays(consumedDays) })}
                     </strong>
                     {consumptionBudget > 0 && (
                       <span className="text-sm text-muted-foreground">
@@ -2978,34 +2996,33 @@ function ProjectForm({
                   <>
                     <Meter
                       pct={consumePct}
-                      label="Contract days consumed"
+                      label={t("Contract days consumed")}
                       over={consumePct > 100}
                     />
                     <div className="num flex flex-wrap items-baseline justify-between gap-2 text-xs text-muted-foreground">
                       <span className="whitespace-nowrap">
-                        {consumePct}% billed · {fmtDays(consumedDays)} of{" "}
-                        {fmtDays(consumptionBudget)} days
+                        {t("{pct}% billed · {used} of {total} days", { pct: consumePct, used: fmtDays(consumedDays), total: fmtDays(consumptionBudget) })}
                       </span>
                       <span className="whitespace-nowrap">
-                        {money(
-                          Math.max(consumptionAmount - consumedValue, 0),
-                          currency,
-                        )}{" "}
-                        to go
+                        {t("{amount} to go", {
+                          amount: money(
+                            Math.max(consumptionAmount - consumedValue, 0),
+                            currency,
+                          ),
+                        })}
                       </span>
                     </div>
                   </>
                 )}
                 {consumedDays === 0 && (
                   <p className="m-0 text-[13px] text-muted-foreground">
-                    No client-project days recorded on this project yet. The
-                    bar fills as employees save their CRA.
+                    {t("No client-project days recorded on this project yet. The bar fills as employees save their CRA.")}
                   </p>
                 )}
                 {savedLineCaps.length > 0 && (
                   <div className="flex flex-col gap-1.5 border-t border-border pt-3">
                     <span className="text-[13px] text-muted-foreground">
-                      {currentYear} billable caps (per profile)
+                      {t("{year} billable caps (per profile)", { year: currentYear })}
                     </span>
                     {savedLineCaps.map((c) => (
                       <p
@@ -3018,16 +3035,15 @@ function ProjectForm({
                             c.consumed > c.cap && "text-destructive",
                           )}
                         >
-                          {c.name || "Unnamed profile"}:{" "}
-                          {fmtDays(c.consumed)} days
+                          {c.name || t("Unnamed profile")}:{" "}
+                          {t("{count} days", { count: fmtDays(c.consumed) })}
                         </strong>
-                        <span className="text-muted-foreground">/ {fmtDays(c.cap)} days</span>
+                        <span className="text-muted-foreground">/ {t("{count} days", { count: fmtDays(c.cap) })}</span>
                       </p>
                     ))}
                     {savedLineCaps.some((c) => c.consumed > c.cap) && (
                       <p className="m-0 text-[13px] text-destructive">
-                        A profile's annual cap is exceeded; the project is
-                        flagged in the list.
+                        {t("A profile's annual cap is exceeded; the project is flagged in the list.")}
                       </p>
                     )}
                   </div>
@@ -3038,10 +3054,10 @@ function ProjectForm({
               <CardContent>
                 <DocumentsPanel
                   owner={{ kind: "project", id: editing.id }}
-                  title="Contract documents"
+                  title={t("Contract documents")}
                   extensions={signedExtensions.map((x) => ({
                     id: x.id,
-                    label: x.label || (x.start_date ? `Extension from ${formatDay(x.start_date)}` : "Extension"),
+                    label: x.label || (x.start_date ? t("Extension from {date}", { date: formatDay(x.start_date) }) : t("Extension")),
                   }))}
                   onChanged={onDocumentsChanged}
                 />
@@ -3058,7 +3074,7 @@ function ProjectForm({
 function EstimatedValue({ amount }: { amount: string }) {
   return (
     <span className="inline-flex items-baseline gap-2.5">
-      <span className="text-[13px] text-muted-foreground">Estimated value</span>
+      <span className="text-[13px] text-muted-foreground">{t("Estimated value")}</span>
       <span className="num text-xl font-medium tracking-[-0.02em] whitespace-nowrap">
         {amount}
       </span>

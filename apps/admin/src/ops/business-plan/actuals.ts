@@ -26,6 +26,7 @@
  * - Salaried cost = monthly salary × CJM multiplier (employer-cost proxy).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { t } from "@quicksort/i18n";
 import type { Assignment, Employee, Salary, StaffingProject } from "../../hr/domain.ts";
 import { storedPricingLines, openDaysBetween } from "../../sales/pricing-lines.ts";
 import { workingDaysBetween } from "./calendar.ts";
@@ -391,7 +392,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
 
   const nameOf = new Map((src.people ?? []).map((p) => [p.id, p.full_name]));
   const displayName = (e: Employee) =>
-    nameOf.get(e.person_id) || [e.role, e.matricule].filter(Boolean).join(" · ") || "Consultant sans nom";
+    nameOf.get(e.person_id) || [e.role, e.matricule].filter(Boolean).join(" · ") || t("Unnamed consultant");
   const clientName = new Map((src.clients ?? []).map((c) => [c.id, c.name]));
   const projectTitle = new Map(src.projects.map((p) => [p.id, p]));
   const invoiceLine = (inv: InvoiceRow, i: number): InvoiceLine => {
@@ -445,11 +446,11 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
           const project = projectTitle.get(a.project_id);
           return {
             employeeId: a.employee_id,
-            name: e ? displayName(e) : "Consultant",
+            name: e ? displayName(e) : t("Consultant"),
             date: a.start_date,
             freelance: !!isFree.get(a.employee_id),
             projectId: a.project_id,
-            project: project?.title ?? "Projet",
+            project: project?.title ?? t("Project"),
             client: project?.client_id ? clientName.get(project.client_id) ?? null : null,
           };
         })
@@ -480,7 +481,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
             planned: !e.end_date,
             ...(last && {
               projectId: last.project_id,
-              project: project?.title ?? "Projet",
+              project: project?.title ?? t("Project"),
               client: project?.client_id ? clientName.get(project.client_id) ?? null : null,
             }),
           };
@@ -548,7 +549,7 @@ export function aggregateActuals(src: PlanSources, year: number, openFrom: numbe
       const e = employeeById.get(empId);
       fLines.push({
         employeeId: empId,
-        name: e ? displayName(e) : "Freelance",
+        name: e ? displayName(e) : t("Freelancer"),
         days: d,
         estimated,
         source: cents != null ? "invoice" : estimated ? "estimate" : "cra",

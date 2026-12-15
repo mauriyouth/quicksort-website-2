@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { t, tNode } from "@quicksort/i18n";
 import { Button, NativeSelect, NativeSelectOption } from "@quicksort-sas/ui";
 import { errorText, type InvoicingApi } from "./api";
 import { money, monthLabel, shortDate } from "./format";
@@ -36,7 +37,7 @@ export function LinkInvoiceStrip({
     let live = true;
     api.get<{ invoices: Invoice[] }>({ resource: "link-candidates", projectId: target.projectId, billedClientId: target.billedClientId ?? "", month })
       .then((r) => { if (live) setInvoices(r.invoices); })
-      .catch((e) => { if (live) setError(errorText(e, "Could not load the invoices.")); });
+      .catch((e) => { if (live) setError(errorText(e, t("Could not load the invoices."))); });
     return () => { live = false; };
   }, [api, target.projectId, target.billedClientId, month]);
 
@@ -57,29 +58,32 @@ export function LinkInvoiceStrip({
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm">
       <span className="text-muted-foreground">
-        Already billed outside the CRA? Link {target.consultantName ? <strong className="font-medium text-foreground">{target.consultantName}</strong> : "this CRA"} · {monthLabel(month)} to
+        {tNode("Already billed outside the CRA? Link {who} · {month} to", {
+          who: target.consultantName ? <strong className="font-medium text-foreground">{target.consultantName}</strong> : t("this CRA"),
+          month: monthLabel(month),
+        })}
       </span>
       {invoices === null ? (
-        !error && <span className="text-xs text-muted-foreground">Loading invoices…</span>
+        !error && <span className="text-xs text-muted-foreground">{t("Loading invoices…")}</span>
       ) : candidates.length === 0 ? (
-        <span className="text-xs text-muted-foreground">No imported invoice without a consultant for this client.</span>
+        <span className="text-xs text-muted-foreground">{t("No imported invoice without a consultant for this client.")}</span>
       ) : (
         <>
-          <NativeSelect size="sm" className="max-w-full" aria-label="Invoice to link" autoFocus value={choice} disabled={locked} onChange={(e) => setChoice(e.target.value)}>
-            <NativeSelectOption value="">Choose an invoice</NativeSelectOption>
+          <NativeSelect size="sm" className="max-w-full" aria-label={t("Invoice to link")} autoFocus value={choice} disabled={locked} onChange={(e) => setChoice(e.target.value)}>
+            <NativeSelectOption value="">{t("Choose an invoice")}</NativeSelectOption>
             {candidates.map((i) => (
               <NativeSelectOption key={i.id} value={i.id}>
-                {i.number || "Draft"} · {shortDate(i.issue_date)} · {money(i.total_ttc, i.currency)} TTC
+                {i.number || t("Draft||invoice")} · {shortDate(i.issue_date)} · {t("{amount} TTC", { amount: money(i.total_ttc, i.currency) })}
               </NativeSelectOption>
             ))}
           </NativeSelect>
           <Button size="sm" disabled={locked || !choice} onClick={() => void link()}>
-            {busy ? "Linking…" : "Link"}
+            {busy ? t("Linking…") : t("Link||verb")}
           </Button>
         </>
       )}
       {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
-      <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Close" disabled={busy} onClick={onClose}><X /></Button>
+      <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={t("Close")} disabled={busy} onClick={onClose}><X /></Button>
     </div>
   );
 }

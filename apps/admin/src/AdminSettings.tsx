@@ -63,6 +63,7 @@ import {
 import { useLeaveRates, type LeaveKind } from "./cra/balances";
 import { useEconomicsSettings } from "./hr/economics";
 import { BankError, useBankApi, type BankStatus } from "./ops/business-plan/bank";
+import { t } from "@quicksort/i18n";
 import { EmptyState, PageAlerts, PageHeading } from "./ui";
 
 /**
@@ -78,16 +79,16 @@ import { EmptyState, PageAlerts, PageHeading } from "./ui";
  */
 const KIND_TITLES: Record<StatusKind, { title: string; hint: string }> = {
   project: {
-    title: "Project statuses",
-    hint: "Free-form: add, reorder, recolor and delete as delivery evolves.",
+    title: t("Project statuses"),
+    hint: t("Free-form: add, reorder, recolor and delete as delivery evolves."),
   },
   opportunity: {
-    title: "Opportunity statuses",
-    hint: "Pipeline stages: keys are enforced by the deal workflow; relabel, recolor and reorder freely.",
+    title: t("Opportunity statuses"),
+    hint: t("Pipeline stages: keys are enforced by the deal workflow; relabel, recolor and reorder freely."),
   },
   resource: {
-    title: "Resource statuses",
-    hint: "People lifecycle: keys are enforced by the HR pipeline; relabel, recolor and reorder freely.",
+    title: t("Resource statuses"),
+    hint: t("People lifecycle: keys are enforced by the HR pipeline; relabel, recolor and reorder freely."),
   },
 };
 
@@ -99,11 +100,11 @@ const TYPE_MODES = [
 ];
 
 const SECTIONS = [
-  { id: "actions", label: "Actions / statuses" },
-  { id: "needs", label: "Needs / projects" },
-  { id: "hr", label: "HR data" },
-  { id: "leave", label: "Leave accrual" },
-  { id: "economics", label: "Unit economics" },
+  { id: "actions", label: t("Actions / statuses") },
+  { id: "needs", label: t("Needs / projects") },
+  { id: "hr", label: t("HR data") },
+  { id: "leave", label: t("Leave accrual") },
+  { id: "economics", label: t("Unit economics") },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -160,7 +161,7 @@ export function AdminSettings() {
     a.click();
     // Revoking in the same tick can cancel the download in some browsers.
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    setMessage("Backup downloaded. Keep it somewhere safe.");
+    setMessage(t("Backup downloaded. Keep it somewhere safe."));
   };
 
   const saveStatus = (s: AdminStatus, patch: Partial<AdminStatus>) =>
@@ -182,7 +183,7 @@ export function AdminSettings() {
         .select("kind")
         .single();
       if (r.error) throw r.error;
-    }, "Status updated.");
+    }, t("Status updated."));
 
   const addStatus = (kind: StatusKind) =>
     run(async () => {
@@ -197,7 +198,7 @@ export function AdminSettings() {
         .select("kind")
         .single();
       if (r.error) throw r.error;
-    }, "Status added. Rename it below.");
+    }, t("Status added. Rename it below."));
 
   const removeStatus = (s: AdminStatus) =>
     run(async () => {
@@ -209,7 +210,7 @@ export function AdminSettings() {
         .select("kind")
         .single();
       if (r.error) throw r.error;
-    }, `"${s.label}" deleted.`);
+    }, t("\"{label}\" deleted.", { label: s.label }));
 
   const reorderStatuses = (kind: StatusKind, ordered: AdminStatus[]) =>
     run(async () => {
@@ -221,7 +222,7 @@ export function AdminSettings() {
           .eq("key", ordered[i].key);
         if (r.error) throw r.error;
       }
-    }, "Order saved.");
+    }, t("Order saved."));
 
   const moveStatus = (kind: StatusKind, index: number, dir: -1 | 1) => {
     const rows = sortStatuses(ref.statuses.filter((s) => s.kind === kind));
@@ -232,20 +233,20 @@ export function AdminSettings() {
     void reorderStatuses(kind, next);
   };
 
-  const saveType = (t: AdminType, patch: Partial<AdminType>) =>
+  const saveType = (ty: AdminType, patch: Partial<AdminType>) =>
     run(async () => {
       const r = await db()
         .from("admin_types")
         .update({ ...patch, updated_at: new Date().toISOString() })
-        .eq("key", t.key)
+        .eq("key", ty.key)
         .select("key")
         .single();
       if (r.error) throw r.error;
-    }, "Type updated.");
+    }, t("Type updated."));
 
   const addType = () =>
     run(async () => {
-      const taken = new Set(ref.types.map((t) => t.key));
+      const taken = new Set(ref.types.map((ty) => ty.key));
       let key = slug(`type_${Date.now().toString(36)}`);
       while (taken.has(key)) key = `${key}_2`;
       const r = await db()
@@ -254,18 +255,18 @@ export function AdminSettings() {
         .select("key")
         .single();
       if (r.error) throw r.error;
-    }, "Type added. Rename it below.");
+    }, t("Type added. Rename it below."));
 
-  const removeType = (t: AdminType) =>
+  const removeType = (ty: AdminType) =>
     run(async () => {
       const r = await db()
         .from("admin_types")
         .delete()
-        .eq("key", t.key)
+        .eq("key", ty.key)
         .select("key")
         .single();
       if (r.error) throw r.error;
-    }, `"${t.label}" deleted.`);
+    }, t("\"{label}\" deleted.", { label: ty.label }));
 
   const reorderTypes = (ordered: AdminType[]) =>
     run(async () => {
@@ -276,7 +277,7 @@ export function AdminSettings() {
           .eq("key", ordered[i].key);
         if (r.error) throw r.error;
       }
-    }, "Order saved.");
+    }, t("Order saved."));
 
   const sortedTypes = [...ref.types].sort(
     (a, b) => a.position - b.position || a.key.localeCompare(b.key),
@@ -292,46 +293,45 @@ export function AdminSettings() {
   return (
     <div className="@container flex flex-col gap-6">
       <PageHeading
-        eyebrow="Administration"
-        title="Global settings"
+        eyebrow={t("Administration")}
+        title={t("Global settings")}
         action={
           <Button
             variant="outline"
             onClick={exportBackup}
-            title="Back up the configuration to JSON"
-            aria-label="Back up the configuration to JSON"
+            title={t("Back up the configuration to JSON")}
+            aria-label={t("Back up the configuration to JSON")}
           >
             <Download data-icon="inline-start" aria-hidden="true" />
-            Back up
+            {t("Back up")}
           </Button>
         }
       >
-        Customize the referentials used across the interface.
+        {t("Customize the referentials used across the interface.")}
       </PageHeading>
 
       <Alert variant="warning" role="note">
         <TriangleAlert aria-hidden="true" />
         <AlertTitle>
-          Modifying global settings is a sensitive operation that affects the
-          interface for all users.
+          {t("Modifying global settings is a sensitive operation that affects the interface for all users.")}
         </AlertTitle>
         <AlertDescription>
           <ol className="m-0 list-decimal space-y-0.5 pl-4">
             <li>
-              Download a backup of your configuration before any change:{" "}
+              {t("Download a backup of your configuration before any change:")}{" "}
               <button
                 type="button"
                 className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
                 onClick={exportBackup}
               >
-                click here
+                {t("click here")}
               </button>
               .
             </li>
-            <li>Rename a status or type rather than deleting it while records still use it.</li>
-            <li>Check your changes from a user account before rolling them out.</li>
-            <li>Hidden statuses stay on existing records but disappear from pickers.</li>
-            <li>Download a new backup once your changes are validated.</li>
+            <li>{t("Rename a status or type rather than deleting it while records still use it.")}</li>
+            <li>{t("Check your changes from a user account before rolling them out.")}</li>
+            <li>{t("Hidden statuses stay on existing records but disappear from pickers.")}</li>
+            <li>{t("Download a new backup once your changes are validated.")}</li>
           </ol>
         </AlertDescription>
       </Alert>
@@ -340,9 +340,7 @@ export function AdminSettings() {
       {ref.missing && (
         <Alert variant="destructive">
           <AlertDescription>
-            The settings tables are missing. Apply
-            supabase/migrations/20261007090000_sales_projects_admin_settings.sql.
-            The editors below show built-in defaults until then.
+            {t("The settings tables are missing. Apply {file}. The editors below show built-in defaults until then.", { file: "supabase/migrations/20261007090000_sales_projects_admin_settings.sql" })}
           </AlertDescription>
         </Alert>
       )}
@@ -351,10 +349,10 @@ export function AdminSettings() {
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
             <AlertDialogTitle>{pendingDelete?.title}</AlertDialogTitle>
-            <AlertDialogDescription>Existing records keep the key.</AlertDialogDescription>
+            <AlertDialogDescription>{t("Existing records keep the key.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -362,7 +360,7 @@ export function AdminSettings() {
                 setPendingDelete(null);
               }}
             >
-              Delete
+              {t("Delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -371,12 +369,12 @@ export function AdminSettings() {
       <Tabs value={section} onValueChange={(next) => setSection(next as SectionId)} className="gap-6">
         <TabsList
           variant="line"
-          aria-label="Settings sections"
+          aria-label={t("Settings sections")}
           className="h-10 w-full justify-start gap-5 overflow-x-auto border-b border-border"
         >
-          {SECTIONS.map((t) => (
-            <TabsTrigger key={t.id} value={t.id} className="flex-none group-data-horizontal/tabs:after:bottom-0">
-              {t.label}
+          {SECTIONS.map((tab) => (
+            <TabsTrigger key={tab.id} value={tab.id} className="flex-none group-data-horizontal/tabs:after:bottom-0">
+              {tab.label}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -391,7 +389,7 @@ export function AdminSettings() {
               busy={busy}
               onSave={saveStatus}
               onAdd={() => void addStatus(kind)}
-              onRemove={(s) => setPendingDelete({ title: `Delete status "${s.label}"?`, run: () => void removeStatus(s) })}
+              onRemove={(s) => setPendingDelete({ title: t("Delete status \"{label}\"?", { label: s.label }), run: () => void removeStatus(s) })}
               onMove={(i, dir) => moveStatus(kind, i, dir)}
             />
           ))}
@@ -401,9 +399,9 @@ export function AdminSettings() {
           <TypeCard
             rows={sortedTypes}
             busy={busy}
-            onSave={(t, patch) => void saveType(t, patch)}
+            onSave={(ty, patch) => void saveType(ty, patch)}
             onAdd={() => void addType()}
-            onRemove={(t) => setPendingDelete({ title: `Delete type "${t.label}"?`, run: () => void removeType(t) })}
+            onRemove={(ty) => setPendingDelete({ title: t("Delete type \"{label}\"?", { label: ty.label }), run: () => void removeType(ty) })}
             onMove={moveType}
           />
         </TabsContent>
@@ -416,7 +414,7 @@ export function AdminSettings() {
             busy={busy}
             onSave={saveStatus}
             onAdd={() => void addStatus("resource")}
-            onRemove={(s) => setPendingDelete({ title: `Delete status "${s.label}"?`, run: () => void removeStatus(s) })}
+            onRemove={(s) => setPendingDelete({ title: t("Delete status \"{label}\"?", { label: s.label }), run: () => void removeStatus(s) })}
             onMove={(i, dir) => moveStatus("resource", i, dir)}
           />
         </TabsContent>
@@ -531,10 +529,10 @@ function RowActions({
 }) {
   return (
     <span className="inline-flex justify-end gap-0.5">
-      <Button variant="ghost" size="icon-sm" disabled={busy || index === 0} title="Move up" aria-label="Move up" onClick={() => onMove(index, -1)}>
+      <Button variant="ghost" size="icon-sm" disabled={busy || index === 0} title={t("Move up")} aria-label={t("Move up")} onClick={() => onMove(index, -1)}>
         <ArrowUp />
       </Button>
-      <Button variant="ghost" size="icon-sm" disabled={busy || last} title="Move down" aria-label="Move down" onClick={() => onMove(index, 1)}>
+      <Button variant="ghost" size="icon-sm" disabled={busy || last} title={t("Move down")} aria-label={t("Move down")} onClick={() => onMove(index, 1)}>
         <ArrowDown />
       </Button>
       {remove && (
@@ -544,7 +542,7 @@ function RowActions({
           className="text-muted-foreground hover:text-destructive"
           disabled={busy || remove.disabled}
           title={remove.title}
-          aria-label="Delete"
+          aria-label={t("Delete")}
           onClick={remove.onClick}
         >
           <Trash2 />
@@ -565,7 +563,7 @@ function RowIndex({ index, title, suffix = "" }: { index: number; title?: string
 
 function Grip() {
   return (
-    <span className="inline-flex text-muted-foreground/70" title="Reorder with the arrows">
+    <span className="inline-flex text-muted-foreground/70" title={t("Reorder with the arrows")}>
       <GripVertical className="size-4" aria-hidden="true" />
     </span>
   );
@@ -595,15 +593,15 @@ function StatusCard({
     <ReferentialCard title={meta.title} count={rows.length} hint={meta.hint}>
       <div className={cn(STATUS_GRID, HEADER)} aria-hidden="true">
         <span />
-        <span className="text-right">ID</span>
-        <span className="text-center">Color</span>
-        <span className="text-center">Default</span>
-        <span>Label</span>
-        <span className="text-center">Terminal</span>
-        <span className="text-center">Visible</span>
+        <span className="text-right">{t("ID")}</span>
+        <span className="text-center">{t("Color")}</span>
+        <span className="text-center">{t("Default")}</span>
+        <span>{t("Label")}</span>
+        <span className="text-center">{t("Terminal")}</span>
+        <span className="text-center">{t("Visible")}</span>
         <span />
       </div>
-      {!rows.length && <EmptyState title="No statuses yet">Add the first one below.</EmptyState>}
+      {!rows.length && <EmptyState title={t("No statuses yet")}>{t("Add the first one below.")}</EmptyState>}
       {rows.map((s, i) => (
         <StatusRow
           key={`${s.kind}:${s.key}`}
@@ -620,7 +618,7 @@ function StatusCard({
       {!locked && (
         <Button variant="ghost" size="sm" className="mt-1 self-start" onClick={onAdd} disabled={busy}>
           <Plus data-icon="inline-start" aria-hidden="true" />
-          Add a status
+          {t("Add a status")}
         </Button>
       )}
     </ReferentialCard>
@@ -668,7 +666,7 @@ function StatusRow({
           value={s.color}
           disabled={busy}
           onChange={(e) => onSave(s, { color: e.target.value })}
-          aria-label={`Color for ${s.label}`}
+          aria-label={t("Color for {label}", { label: s.label })}
         />
         <span
           className="pointer-events-none size-3 rounded-full ring-1 ring-border"
@@ -678,7 +676,7 @@ function StatusRow({
       </label>
       <IconToggle
         on={s.is_default}
-        label={s.is_default ? "Default status" : "Make default"}
+        label={s.is_default ? t("Default status") : t("Make default")}
         disabled={busy}
         onClick={() => !s.is_default && onSave(s, { is_default: true })}
       >
@@ -689,7 +687,7 @@ function StatusRow({
         value={label}
         disabled={busy}
         maxLength={200}
-        aria-label="Status label"
+        aria-label={t("Status label")}
         onChange={(e) => setLabel(e.target.value)}
         onBlur={commitLabel}
         onKeyDown={(e) => {
@@ -700,7 +698,7 @@ function StatusRow({
       <div className={TRAILING}>
         <IconToggle
           on={s.is_terminal}
-          label={s.is_terminal ? "Terminal status" : "Mark as terminal"}
+          label={s.is_terminal ? t("Terminal status") : t("Mark as terminal")}
           disabled={busy || locked}
           onClick={() => onSave(s, { is_terminal: !s.is_terminal })}
         >
@@ -708,7 +706,7 @@ function StatusRow({
         </IconToggle>
         <IconToggle
           on={s.visible}
-          label={s.visible ? "Hide from pickers" : "Show in pickers"}
+          label={s.visible ? t("Hide from pickers") : t("Show in pickers")}
           disabled={busy}
           onClick={() => onSave(s, { visible: !s.visible })}
         >
@@ -724,7 +722,7 @@ function StatusRow({
               ? undefined
               : {
                   disabled: s.is_default,
-                  title: s.is_default ? "The default status cannot be deleted" : "Delete",
+                  title: s.is_default ? t("The default status cannot be deleted") : t("Delete"),
                   onClick: () => onRemove(s),
                 }
           }
@@ -744,30 +742,30 @@ function TypeCard({
 }: {
   rows: AdminType[];
   busy: boolean;
-  onSave: (t: AdminType, patch: Partial<AdminType>) => void;
+  onSave: (ty: AdminType, patch: Partial<AdminType>) => void;
   onAdd: () => void;
-  onRemove: (t: AdminType) => void;
+  onRemove: (ty: AdminType) => void;
   onMove: (index: number, dir: -1 | 1) => void;
 }) {
   return (
     <ReferentialCard
-      title="Project & need types"
+      title={t("Project & need types")}
       count={rows.length}
-      hint="The mode drives billing (régie / forfait / recrutement / produit)."
+      hint={t("The mode drives billing (régie / forfait / recrutement / produit).")}
     >
       <div className={cn(TYPE_GRID, HEADER)} aria-hidden="true">
         <span />
-        <span className="text-right">ID</span>
-        <span>Label</span>
-        <span>Mode</span>
-        <span className="text-center">Visible</span>
+        <span className="text-right">{t("ID")}</span>
+        <span>{t("Label")}</span>
+        <span>{t("Mode")}</span>
+        <span className="text-center">{t("Visible")}</span>
         <span />
       </div>
-      {!rows.length && <EmptyState title="No types yet">Add the first one below.</EmptyState>}
-      {rows.map((t, i) => (
+      {!rows.length && <EmptyState title={t("No types yet")}>{t("Add the first one below.")}</EmptyState>}
+      {rows.map((ty, i) => (
         <TypeRow
-          key={t.key}
-          type={t}
+          key={ty.key}
+          type={ty}
           index={i}
           last={i === rows.length - 1}
           busy={busy}
@@ -778,14 +776,14 @@ function TypeCard({
       ))}
       <Button variant="ghost" size="sm" className="mt-1 self-start" onClick={onAdd} disabled={busy}>
         <Plus data-icon="inline-start" aria-hidden="true" />
-        Add a type
+        {t("Add a type")}
       </Button>
     </ReferentialCard>
   );
 }
 
 function TypeRow({
-  type: t,
+  type: ty,
   index,
   last,
   busy,
@@ -797,41 +795,41 @@ function TypeRow({
   index: number;
   last: boolean;
   busy: boolean;
-  onSave: (t: AdminType, patch: Partial<AdminType>) => void;
-  onRemove: (t: AdminType) => void;
+  onSave: (ty: AdminType, patch: Partial<AdminType>) => void;
+  onRemove: (ty: AdminType) => void;
   onMove: (index: number, dir: -1 | 1) => void;
 }) {
-  const [label, setLabel] = useState(t.label);
+  const [label, setLabel] = useState(ty.label);
   const commitLabel = () => {
-    if (label.trim() && label.trim() !== t.label)
-      onSave(t, { label: label.trim() });
-    else setLabel(t.label);
+    if (label.trim() && label.trim() !== ty.label)
+      onSave(ty, { label: label.trim() });
+    else setLabel(ty.label);
   };
   return (
     <div className={cn(TYPE_GRID, ROW)}>
       <Grip />
-      <RowIndex index={index} title={t.key} />
+      <RowIndex index={index} title={ty.key} />
       <Input
-        className={cn("h-8", !t.visible && "text-muted-foreground line-through")}
+        className={cn("h-8", !ty.visible && "text-muted-foreground line-through")}
         value={label}
         disabled={busy}
         maxLength={200}
-        aria-label="Type label"
+        aria-label={t("Type label")}
         onChange={(e) => setLabel(e.target.value)}
         onBlur={commitLabel}
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          if (e.key === "Escape") setLabel(t.label);
+          if (e.key === "Escape") setLabel(ty.label);
         }}
       />
       <div className={TRAILING}>
         <NativeSelect
           size="sm"
           className="mr-auto w-36 @xl:mr-0 @xl:w-full"
-          value={t.mode}
+          value={ty.mode}
           disabled={busy}
-          aria-label="Mode"
-          onChange={(e) => onSave(t, { mode: e.target.value })}
+          aria-label={t("Mode")}
+          onChange={(e) => onSave(ty, { mode: e.target.value })}
         >
           {TYPE_MODES.map((m) => (
             <NativeSelectOption key={m.key} value={m.key}>
@@ -840,19 +838,19 @@ function TypeRow({
           ))}
         </NativeSelect>
         <IconToggle
-          on={t.visible}
-          label={t.visible ? "Hide from pickers" : "Show in pickers"}
+          on={ty.visible}
+          label={ty.visible ? t("Hide from pickers") : t("Show in pickers")}
           disabled={busy}
-          onClick={() => onSave(t, { visible: !t.visible })}
+          onClick={() => onSave(ty, { visible: !ty.visible })}
         >
-          {t.visible ? <Eye className="fill-none!" /> : <EyeOff />}
+          {ty.visible ? <Eye className="fill-none!" /> : <EyeOff />}
         </IconToggle>
         <RowActions
           index={index}
           last={last}
           busy={busy}
           onMove={onMove}
-          remove={{ disabled: false, title: "Delete", onClick: () => onRemove(t) }}
+          remove={{ disabled: false, title: t("Delete"), onClick: () => onRemove(ty) }}
         />
       </div>
     </div>
@@ -865,24 +863,22 @@ function TypeRow({
  *  rate edit reprices every past and future month, so the copy next to the
  *  inputs says exactly that. */
 const LEAVE_KIND_LABELS: Record<LeaveKind, { label: string; sub: string }> = {
-  cp: { label: "CP (paid vacation)", sub: "Congés payés" },
-  rtt: { label: "RTT (reduced working time)", sub: "Jours de réduction du temps de travail" },
+  cp: { label: t("CP (paid vacation)"), sub: "Congés payés" },
+  rtt: { label: t("RTT (reduced working time)"), sub: "Jours de réduction du temps de travail" },
 };
 
 function LeaveAccrualPanel() {
   const { rates, missing, saving, save } = useLeaveRates();
   return (
     <ReferentialCard
-      title="Leave accrual"
+      title={t("Leave accrual")}
       count={rates.length}
-      hint="Days accrued per calendar month from each employee's start date, net of the leave already consumed on their CRA. CP and RTT are acquired at the end of each month. Editing a rate reprices all past and future months. Every balance updates immediately."
+      hint={t("Days accrued per calendar month from each employee's start date, net of the leave already consumed on their CRA. CP and RTT are acquired at the end of each month. Editing a rate reprices all past and future months. Every balance updates immediately.")}
     >
       {missing && (
         <Alert variant="destructive">
           <AlertDescription>
-            The leave_accrual_settings table is missing. Apply
-            supabase/migrations/20261104090000_leave_accrual_balances.sql. The
-            rates below show built-in defaults until then.
+            {t("The leave_accrual_settings table is missing. Apply {file}. The rates below show built-in defaults until then.", { file: "supabase/migrations/20261104090000_leave_accrual_balances.sql" })}
           </AlertDescription>
         </Alert>
       )}
@@ -892,8 +888,8 @@ function LeaveAccrualPanel() {
             key={rate.kind}
             label={LEAVE_KIND_LABELS[rate.kind].label}
             sub={LEAVE_KIND_LABELS[rate.kind].sub}
-            ariaLabel={`${LEAVE_KIND_LABELS[rate.kind].label} days per month`}
-            unit="days / month"
+            ariaLabel={t("{label} days per month", { label: LEAVE_KIND_LABELS[rate.kind].label })}
+            unit={t("days / month")}
             step="0.01"
             value={rate.rate}
             busy={saving}
@@ -911,25 +907,23 @@ function LeaveAccrualPanel() {
  *  turn gross salaries into employer cost, one per scenario picked on the
  *  Business plan page. */
 const ECONOMICS_ROWS = [
-  { key: "cjm", label: "CJM multiplier", sub: "Offers: CJM = gross monthly salary × multiplier ÷ 21.7" },
-  { key: "optimistic", label: "Optimistic business plan", sub: "Employer cost = gross × multiplier (real payroll ≈ ×1.4)" },
-  { key: "pessimistic", label: "Pessimistic business plan", sub: "Employer cost = gross × multiplier (CJM-like, ×2)" },
+  { key: "cjm", label: t("CJM multiplier"), sub: t("Offers: CJM = gross monthly salary × multiplier ÷ 21.7") },
+  { key: "optimistic", label: t("Optimistic business plan"), sub: t("Employer cost = gross × multiplier (real payroll ≈ ×1.4)") },
+  { key: "pessimistic", label: t("Pessimistic business plan"), sub: t("Employer cost = gross × multiplier (CJM-like, ×2)") },
 ] as const;
 
 function EconomicsPanel() {
   const { values, missing, saving, error, save } = useEconomicsSettings();
   return (
     <ReferentialCard
-      title="Unit economics"
+      title={t("Unit economics")}
       count={ECONOMICS_ROWS.length}
-      hint="Multipliers applied to gross monthly salaries. The business plan scenarios are chosen from the dropdown on Operations → Business plan; interns stay at ×1.4 in both."
+      hint={t("Multipliers applied to gross monthly salaries. The business plan scenarios are chosen from the dropdown on Operations → Business plan; interns stay at ×1.4 in both.")}
     >
       {missing && (
         <Alert variant="destructive">
           <AlertDescription>
-            Some unit-economics settings are missing. Apply
-            supabase/migrations/20261206090000_business_plan_charge_multipliers.sql.
-            The values below show built-in defaults until then.
+            {t("Some unit-economics settings are missing. Apply {file}. The values below show built-in defaults until then.", { file: "supabase/migrations/20261206090000_business_plan_charge_multipliers.sql" })}
           </AlertDescription>
         </Alert>
       )}
@@ -941,7 +935,7 @@ function EconomicsPanel() {
             label={row.label}
             sub={row.sub}
             ariaLabel={row.label}
-            unit="× gross"
+            unit={t("× gross")}
             step="0.05"
             value={values[row.key]}
             busy={saving}
@@ -986,58 +980,58 @@ function ClassifierPanel() {
     } catch (e) {
       setError(
         e instanceof BankError
-          ? e.status === 403 ? "Only portal owners can change this key." : e.message
+          ? e.status === 403 ? t("Only portal owners can change this key.") : e.message
           : errorMessage(e),
       );
     } finally {
       setSaving(false);
     }
   };
-  const source = classifier?.source === "settings" ? "saved here" : classifier?.source === "environment" ? "server environment" : "none";
+  const source = classifier?.source === "settings" ? t("saved here") : classifier?.source === "environment" ? t("server environment") : t("none");
   return (
     <ReferentialCard
       title="Kimi (Moonshot)"
       count={classifier?.configured ? 1 : 0}
-      hint="Used for bank transaction classification, resume import and the assistant (⌘J). Expense labels, counterparties and amounts, the text of imported resumes, the employee records the assistant reads (including pay and HR notes), and the emails it reads for users who connected Gmail in the assistant, are sent to Moonshot (Kimi)."
+      hint={t("Used for bank transaction classification, resume import and the assistant (⌘J). Expense labels, counterparties and amounts, the text of imported resumes, the employee records the assistant reads (including pay and HR notes), and the emails it reads for users who connected Gmail in the assistant, are sent to Moonshot (Kimi).")}
     >
       <p role="status" className="m-0 text-sm text-muted-foreground">
         {classifier
           ? classifier.configured
-            ? `Configured. Key source: ${source}, model: ${classifier.model}.`
+            ? t("Configured. Key source: {source}, model: {model}.", { source, model: classifier.model })
             : classifier.source === "invalid"
-              ? "Stored key unreadable. Save it again."
-              : "Not configured. No API key set."
-          : "Loading…"}
+              ? t("Stored key unreadable. Save it again.")
+              : t("Not configured. No API key set.")
+          : t("Loading…")}
       </p>
-      <PageAlerts error={error ?? ""} message={saved ? "Saved." : ""} />
+      <PageAlerts error={error ?? ""} message={saved ? t("Saved.") : ""} />
       <FieldGroup className="mt-2 gap-4">
         <Field>
-          <FieldLabel htmlFor="kimi-api-key">API key</FieldLabel>
+          <FieldLabel htmlFor="kimi-api-key">{t("API key")}</FieldLabel>
           <Input
             id="kimi-api-key"
             type="password"
             autoComplete="off"
             value={apiKey}
             disabled={saving}
-            aria-label="Moonshot API key"
+            aria-label={t("Moonshot API key")}
             onChange={(e) => setApiKey(e.target.value)}
           />
-          <FieldDescription>Leave empty to keep the current key.</FieldDescription>
+          <FieldDescription>{t("Leave empty to keep the current key.")}</FieldDescription>
         </Field>
         <Field>
-          <FieldLabel htmlFor="kimi-model">Model</FieldLabel>
+          <FieldLabel htmlFor="kimi-model">{t("Model")}</FieldLabel>
           <Input
             id="kimi-model"
             className="font-mono"
             value={model}
             disabled={saving}
-            aria-label="Kimi model"
+            aria-label={t("Kimi model")}
             onChange={(e) => setModel(e.target.value)}
           />
         </Field>
         <div>
           <Button onClick={() => void save()} disabled={saving || !model.trim()}>
-            {saving ? "Saving…" : "Save"}
+            {saving ? t("Saving…") : t("Save")}
           </Button>
         </div>
       </FieldGroup>

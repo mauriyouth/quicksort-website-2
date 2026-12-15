@@ -22,7 +22,9 @@ import {
   StatUnit,
   StatValue,
 } from "@quicksort-sas/ui";
+import { formatDate, formatNumber, t } from "@quicksort/i18n";
 import {
+  ACTIVITY_LABELS,
   HEALTH_META,
   amountDetail,
   isOpen,
@@ -51,11 +53,11 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
   const { clients, opportunities, activities } = data;
 
   const open = opportunities.filter(isOpen);
-  const openTotal = open.reduce((t, o) => t + Number(o.amount), 0);
+  const openTotal = open.reduce((sum, o) => sum + Number(o.amount), 0);
   const weightedTotal =
-    Math.round(open.reduce((t, o) => t + (Number(o.amount) * o.probability) / 100, 0) * 100) / 100;
+    Math.round(open.reduce((sum, o) => sum + (Number(o.amount) * o.probability) / 100, 0) * 100) / 100;
   const regie = open.filter((o) => o.pricing_model === "regie");
-  const regieTotal = regie.reduce((t, o) => t + Number(o.amount), 0);
+  const regieTotal = regie.reduce((sum, o) => sum + Number(o.amount), 0);
 
   const closingSoon = open
     .filter(
@@ -70,7 +72,7 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
     (key) => ({
       key,
       count: open.filter((o) => o.stage === key).length,
-      total: open.filter((o) => o.stage === key).reduce((t, o) => t + Number(o.amount), 0),
+      total: open.filter((o) => o.stage === key).reduce((sum, o) => sum + Number(o.amount), 0),
     }),
   );
 
@@ -94,11 +96,11 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
           <StatGroup>
             <Stat>
               <StatValue>{figure(openTotal)}<StatUnit>€</StatUnit></StatValue>
-              <StatLabel>Open pipeline</StatLabel>
+              <StatLabel>{t("Open pipeline")}</StatLabel>
             </Stat>
             <Stat pivot>
               <StatValue>{figure(weightedTotal)}<StatUnit>€</StatUnit></StatValue>
-              <StatLabel>Weighted forecast</StatLabel>
+              <StatLabel>{t("Weighted forecast")}</StatLabel>
             </Stat>
             <Stat>
               <StatValue>{figure(regieTotal)}<StatUnit>€</StatUnit></StatValue>
@@ -108,24 +110,24 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
         </CardContent>
       </Card>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel icon={CalendarClock} title="Closing in the next 30 days">
+        <Panel icon={CalendarClock} title={t("Closing in the next 30 days")}>
           {closingSoon.length ? (
             <ItemGroup>
               {closingSoon.map((o) => (
                 <DealRow
                   key={o.id}
                   title={o.title}
-                  detail={`${clientName(o.client_id)} · closes ${o.expected_close} · ${money(Number(o.amount), o.currency)} (${o.pricing_model === "regie" ? "Régie" : "Forfait"})`}
-                  action="Client"
+                  detail={`${clientName(o.client_id)} · ${t("closes {date}", { date: o.expected_close })} · ${money(Number(o.amount), o.currency)} (${o.pricing_model === "regie" ? "Régie" : "Forfait"})`}
+                  action={t("Client")}
                   onAction={() => onOpenClient(o.client_id)}
                 />
               ))}
             </ItemGroup>
           ) : (
-            <EmptyState title="Nothing closing soon">Expected-close dates on open deals will line up here.</EmptyState>
+            <EmptyState title={t("Nothing closing soon")}>{t("Expected-close dates on open deals will line up here.")}</EmptyState>
           )}
         </Panel>
-        <Panel icon={HeartPulse} title="Needs attention">
+        <Panel icon={HeartPulse} title={t("Needs attention")}>
           {stale.length ? (
             <ItemGroup>
               {stale.map((o) => (
@@ -133,11 +135,11 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
               ))}
             </ItemGroup>
           ) : (
-            <EmptyState title="No stale deals">Open deals untouched for 21 days show up here.</EmptyState>
+            <EmptyState title={t("No stale deals")}>{t("Open deals untouched for 21 days show up here.")}</EmptyState>
           )}
           {!!riskClients.length && (
             <div className="mt-2 flex flex-col gap-2">
-              <h3 className="label-mono pt-2">Clients to watch</h3>
+              <h3 className="label-mono pt-2">{t("Clients to watch")}</h3>
               <ItemGroup>
                 {riskClients.map((c) => (
                   <DealRow
@@ -149,7 +151,7 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
                         {HEALTH_META[c.health]?.label || c.health}
                       </Badge>
                     }
-                    action="Open"
+                    action={t("Open")}
                     onAction={() => onOpenClient(c.id)}
                   />
                 ))}
@@ -159,7 +161,7 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
         </Panel>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel icon={Target} title="Stage funnel">
+        <Panel icon={Target} title={t("Stage funnel")}>
           {open.length || loading ? (
             <ol className="flex flex-col gap-4">
               {stageCounts.map((s) => (
@@ -171,7 +173,7 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
                       <span className="num text-muted-foreground">{money(s.total)}</span>
                     </div>
                     <Progress
-                      aria-label={`${stageLabel(s.key)} share of open pipeline`}
+                      aria-label={t("{stage} share of open pipeline", { stage: stageLabel(s.key) })}
                       value={openTotal ? Math.round((s.total / openTotal) * 100) : 0}
                     />
                   </div>
@@ -179,22 +181,22 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
               ))}
             </ol>
           ) : (
-            <EmptyState title="No open opportunities">Deals entered on the pipeline fill this funnel.</EmptyState>
+            <EmptyState title={t("No open opportunities")}>{t("Deals entered on the pipeline fill this funnel.")}</EmptyState>
           )}
         </Panel>
-        <Panel icon={Users} title="Recent activity">
+        <Panel icon={Users} title={t("Recent activity")}>
           {activities.length ? (
             <ItemGroup>
               {activities.slice(0, 8).map((a) => (
                 <DealRow
                   key={a.id}
                   title={a.text}
-                  detail={`${a.type.replace("_", " ")} · ${a.author_email} · ${new Date(a.created_at).toLocaleDateString("fr-FR")}`}
+                  detail={`${ACTIVITY_LABELS[a.type] ?? a.type.replace("_", " ")} · ${a.author_email} · ${formatDate(a.created_at, { day: "2-digit", month: "2-digit", year: "numeric" })}`}
                 />
               ))}
             </ItemGroup>
           ) : (
-            <EmptyState title="No activity yet">Calls, emails, meetings and stage changes will appear here.</EmptyState>
+            <EmptyState title={t("No activity yet")}>{t("Calls, emails, meetings and stage changes will appear here.")}</EmptyState>
           )}
         </Panel>
       </div>
@@ -204,7 +206,7 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
 
 /** KPI figure without the currency sign — StatUnit sets the € apart. */
 const figure = (value: number) =>
-  new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(value || 0);
+  formatNumber(value || 0, { maximumFractionDigits: 0 });
 
 function Panel({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
   return (
@@ -259,8 +261,8 @@ function StaleRow({ o, clientName, onOpenClient }: {
   return (
     <DealRow
       title={o.title}
-      detail={`${clientName} · ${money(Number(o.amount), o.currency)} (${amountDetail(o)}) · untouched ${days}d`}
-      action="Client"
+      detail={`${clientName} · ${money(Number(o.amount), o.currency)} (${amountDetail(o)}) · ${t("untouched {days}d", { days })}`}
+      action={t("Client")}
       onAction={() => onOpenClient(o.client_id)}
     />
   );

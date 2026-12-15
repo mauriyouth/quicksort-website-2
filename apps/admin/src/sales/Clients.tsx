@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowUpDown, LayoutGrid, List, Plus, RefreshCw, Search } from "lucide-react";
 import { db, type Row } from "@quicksort/hr-db";
 import { cn } from "cn";
+import { formatMoney, t, tn } from "@quicksort/i18n";
 import {
   Avatar as UiAvatar,
   AvatarFallback,
@@ -58,20 +59,15 @@ const DETAIL_RE = /^\/sales\/clients\/([\w-]+)$/;
 
 const HEALTH_SCORE: Record<string, number> = { good: 100, warning: 55, risk: 15 };
 const SORTS = [
-  { value: "hot", label: "Hottest leads" },
-  { value: "name", label: "Name A-Z" },
-  { value: "pipeline", label: "Pipeline value" },
-  { value: "activity", label: "Last activity" },
-  { value: "health", label: "Health" },
+  { value: "hot", label: t("Hottest leads") },
+  { value: "name", label: t("Name A-Z") },
+  { value: "pipeline", label: t("Pipeline value") },
+  { value: "activity", label: t("Last activity") },
+  { value: "health", label: t("Health") },
 ] as const;
 
 const moneyCompact = (value: number) =>
-  new Intl.NumberFormat("fr-FR", {
-    style: "currency",
-    currency: "EUR",
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value || 0);
+  formatMoney(value || 0, { notation: "compact", maximumFractionDigits: 1 });
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -144,7 +140,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   const selectedId = location.pathname.match(DETAIL_RE)?.[1] ?? "";
 
   useEffect(() => {
-    document.title = "Clients · Quicksort Admin";
+    document.title = t("Clients · Quicksort Admin");
   }, []);
 
   const openClient = useCallback((id: string) => {
@@ -172,8 +168,8 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
           />
         ) : (
           !loading && (
-            <EmptyState title="Client not found" action={<Button onClick={closeClient}>Back to clients</Button>}>
-              This client may have been removed. Return to the directory.
+            <EmptyState title={t("Client not found")} action={<Button onClick={closeClient}>{t("Back to clients")}</Button>}>
+              {t("This client may have been removed. Return to the directory.")}
             </EmptyState>
           )
         )}
@@ -212,10 +208,10 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
       }, null);
       return {
         client: c,
-        openPipeline: openOpps.reduce((t, o) => t + Number(o.amount), 0),
+        openPipeline: openOpps.reduce((sum, o) => sum + Number(o.amount), 0),
         // Heat: open pipeline weighted by each deal's stage probability.
         heat: openOpps.reduce(
-          (t, o) => t + Number(o.amount) * ((STAGES.find((s) => s.key === o.stage)?.probability ?? 0) / 100),
+          (sum, o) => sum + Number(o.amount) * ((STAGES.find((s) => s.key === o.stage)?.probability ?? 0) / 100),
           0,
         ),
         openDeals: openOpps.length,
@@ -244,10 +240,10 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   const openDealCount = data.opportunities.filter(isOpen).length;
   const combinedPipeline = data.opportunities
     .filter(isOpen)
-    .reduce((t, o) => t + Number(o.amount), 0);
+    .reduce((sum, o) => sum + Number(o.amount), 0);
   const avgHealth = data.clients.length
     ? Math.round(
-        data.clients.reduce((t, c) => t + (HEALTH_SCORE[c.health] ?? 0), 0) / data.clients.length,
+        data.clients.reduce((sum, c) => sum + (HEALTH_SCORE[c.health] ?? 0), 0) / data.clients.length,
       )
     : 0;
   const avgHealthKey = avgHealth >= 70 ? "good" : avgHealth >= 40 ? "warning" : "risk";
@@ -264,7 +260,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
       revenue: String(f.get("revenue")).trim(),
       tags: String(f.get("tags"))
         .split(",")
-        .map((t) => t.trim())
+        .map((tag) => tag.trim())
         .filter(Boolean)
         .slice(0, 20),
       health: String(f.get("health")),
@@ -279,7 +275,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
       if (result.error) throw result.error;
       if (!editing && result.data) openClient((result.data as Row<"sales_clients">).id);
       setEditing(undefined);
-    }, editing ? "Client updated." : "Client created.");
+    }, editing ? t("Client updated.") : t("Client created."));
   }
 
   const openRow = (id: string) => () => openClient(id);
@@ -288,9 +284,9 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   };
 
   const healthOptions = [
-    ["good", "Good"],
-    ["warning", "Warning"],
-    ["risk", "At risk"],
+    ["good", t("Good")],
+    ["warning", t("Warning")],
+    ["risk", t("At risk")],
   ] as const;
   return (
     <div className="flex flex-col gap-6">
@@ -301,27 +297,27 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
           <StatGroup className="flex-1">
             <Stat size="sm">
               <StatValue>{data.clients.length}</StatValue>
-              <StatLabel>Total clients</StatLabel>
+              <StatLabel>{t("Total clients")}</StatLabel>
             </Stat>
             <Stat size="sm">
               <StatValue>{openDealCount}</StatValue>
-              <StatLabel>Active deals</StatLabel>
+              <StatLabel>{t("Active deals")}</StatLabel>
             </Stat>
             <Stat size="sm">
               <StatValue>{moneyCompact(combinedPipeline)}</StatValue>
-              <StatLabel>Combined pipeline</StatLabel>
+              <StatLabel>{t("Combined pipeline")}</StatLabel>
             </Stat>
             <Stat size="sm">
               <StatValue className="items-center gap-2">
                 {data.clients.length > 0 && <HealthDot health={avgHealthKey} className="size-2.5" />}
                 {data.clients.length ? `${avgHealth}%` : "—"}
               </StatValue>
-              <StatLabel>Avg. health</StatLabel>
+              <StatLabel>{t("Avg. health")}</StatLabel>
             </Stat>
           </StatGroup>
           <Button variant="pivot" onClick={() => setEditing(null)}>
             <Plus data-icon="inline-start" />
-            New client
+            {t("New client")}
           </Button>
         </CardContent>
       </Card>
@@ -329,62 +325,62 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
       <Dialog open={editing !== undefined} onOpenChange={(open) => { if (!open) setEditing(undefined); }}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editing ? `Edit ${editing.name}` : "Create a client"}</DialogTitle>
+            <DialogTitle>{editing ? t("Edit {name}", { name: editing.name }) : t("Create a client")}</DialogTitle>
           </DialogHeader>
           <form key={editing?.id || "new"} onSubmit={save}>
             <FieldGroup>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel htmlFor="client-name">Company name</FieldLabel>
+                  <FieldLabel htmlFor="client-name">{t("Company name")}</FieldLabel>
                   <Input id="client-name" name="name" defaultValue={editing?.name} required maxLength={200} />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="client-industry">Industry</FieldLabel>
-                  <Input id="client-industry" name="industry" defaultValue={editing?.industry} maxLength={200} placeholder="e.g. Banking" />
+                  <FieldLabel htmlFor="client-industry">{t("Industry")}</FieldLabel>
+                  <Input id="client-industry" name="industry" defaultValue={editing?.industry} maxLength={200} placeholder={t("e.g. Banking")} />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="client-size">Size</FieldLabel>
+                  <FieldLabel htmlFor="client-size">{t("Size")}</FieldLabel>
                   <NativeSelect id="client-size" name="size" defaultValue={editing?.size}>
-                    <NativeSelectOption value="">Unknown</NativeSelectOption>
+                    <NativeSelectOption value="">{t("Unknown")}</NativeSelectOption>
                     {["1-50", "51-200", "201-1000", "1000+"].map((v) => (
                       <NativeSelectOption key={v} value={v}>{v}</NativeSelectOption>
                     ))}
                   </NativeSelect>
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="client-location">Location</FieldLabel>
+                  <FieldLabel htmlFor="client-location">{t("Location")}</FieldLabel>
                   <Input id="client-location" name="location" defaultValue={editing?.location} maxLength={200} />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="client-website">Website</FieldLabel>
+                  <FieldLabel htmlFor="client-website">{t("Website")}</FieldLabel>
                   <Input id="client-website" name="website" type="url" defaultValue={editing?.website} maxLength={300} placeholder="https://…" />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="client-revenue">Revenue</FieldLabel>
-                  <Input id="client-revenue" name="revenue" defaultValue={editing?.revenue} maxLength={100} placeholder="e.g. €50M" />
+                  <FieldLabel htmlFor="client-revenue">{t("Revenue")}</FieldLabel>
+                  <Input id="client-revenue" name="revenue" defaultValue={editing?.revenue} maxLength={100} placeholder={t("e.g. €50M")} />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="client-health">Health</FieldLabel>
+                  <FieldLabel htmlFor="client-health">{t("Health")}</FieldLabel>
                   <NativeSelect id="client-health" name="health" defaultValue={editing?.health || "good"}>
                     {healthOptions.map(([v, label]) => <NativeSelectOption key={v} value={v}>{label}</NativeSelectOption>)}
                   </NativeSelect>
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="client-owner">Owner</FieldLabel>
+                  <FieldLabel htmlFor="client-owner">{t("Owner")}</FieldLabel>
                   <Input id="client-owner" name="owner_email" type="email" defaultValue={editing?.owner_email || actorEmail} maxLength={200} />
                 </Field>
               </div>
               <Field>
-                <FieldLabel htmlFor="client-tags">Tags (comma-separated)</FieldLabel>
-                <Input id="client-tags" name="tags" defaultValue={(editing?.tags || []).join(", ")} maxLength={300} placeholder="strategic, framework agreement…" />
+                <FieldLabel htmlFor="client-tags">{t("Tags (comma-separated)")}</FieldLabel>
+                <Input id="client-tags" name="tags" defaultValue={(editing?.tags || []).join(", ")} maxLength={300} placeholder={t("strategic, framework agreement…")} />
               </Field>
               <Field>
-                <FieldLabel htmlFor="client-notes">Notes</FieldLabel>
+                <FieldLabel htmlFor="client-notes">{t("Notes")}</FieldLabel>
                 <Textarea id="client-notes" name="notes" defaultValue={editing?.notes} rows={3} maxLength={5000} />
               </Field>
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setEditing(undefined)}>Cancel</Button>
-                <Button type="submit" disabled={busy}>Save client</Button>
+                <Button type="button" variant="outline" onClick={() => setEditing(undefined)}>{t("Cancel")}</Button>
+                <Button type="submit" disabled={busy}>{t("Save client")}</Button>
               </DialogFooter>
             </FieldGroup>
           </form>
@@ -396,60 +392,60 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <InputGroup className="min-w-56 flex-1">
               <InputGroupAddon><Search /></InputGroupAddon>
-              <InputGroupInput aria-label="Search clients" placeholder="Search clients by name, industry, tag…" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <InputGroupInput aria-label={t("Search clients")} placeholder={t("Search clients by name, industry, tag…")} value={search} onChange={(e) => setSearch(e.target.value)} />
             </InputGroup>
-            <Button variant="outline" size="icon" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => void sales.load()}>
+            <Button variant="outline" size="icon" aria-label={t("Refresh")} title={t("Refresh")} disabled={loading} onClick={() => void sales.load()}>
               <RefreshCw />
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect size="sm" aria-label="Industry" value={industry} onChange={(e) => setIndustry(e.target.value)}>
-              <NativeSelectOption value="">All industries</NativeSelectOption>
+            <NativeSelect size="sm" aria-label={t("Industry")} value={industry} onChange={(e) => setIndustry(e.target.value)}>
+              <NativeSelectOption value="">{t("All industries")}</NativeSelectOption>
               {industries.map((i) => <NativeSelectOption key={i} value={i}>{i}</NativeSelectOption>)}
             </NativeSelect>
-            <NativeSelect size="sm" aria-label="Size" value={size} onChange={(e) => setSize(e.target.value)}>
-              <NativeSelectOption value="">Any size</NativeSelectOption>
+            <NativeSelect size="sm" aria-label={t("Size")} value={size} onChange={(e) => setSize(e.target.value)}>
+              <NativeSelectOption value="">{t("Any size")}</NativeSelectOption>
               {sizes.map((v) => <NativeSelectOption key={v} value={v}>{v}</NativeSelectOption>)}
             </NativeSelect>
-            <NativeSelect size="sm" aria-label="Health" value={health} onChange={(e) => setHealth(e.target.value)}>
-              <NativeSelectOption value="">Any health</NativeSelectOption>
+            <NativeSelect size="sm" aria-label={t("Health")} value={health} onChange={(e) => setHealth(e.target.value)}>
+              <NativeSelectOption value="">{t("Any health")}</NativeSelectOption>
               {healthOptions.map(([v, label]) => <NativeSelectOption key={v} value={v}>{label}</NativeSelectOption>)}
             </NativeSelect>
             <Toggle variant="outline" size="sm" pressed={openOnly} onPressedChange={setOpenOnly}>
-              Has open deals
+              {t("Has open deals")}
             </Toggle>
             <div className="ml-auto flex items-center gap-2">
               <ArrowUpDown className="size-4 text-muted-foreground" aria-hidden="true" />
-              <NativeSelect size="sm" aria-label="Sort clients" value={sort} onChange={(e) => setSort(e.target.value)}>
+              <NativeSelect size="sm" aria-label={t("Sort clients")} value={sort} onChange={(e) => setSort(e.target.value)}>
                 {SORTS.map((s) => <NativeSelectOption key={s.value} value={s.value}>{s.label}</NativeSelectOption>)}
               </NativeSelect>
-              <ToggleGroup variant="outline" size="sm" aria-label="Directory view" value={[view]} onValueChange={(v) => { if (v[0]) setView(v[0] as View); }}>
-                <ToggleGroupItem value="list" aria-label="List view"><List /></ToggleGroupItem>
-                <ToggleGroupItem value="grid" aria-label="Grid view"><LayoutGrid /></ToggleGroupItem>
+              <ToggleGroup variant="outline" size="sm" aria-label={t("Directory view")} value={[view]} onValueChange={(v) => { if (v[0]) setView(v[0] as View); }}>
+                <ToggleGroupItem value="list" aria-label={t("List view")}><List /></ToggleGroupItem>
+                <ToggleGroupItem value="grid" aria-label={t("Grid view")}><LayoutGrid /></ToggleGroupItem>
               </ToggleGroup>
             </div>
           </div>
 
-          <p className="m-0 text-xs text-muted-foreground">{rows.length} of {data.clients.length} clients</p>
+          <p className="m-0 text-xs text-muted-foreground">{t("{shown} of {total} clients", { shown: rows.length, total: data.clients.length })}</p>
 
           {!data.clients.length && !loading && (
-            <EmptyState title="No clients yet">Create the first client to start mapping relationships.</EmptyState>
+            <EmptyState title={t("No clients yet")}>{t("Create the first client to start mapping relationships.")}</EmptyState>
           )}
           {!!data.clients.length && !rows.length && (
-            <EmptyState title="No clients match">Try a different search or clear the filters.</EmptyState>
+            <EmptyState title={t("No clients match")}>{t("Try a different search or clear the filters.")}</EmptyState>
           )}
 
           {!!rows.length && view === "list" && (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Client</TableHead>
-                  <TableHead className="hidden xl:table-cell">Industry</TableHead>
-                  <TableHead>Contacts</TableHead>
-                  <TableHead>Open deals</TableHead>
-                  <TableHead>Pipeline value</TableHead>
-                  <TableHead>Health</TableHead>
-                  <TableHead>Owner</TableHead>
+                  <TableHead>{t("Client")}</TableHead>
+                  <TableHead className="hidden xl:table-cell">{t("Industry")}</TableHead>
+                  <TableHead>{t("Contacts")}</TableHead>
+                  <TableHead>{t("Open deals")}</TableHead>
+                  <TableHead>{t("Pipeline value")}</TableHead>
+                  <TableHead>{t("Health")}</TableHead>
+                  <TableHead>{t("Owner")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -468,13 +464,13 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
                     <TableCell><AvatarStack names={people.map((p) => p.name)} /></TableCell>
                     <TableCell>
                       <span className="num">{openDeals}</span>
-                      {bestStage && <span className="ml-2 text-xs text-muted-foreground" title="Most advanced open deal">{stageLabel(bestStage)}</span>}
+                      {bestStage && <span className="ml-2 text-xs text-muted-foreground" title={t("Most advanced open deal")}>{stageLabel(bestStage)}</span>}
                     </TableCell>
                     <TableCell className="num">{moneyCompact(openPipeline)}</TableCell>
                     <TableCell>
                       <span className="flex items-center gap-2 text-xs text-muted-foreground">
                         <HealthDot health={c.health} />
-                        {idle === null ? "No activity yet" : `Active ${idle}d ago`}
+                        {idle === null ? t("No activity yet") : t("Active {days}d ago", { days: idle })}
                       </span>
                     </TableCell>
                     <TableCell>
@@ -512,17 +508,17 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {c.industry && <Badge variant="secondary" className="normal-case">{c.industry}</Badge>}
-                      {c.size && <Badge variant="outline" className="normal-case">{c.size} employees</Badge>}
+                      {c.size && <Badge variant="outline" className="normal-case">{t("{size} employees", { size: c.size })}</Badge>}
                       {!c.industry && !c.size && <span className="text-xs text-muted-foreground">—</span>}
                     </div>
                     <div className="grid grid-cols-3 gap-2 border-y border-border py-2 text-center">
-                      <div><div className="num text-sm">{moneyCompact(openPipeline)}</div><div className="text-[11px] text-muted-foreground">pipeline</div></div>
-                      <div><div className="num text-sm">{openDeals}</div><div className="text-[11px] text-muted-foreground">open {openDeals === 1 ? "deal" : "deals"}</div></div>
-                      <div><div className="num text-sm">{people.length}</div><div className="text-[11px] text-muted-foreground">{people.length === 1 ? "person" : "people"}</div></div>
+                      <div><div className="num text-sm">{moneyCompact(openPipeline)}</div><div className="text-[11px] text-muted-foreground">{t("pipeline")}</div></div>
+                      <div><div className="num text-sm">{openDeals}</div><div className="text-[11px] text-muted-foreground">{openDeals === 1 ? t("open deal") : t("open deals")}</div></div>
+                      <div><div className="num text-sm">{people.length}</div><div className="text-[11px] text-muted-foreground">{people.length === 1 ? t("person") : t("people")}</div></div>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <AvatarStack names={people.map((p) => p.name)} />
-                      <span className="text-xs text-muted-foreground">{idle === null ? "No activity yet" : `Active ${idle}d ago`}</span>
+                      <span className="text-xs text-muted-foreground">{idle === null ? t("No activity yet") : t("Active {days}d ago", { days: idle })}</span>
                     </div>
                   </CardContent>
                 </Card>

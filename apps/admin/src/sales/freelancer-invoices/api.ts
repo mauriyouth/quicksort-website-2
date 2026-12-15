@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSession } from "@clerk/react";
+import { t } from "@quicksort/i18n";
 
 const PATH = "/api/freelancer-invoices";
 
@@ -13,7 +14,7 @@ export class FreelancerInvoicesError extends Error {
   }
 }
 
-export function errorText(error: unknown, fallback = "The freelancer invoice request failed. Please try again."): string {
+export function errorText(error: unknown, fallback = t("The freelancer invoice request failed. Please try again.")): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
@@ -29,18 +30,18 @@ export function useFreelancerInvoicesApi() {
   const sessionId = session?.id;
   const request = useCallback(async <T,>(method: "GET" | "POST", query: string, body?: object): Promise<T> => {
     const token = await sessionRef.current?.getToken({ template: "supabase" });
-    if (!token) throw new Error("Sign in again to manage freelancer invoices.");
+    if (!token) throw new Error(t("Sign in again to manage freelancer invoices."));
     const response = await fetch(`${PATH}${query}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.headers.get("content-type")?.includes("application/json")) {
-      throw new Error("Freelancer invoices are unavailable. Deploy the updated admin app first.");
+      throw new Error(t("Freelancer invoices are unavailable. Deploy the updated admin app first."));
     }
     const result = (await response.json()) as Record<string, unknown>;
     if (!response.ok) {
-      throw new FreelancerInvoicesError(typeof result.error === "string" && result.error ? result.error : "The freelancer invoice request failed.", response.status);
+      throw new FreelancerInvoicesError(typeof result.error === "string" && result.error ? result.error : t("The freelancer invoice request failed."), response.status);
     }
     return result as T;
     // eslint-disable-next-line react-hooks/exhaustive-deps

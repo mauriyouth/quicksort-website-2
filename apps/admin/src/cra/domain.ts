@@ -1,15 +1,16 @@
 import { z } from 'zod';
+import { formatDate, t } from '@quicksort/i18n';
 
 export const statusLabels = {
-  rtt: 'RTT',
-  unpaid_leave: 'Congés sans solde',
-  paid_leave: 'Congés Payés',
-  internal: 'Internal',
-  client_project: 'Client Project',
+  rtt: t('RTT'),
+  unpaid_leave: t('Congés sans solde'),
+  paid_leave: t('Congés Payés'),
+  internal: t('Internal||activity'),
+  client_project: t('Client Project'),
 };
 // Freelancers accrue no CP/RTT: their only leave is an unpaid absence, stored
 // as 'unpaid_leave' and shown as “Absence”.
-export const freelanceStatusLabels = { ...statusLabels, unpaid_leave: 'Absence' };
+export const freelanceStatusLabels = { ...statusLabels, unpaid_leave: t('Absence') };
 export type StatusLabels = typeof statusLabels;
 export function isFreelance(employee: { contract_type?: string | null }) {
   return employee.contract_type === 'Freelance';
@@ -110,7 +111,7 @@ export function monthDays(month: string) {
   return Array.from({ length: days }, (_, index) => {
     const day = `${parsed}-${String(index + 1).padStart(2, '0')}`;
     const date = new Date(`${day}T12:00:00`);
-    return { day, label: date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }), weekend: [0, 6].includes(date.getDay()), holiday: holidays[day] ?? null };
+    return { day, label: formatDate(date, { weekday: 'short', day: 'numeric', month: 'short' }), weekend: [0, 6].includes(date.getDay()), holiday: holidays[day] ?? null };
   });
 }
 export function withinEmployment(employee: Employee, day: string) {

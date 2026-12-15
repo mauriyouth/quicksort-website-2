@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { db, errorMessage, isMissingRelationError } from '@quicksort/hr-db';
 import { z } from 'zod';
+import { formatNumber } from '@quicksort/i18n';
 
 /**
  * Leave balances and accrual rates. Balances are derived server-side by the
@@ -123,7 +124,7 @@ export async function deletePayslipCheckpoint(employeeId: string): Promise<void>
 }
 
 export function fmtDays(amount: number): string {
-  return amount % 1 ? amount.toFixed(1) : String(amount);
+  return formatNumber(amount, { minimumFractionDigits: amount % 1 ? 1 : 0, maximumFractionDigits: amount % 1 ? 1 : 0 });
 }
 
 export function useLeaveBalances(employeeIds: string[]): { balances: LeaveBalance[]; error: string; reload: () => void } {

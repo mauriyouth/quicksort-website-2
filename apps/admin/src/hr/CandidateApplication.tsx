@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db, errorMessage } from '@quicksort/hr-db';
 import { Button, Input, NativeSelect, NativeSelectOption, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea } from '@quicksort-sas/ui';
 import { cn } from 'cn';
+import { formatDate, formatDateTime, t, tn, tNode } from '@quicksort/i18n';
 import { MAX_INTAKE_PDF_BYTES, certificationEntry, certificationLines, credentialLines, educationEntry, educationLines, languageEntry, languageLines, parsedProfileSchema, type CredentialKind, type ExperienceItem } from '../candidate-intake';
 import { linkButton } from '../ui';
 import type { Application, ApplicationStage, Event, Person } from './domain';
@@ -23,8 +24,8 @@ import { CREDENTIAL_FORMS, Dialog, Empty, Field, Form, date, initials, label, te
 const card = 'rounded-xl border border-border bg-card text-card-foreground';
 const cardTitle = 'm-0 text-base font-semibold';
 const quiet = 'text-[13px] text-muted-foreground';
-const SIGNALS = ['Skills match the role', 'Right seniority', 'Relevant experience', 'Location works', 'Strong referral'];
-const REASONS = ['Skills gap', 'Not senior enough', 'Salary expectations', 'Location / remote', 'Culture or motivation', 'Other'];
+const SIGNALS = [t('Skills match the role'), t('Right seniority'), t('Relevant experience'), t('Location works'), t('Strong referral')];
+const REASONS = [t('Skills gap'), t('Not senior enough'), t('Salary expectations'), t('Location / remote'), t('Culture or motivation'), t('Other||rejection reason')];
 
 const listed = (raw: string) => raw.split(/[\n,]/).map(item => item.trim()).filter(Boolean);
 const lines = (raw: string) => raw.split('\n').map(item => item.trim()).filter(Boolean);
@@ -36,7 +37,6 @@ const badge = (name: string) => {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return (words.length > 1 ? initials(name) : name.trim().slice(0, 2)).toUpperCase();
 };
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function months(start: string, end: string) {
   const [sy, sm] = start.split('-').map(Number);
@@ -47,12 +47,12 @@ function months(start: string, end: string) {
 }
 function duration(total: number) {
   const years = Math.floor(total / 12), rest = total % 12;
-  return [years ? `${years} yr${years === 1 ? '' : 's'}` : '', rest ? `${rest} mo${rest === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ') || '< 1 mo';
+  return [years ? tn(years, '{count} yr', '{count} yrs') : '', rest ? tn(rest, '{count} mo', '{count} mos') : ''].filter(Boolean).join(' ') || t('< 1 mo');
 }
 function monthLabel(value: string) {
   const [y, m] = value.split('-').map(Number);
   if (!y) return '';
-  return m ? new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : String(y);
+  return m ? formatDate(new Date(y, m - 1, 1), { month: 'short', year: 'numeric' }) : String(y);
 }
 const newestFirst = (items: ExperienceItem[]) => [...items].sort((a, b) => (b.end ? b.start : '9999').localeCompare(a.end ? a.start : '9999') || b.start.localeCompare(a.start));
 
@@ -68,7 +68,7 @@ function CardHead({ title, level = 2, action }: { title: string; level?: 2 | 3; 
     {action}
   </div>;
 }
-function AddButton({ onClick, children = '+ Add' }: { onClick: () => void; children?: ReactNode }) {
+function AddButton({ onClick, children = t('+ Add') }: { onClick: () => void; children?: ReactNode }) {
   return <Button type="button" variant="ghost" size="sm" onClick={onClick}>{children}</Button>;
 }
 /** Adds one credential (degree, certification, language) with one input per field. */
@@ -78,7 +78,7 @@ function CredentialAdd({ kind, onSave, onCancel, busy }: { kind: CredentialKind;
   const [first, ...rest] = form.fields;
   const ready = !!entry[first.key].trim();
   const input = (field: typeof first, className?: string, autoFocus = false) => <Input key={field.key} aria-label={field.label} autoFocus={autoFocus} className={cn(field.year ? 'num w-28 flex-none' : className)} inputMode={field.year ? 'numeric' : undefined} value={entry[field.key]} placeholder={field.placeholder} onChange={event => setEntry(current => ({ ...current, [field.key]: event.target.value }))} />;
-  return <form className="flex flex-col gap-2" aria-label={`New ${form.noun.toLowerCase()}`} onSubmit={event => {
+  return <form className="flex flex-col gap-2" aria-label={t('New entry: {item}', { item: form.noun.toLowerCase() })} onSubmit={event => {
     event.preventDefault();
     if (ready) void onSave(form.write(entry)).then(onCancel, () => {});
   }} onKeyDown={event => {
@@ -89,8 +89,8 @@ function CredentialAdd({ kind, onSave, onCancel, busy }: { kind: CredentialKind;
       {rest.map(field => input(field, 'min-w-0 flex-1 basis-40'))}
     </div>
     <div className="flex justify-end gap-2">
-      <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
-      <Button type="submit" size="sm" disabled={busy || !ready}>Add</Button>
+      <Button type="button" size="sm" variant="outline" onClick={onCancel}>{t('Cancel')}</Button>
+      <Button type="submit" size="sm" disabled={busy || !ready}>{t('Add')}</Button>
     </div>
   </form>;
 }
@@ -104,8 +104,8 @@ function InlineAdd({ label: title, placeholder, onSave, onCancel, busy }: { labe
     <Input aria-label={title} autoFocus className="min-w-0 flex-1 basis-48" value={value} placeholder={placeholder} onChange={event => setValue(event.target.value)} onKeyDown={event => {
       if (event.key === 'Escape') onCancel();
     }} />
-    <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
-    <Button type="submit" size="sm" disabled={busy || !value.trim()}>Add</Button>
+    <Button type="button" size="sm" variant="outline" onClick={onCancel}>{t('Cancel')}</Button>
+    <Button type="submit" size="sm" disabled={busy || !value.trim()}>{t('Add')}</Button>
   </form>;
 }
 
@@ -176,7 +176,7 @@ export function CandidateApplication({ person, context, initialId, records }: {
   }, [currentId]);
 
   if (!current) return <>
-    <Empty>No application yet. Add this person to a hiring need from Recruiting → Talent pool.</Empty>
+    <Empty>{t('No application yet. Add this person to a hiring need from Recruiting → Talent pool.')}</Empty>
     <CandidateContext person={person} context={context} />
   </>;
 
@@ -189,46 +189,46 @@ export function CandidateApplication({ person, context, initialId, records }: {
   const advanced = async (from: ApplicationStage, to: ApplicationStage) => {
     setTarget('');
     setDone({
-      text: `Moved to ${label(to)}`,
-      undo: () => run({ kind: 'move_application', application_id: current.id, expected_version: latest().version, to_stage: from, rationale: `Undo of the move to ${label(to)}` }, `Moved back to ${label(from)}.`)
+      text: t('Moved to {stage}', { stage: label(to) }),
+      undo: () => run({ kind: 'move_application', application_id: current.id, expected_version: latest().version, to_stage: from, rationale: `Undo of the move to ${label(to)}` }, t('Moved back to {stage}.', { stage: label(from) }))
     });
   };
   const closed = (status: string) => setDone({
-    text: `Application closed · ${label(status)}`,
-    undo: () => run({ kind: 'reopen_application', application_id: current.id, expected_version: latest().version, rationale: 'Undo of the disposition' }, 'Application reopened.')
+    text: t('Application closed · {status}', { status: label(status) }),
+    undo: () => run({ kind: 'reopen_application', application_id: current.id, expected_version: latest().version, rationale: 'Undo of the disposition' }, t('Application reopened.'))
   });
   const age = daysSince(current.stage_entered_at);
 
   return <div className="flex min-w-0 flex-col gap-5">
-    <section aria-label="Application" className={cn(card, 'overflow-hidden')}>
+    <section aria-label={t('Application')} className={cn(card, 'overflow-hidden')}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2">
-          <label htmlFor={`application-${person.id}`} className="label-mono">Application</label>
+          <label htmlFor={`application-${person.id}`} className="label-mono">{t('Application')}</label>
           <NativeSelect id={`application-${person.id}`} className="min-w-0 font-semibold" value={current.id} onChange={event => setSelected(event.target.value)}>
             {applications.map(application => <NativeSelectOption value={application.id} key={application.id}>
-              {workspace.opportunities.find(item => item.id === application.opportunity_id)?.title ?? 'Hiring need'}{applications.length > 1 ? ` · ${date(application.created_at)}` : ''}
+              {workspace.opportunities.find(item => item.id === application.opportunity_id)?.title ?? t('Hiring need')}{applications.length > 1 ? ` · ${date(application.created_at)}` : ''}
             </NativeSelectOption>)}
           </NativeSelect>
           <StatusTag status={current.status} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {person.email && <a className={linkButton({ variant: 'outline', size: 'sm' })} href={`mailto:${person.email}`}>Email</a>}
-          {active && <Button variant="outline" size="sm" onClick={() => setScheduling(true)}>Schedule interview</Button>}
+          {person.email && <a className={linkButton({ variant: 'outline', size: 'sm' })} href={`mailto:${person.email}`}>{t('Email')}</a>}
+          {active && <Button variant="outline" size="sm" onClick={() => setScheduling(true)}>{t('Schedule interview')}</Button>}
         </div>
       </div>
       <div className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border px-5 py-2.5', quiet)}>
-        <span>Opened {date(current.created_at)}</span>
-        {active && <span>· {plural(age, 'day')} in current stage</span>}
+        <span>{t('Opened {date}', { date: date(current.created_at) })}</span>
+        {active && <span>· {tn(age, '{count} day in current stage', '{count} days in current stage')}</span>}
         <span>·</span>
         <OwnerControl application={current} context={context} />
       </div>
-      <ol aria-label="Pipeline stages" className="m-0 grid list-none grid-cols-[repeat(8,minmax(112px,1fr))] gap-1.5 overflow-x-auto p-4 px-5">
+      <ol aria-label={t('Pipeline stages')} className="m-0 grid list-none grid-cols-[repeat(8,minmax(112px,1fr))] gap-1.5 overflow-x-auto p-4 px-5">
         {stages.map((stage, index) => {
           const isDone = index < stageIndex || current.status === 'hired';
           const isCurrent = index === stageIndex && current.status !== 'hired';
           const isTarget = active && index === stages.indexOf(moveTarget as ApplicationStage) && index > stageIndex;
           const pickable = active && index > stageIndex;
-          const tag = isDone ? 'Done' : isCurrent ? active ? 'Current' : 'Closed' : isTarget ? 'Moving to' : `Step ${index + 1}`;
+          const tag = isDone ? t('Done') : isCurrent ? active ? t('Current') : t('Closed') : isTarget ? t('Moving to') : t('Step {number}', { number: index + 1 });
           return <li key={stage} className="min-w-0">
             <button type="button" aria-disabled={!pickable || undefined} aria-current={isCurrent ? 'step' : undefined} onClick={() => {
               if (pickable) setTarget(stage);
@@ -245,8 +245,8 @@ export function CandidateApplication({ person, context, initialId, records }: {
     {done && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-foreground px-4 py-3.5 text-background">
       <span>{done.text}</span>
       <div className="flex gap-2">
-        <Button size="sm" variant="ghost" className="border border-background/40 text-background hover:bg-background/10 hover:text-background" disabled={busy} onClick={() => void done.undo().then(() => setDone(null), () => {})}>Undo</Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Dismiss" className="text-background hover:bg-background/10 hover:text-background" onClick={() => setDone(null)}><X aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="border border-background/40 text-background hover:bg-background/10 hover:text-background" disabled={busy} onClick={() => void done.undo().then(() => setDone(null), () => {})}>{t('Undo')}</Button>
+        <Button size="icon-sm" variant="ghost" aria-label={t('Dismiss||hr toast')} className="text-background hover:bg-background/10 hover:text-background" onClick={() => setDone(null)}><X aria-hidden="true" /></Button>
       </div>
     </div>}
 
@@ -263,12 +263,12 @@ export function CandidateApplication({ person, context, initialId, records }: {
 
     {records(current)}
 
-    {scheduling && <Dialog title={`Schedule an interview · ${person.full_name}`} close={() => setScheduling(false)}>
+    {scheduling && <Dialog title={t('Schedule an interview · {name}', { name: person.full_name })} close={() => setScheduling(false)}>
       <Form run={async (input, success) => {
         const result = await run(input, success);
         setScheduling(false);
         return result;
-      }} busy={busy} button="Schedule interview" success="Interview recorded. Send the calendar invitation manually." submit={data => ({
+      }} busy={busy} button={t('Schedule interview')} success={t('Interview recorded. Send the calendar invitation manually.')} submit={data => ({
         kind: 'schedule_interview',
         application_id: current.id,
         interview_kind: text(data, 'interview_kind') as 'hr' | 'technical' | 'client',
@@ -276,10 +276,10 @@ export function CandidateApplication({ person, context, initialId, records }: {
         panel: text(data, 'panel'),
         location: text(data, 'location')
       })}>
-        <Field name="interview_kind" label="Interview type" options={['hr', 'technical', 'client'].map(value => ({ value, label: label(value) }))} required />
-        <Field name="scheduled_at" label="Date and time" type="datetime-local" required />
-        <Field name="panel" label="Interview panel" required hint="Names or email addresses of the interviewers." />
-        <Field name="location" label="Meeting link or location" />
+        <Field name="interview_kind" label={t('Interview type')} options={['hr', 'technical', 'client'].map(value => ({ value, label: label(value) }))} required />
+        <Field name="scheduled_at" label={t('Date and time')} type="datetime-local" required />
+        <Field name="panel" label={t('Interview panel')} required hint={t('Names or email addresses of the interviewers.')} />
+        <Field name="location" label={t('Meeting link or location')} />
       </Form>
     </Dialog>}
   </div>;
@@ -294,22 +294,22 @@ function OwnerControl({ application, context }: { application: Application; cont
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(application.owner_email || actorEmail);
   if (!editing) return <span className="inline-flex items-center gap-1">
-    Owner:
+    {t('Owner:')}
     <Button variant="link" size="xs" className="h-auto px-0 text-[13px] text-foreground" onClick={() => {
       setValue(application.owner_email || actorEmail);
       setEditing(true);
-    }}>{application.owner_email || 'Assign'}</Button>
+    }}>{application.owner_email || t('Assign')}</Button>
   </span>;
   return <form className="inline-flex flex-wrap items-center gap-1.5" onSubmit={event => {
     event.preventDefault();
     void run({ kind: 'assign_application_owner', application_id: application.id, expected_version: application.version, owner_email: value.trim() }, '').then(() => setEditing(false), () => {});
   }}>
-    <label htmlFor={`owner-${application.id}`}>Owner:</label>
+    <label htmlFor={`owner-${application.id}`}>{t('Owner:')}</label>
     <Input id={`owner-${application.id}`} type="email" autoFocus className="h-8 w-60" value={value} onChange={event => setValue(event.target.value)} onKeyDown={event => {
       if (event.key === 'Escape') setEditing(false);
     }} />
-    <Button type="button" size="sm" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
-    <Button type="submit" size="sm" disabled={busy}>Save</Button>
+    <Button type="button" size="sm" variant="outline" onClick={() => setEditing(false)}>{t('Cancel')}</Button>
+    <Button type="submit" size="sm" disabled={busy}>{t('Save')}</Button>
   </form>;
 }
 
@@ -350,37 +350,37 @@ function DecisionPanel({ application, context, target, setTarget, onAdvanced, on
       setSaving(false);
     }
   }
-  return <section aria-label="Stage decision" className={cn(card, 'flex flex-col gap-[18px] border-faint p-5')}>
+  return <section aria-label={t('Stage decision')} className={cn(card, 'flex flex-col gap-[18px] border-faint p-5')}>
     <div className="flex flex-col gap-1">
-      <h2 className={cardTitle}>Decision</h2>
-      <span className={quiet}>Currently in <strong className="font-semibold text-foreground">{label(application.stage)}</strong></span>
+      <h2 className={cardTitle}>{t('Decision')}</h2>
+      <span className={quiet}>{tNode('Currently in {stage}', { stage: <strong className="font-semibold text-foreground">{label(application.stage)}</strong> })}</span>
     </div>
-    <div role="tablist" aria-label="Decision type" className="grid grid-cols-2 gap-1 rounded-[10px] bg-muted p-1">
-      <button type="button" role="tab" aria-selected={mode === 'advance'} className={tab(mode === 'advance')} onClick={() => setMode('advance')}>Advance</button>
-      <button type="button" role="tab" aria-selected={mode === 'reject'} className={tab(mode === 'reject')} onClick={() => setMode('reject')}>Reject or close</button>
+    <div role="tablist" aria-label={t('Decision type')} className="grid grid-cols-2 gap-1 rounded-[10px] bg-muted p-1">
+      <button type="button" role="tab" aria-selected={mode === 'advance'} className={tab(mode === 'advance')} onClick={() => setMode('advance')}>{t('Advance')}</button>
+      <button type="button" role="tab" aria-selected={mode === 'reject'} className={tab(mode === 'reject')} onClick={() => setMode('reject')}>{t('Reject or close')}</button>
     </div>
 
     {mode === 'advance' && (targets.length ? <div className="flex flex-col gap-[18px]">
       <div className="flex flex-col gap-2">
-        <span className="text-[13px] font-semibold">Move to</span>
+        <span className="text-[13px] font-semibold">{t('Move to||hr stage')}</span>
         <div className="flex flex-wrap gap-1.5">
-          {targets.map((stage, index) => <Pill key={stage} selected={stage === target} onClick={() => setTarget(stage)}>{label(stage)}{index === 0 ? '  ·  next' : ''}</Pill>)}
+          {targets.map((stage, index) => <Pill key={stage} selected={stage === target} onClick={() => setTarget(stage)}>{label(stage)}{index === 0 ? `  ·  ${t('next')}` : ''}</Pill>)}
         </div>
       </div>
       {target && <div className="flex flex-col gap-2">
-        <span className="text-[13px] font-semibold">Required for {label(target)}</span>
+        <span className="text-[13px] font-semibold">{t('Required for {stage}', { stage: label(target) })}</span>
         <Readiness key={`${target}-${workspace.events.length}`} applicationId={application.id} stage={target} onLoaded={onLoaded} />
       </div>}
       <div className="flex flex-col gap-2">
-        <span className="text-[13px] font-semibold">What supports this move?</span>
+        <span className="text-[13px] font-semibold">{t('What supports this move?')}</span>
         <div className="flex flex-wrap gap-1.5">
           {SIGNALS.map(signal => <Pill key={signal} selected={signals.includes(signal)} onClick={() => setSignals(list => list.includes(signal) ? list.filter(item => item !== signal) : [...list, signal])}>{signal}</Pill>)}
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={`advance-${application.id}`} className="text-[13px] font-semibold">Comment <span className="text-destructive">*</span></label>
-        <Textarea id={`advance-${application.id}`} rows={4} className="resize-y" value={comment} onChange={event => setComment(event.target.value)} placeholder="Factual evidence for the move, e.g. what you saw in the CV or call." />
-        <span className="text-xs text-muted-foreground">Internal. Saved to the candidate record, never shared with them.</span>
+        <label htmlFor={`advance-${application.id}`} className="text-[13px] font-semibold">{t('Comment')} <span className="text-destructive">*</span></label>
+        <Textarea id={`advance-${application.id}`} rows={4} className="resize-y" value={comment} onChange={event => setComment(event.target.value)} placeholder={t('Factual evidence for the move, e.g. what you saw in the CV or call.')} />
+        <span className="text-xs text-muted-foreground">{t('Internal. Saved to the candidate record, never shared with them.')}</span>
       </div>
       {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
       <Button size="lg" className="h-12 text-[15px]" disabled={!canAdvance} onClick={() => {
@@ -392,32 +392,32 @@ function DecisionPanel({ application, context, target, setTarget, onAdvanced, on
           setComment('');
           onAdvanced(from, to);
         });
-      }}>{saving ? 'Recording…' : `Move to ${target ? label(target) : '…'} →`}</Button>
-    </div> : <p className={cn('m-0', quiet)}>This application is at the last stage. Hire the candidate from the section below once the contract is signed.</p>)}
+      }}>{saving ? t('Recording…') : t('Move to {stage} →', { stage: target ? label(target) : '…' })}</Button>
+    </div> : <p className={cn('m-0', quiet)}>{t('This application is at the last stage. Hire the candidate from the section below once the contract is signed.')}</p>)}
 
     {mode === 'reject' && <div className="flex flex-col gap-[18px]">
       <div className="flex flex-col gap-2">
-        <span className="text-[13px] font-semibold">Disposition</span>
+        <span className="text-[13px] font-semibold">{t('Disposition')}</span>
         <div className="flex flex-wrap gap-1.5">
           {(['rejected', 'withdrawn'] as const).map(value => <Pill key={value} selected={disposition === value} onClick={() => setDisposition(value)}>{label(value)}</Pill>)}
         </div>
       </div>
       <div className="flex flex-col gap-2">
-        <span className="text-[13px] font-semibold">Reason <span className="text-destructive">*</span></span>
+        <span className="text-[13px] font-semibold">{t('Reason')} <span className="text-destructive">*</span></span>
         <div className="flex flex-wrap gap-1.5">
           {REASONS.map(value => <Pill key={value} danger selected={reason === value} onClick={() => setReason(current => current === value ? '' : value)}>{value}</Pill>)}
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={`reject-${application.id}`} className="text-[13px] font-semibold">Details</label>
-        <Textarea id={`reject-${application.id}`} rows={3} className="resize-y" value={details} onChange={event => setDetails(event.target.value)} placeholder="Pick a reason above or describe it here." />
-        <span className="text-xs text-muted-foreground">History is kept. The application can be reopened later.</span>
+        <label htmlFor={`reject-${application.id}`} className="text-[13px] font-semibold">{t('Details')}</label>
+        <Textarea id={`reject-${application.id}`} rows={3} className="resize-y" value={details} onChange={event => setDetails(event.target.value)} placeholder={t('Pick a reason above or describe it here.')} />
+        <span className="text-xs text-muted-foreground">{t('History is kept. The application can be reopened later.')}</span>
       </div>
       {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
       <Button size="lg" variant="destructive" className="h-12 text-[15px]" disabled={!canClose} onClick={() => {
         const status = disposition;
         void submit(() => run({ kind: 'dispose_application', application_id: application.id, expected_version: application.version, status, reason: [reason, details.trim()].filter(Boolean).join(' — ') }, ''), () => onClosed(status));
-      }}>{saving ? 'Recording…' : 'Record disposition'}</Button>
+      }}>{saving ? t('Recording…') : t('Record disposition')}</Button>
     </div>}
   </section>;
 }
@@ -426,14 +426,14 @@ function ClosedPanel({ application, context, onReopened }: { application: Applic
   const { run, busy } = context;
   const [error, setError] = useState('');
   const reopenable = application.status === 'rejected' || application.status === 'withdrawn';
-  return <section aria-label="Stage decision" className={cn(card, 'flex flex-col gap-3 p-5')}>
-    <h2 className={cardTitle}>{application.status === 'hired' ? 'Hired' : `Closed · ${label(application.status)}`}</h2>
+  return <section aria-label={t('Stage decision')} className={cn(card, 'flex flex-col gap-3 p-5')}>
+    <h2 className={cardTitle}>{application.status === 'hired' ? t('Hired') : t('Closed · {status}', { status: label(application.status) })}</h2>
     {application.reason && <p className="m-0 text-sm">{application.reason}</p>}
-    <span className={quiet}>Last stage: {label(application.stage)} · updated {date(application.updated_at)}</span>
+    <span className={quiet}>{t('Last stage: {stage} · updated {date}', { stage: label(application.stage), date: date(application.updated_at) })}</span>
     {reopenable && <Button variant="outline" disabled={busy} onClick={() => {
       setError('');
-      void run({ kind: 'reopen_application', application_id: application.id, expected_version: application.version }, 'Application reopened.').then(onReopened, failure => setError(errorMessage(failure)));
-    }}>Reopen application</Button>}
+      void run({ kind: 'reopen_application', application_id: application.id, expected_version: application.version }, t('Application reopened.')).then(onReopened, failure => setError(errorMessage(failure)));
+    }}>{t('Reopen application')}</Button>}
     {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
   </section>;
 }
@@ -454,16 +454,16 @@ function CandidateContext({ person, context, application }: {
   return <>
     <Resumes person={person} save={save} busy={busy} />
     <section className={cn(card, 'flex flex-col gap-4 p-5')}>
-      <h2 className={cardTitle}>At a glance</h2>
+      <h2 className={cardTitle}>{t('At a glance')}</h2>
       <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
-        <Glance term="Current title">{now ? `${now.title}${now.company ? ` · ${now.company}` : ''}` : person.headline || '—'}</Glance>
-        <Glance term="Hiring need">{opportunity?.title ?? '—'}</Glance>
-        <Glance term="Location">{person.location || '—'}</Glance>
-        <Glance term="Applied via">{application ? <>
+        <Glance term={t('Current title')}>{now ? `${now.title}${now.company ? ` · ${now.company}` : ''}` : person.headline || '—'}</Glance>
+        <Glance term={t('Hiring need')}>{opportunity?.title ?? '—'}</Glance>
+        <Glance term={t('Location||hr')}>{person.location || '—'}</Glance>
+        <Glance term={t('Applied via')}>{application ? <>
           {person.linkedin_url && application.source === 'linkedin' ? <a href={person.linkedin_url} target="_blank" rel="noopener noreferrer">LinkedIn</a> : label(application.source)}
           {application.referrer && ` (${application.referrer})`} · {date(application.created_at)}
         </> : label(person.source || 'other')}</Glance>
-        {person.linkedin_url && <Glance term="LinkedIn"><a className="inline-flex items-center gap-1 font-medium" href={person.linkedin_url} target="_blank" rel="noopener noreferrer">LinkedIn profile <ArrowUpRight className="size-3" aria-hidden="true" /></a></Glance>}
+        {person.linkedin_url && <Glance term="LinkedIn"><a className="inline-flex items-center gap-1 font-medium" href={person.linkedin_url} target="_blank" rel="noopener noreferrer">{t('LinkedIn profile')} <ArrowUpRight className="size-3" aria-hidden="true" /></a></Glance>}
       </dl>
     </section>
     <ProfileDescription summary={person.summary} save={save} busy={busy} />
@@ -483,8 +483,8 @@ function Glance({ term, children }: { term: string; children: ReactNode }) {
   </div>;
 }
 
-const RESUME_LANGUAGES: { key: CvLanguage; title: string }[] = [{ key: 'en', title: 'English' }, { key: 'fr', title: 'French' }];
-const uploadedOn = (cv: FiledCv) => cv.createdTime || cv.modifiedTime ? ` · uploaded ${date(cv.createdTime || cv.modifiedTime || '')}` : '';
+const RESUME_LANGUAGES: { key: CvLanguage; title: string }[] = [{ key: 'en', title: t('English') }, { key: 'fr', title: t('French') }];
+const uploadedOn = (cv: FiledCv) => cv.createdTime || cv.modifiedTime ? ` · ${t('uploaded {date}', { date: date(cv.createdTime || cv.modifiedTime || '') })}` : '';
 
 /**
  * The person's resumes on Google Drive: one English and one French. Each
@@ -499,16 +499,16 @@ function Resumes({ person, save, busy }: { person: Person; save: SaveProfile; bu
   const input = useRef<HTMLInputElement>(null);
   const uploadFor = useRef<CvLanguage>('en');
   async function upload(file: File, language: CvLanguage) {
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) return setError('Upload the resume as a PDF.');
-    if (file.size > MAX_INTAKE_PDF_BYTES) return setError('The PDF is larger than 10 MB.');
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) return setError(t('Upload the resume as a PDF.'));
+    if (file.size > MAX_INTAKE_PDF_BYTES) return setError(t('The PDF is larger than 10 MB.'));
     setWorking(language);
     setError('');
     // Through the candidate-documents bucket, as in Add person: the API reads it back and files it on Drive.
     const path = `${userId}/${crypto.randomUUID()}.pdf`;
     try {
-      if (!userId) throw new Error('Your session expired. Sign in again.');
+      if (!userId) throw new Error(t('Your session expired. Sign in again.'));
       const uploaded = await db().storage.from('candidate-documents').upload(path, file, { upsert: false, contentType: 'application/pdf' });
-      if (uploaded.error) throw new Error('The PDF could not be uploaded. Please try again.');
+      if (uploaded.error) throw new Error(t('The PDF could not be uploaded. Please try again.'));
       await fileResume(getToken, { storagePath: path, personId: person.id, personName: person.full_name, language });
       refresh();
     } catch (failure) {
@@ -535,13 +535,13 @@ function Resumes({ person, save, busy }: { person: Person; save: SaveProfile; bu
     input.current?.click();
   };
   const sources = cvs ? [
-    ...RESUME_LANGUAGES.flatMap(item => cvs[item.key] ? [{ id: cvs[item.key]!.id, title: `${item.title} resume` }] : []),
-    ...(cvs.other ? [{ id: cvs.other.id, title: 'Unlabelled resume' }] : [])
+    ...RESUME_LANGUAGES.flatMap(item => cvs[item.key] ? [{ id: cvs[item.key]!.id, title: t('{language} resume', { language: item.title }) }] : []),
+    ...(cvs.other ? [{ id: cvs.other.id, title: t('Unlabelled resume') }] : [])
   ] : [];
-  return <section className={cn(card, 'flex flex-col gap-3 px-5 py-4')} aria-label="Resumes">
+  return <section className={cn(card, 'flex flex-col gap-3 px-5 py-4')} aria-label={t('Resumes')}>
     <div className="flex flex-col gap-0.5">
-      <h2 className={cardTitle}>Resumes</h2>
-      <span className={quiet}>One English and one French resume, filed on Google Drive. Uploading replaces that language's resume.</span>
+      <h2 className={cardTitle}>{t('Resumes')}</h2>
+      <span className={quiet}>{t("One English and one French resume, filed on Google Drive. Uploading replaces that language's resume.")}</span>
     </div>
     <input ref={input} type="file" accept="application/pdf,.pdf" hidden onChange={event => {
       const file = event.target.files?.[0];
@@ -551,15 +551,15 @@ function Resumes({ person, save, busy }: { person: Person; save: SaveProfile; bu
     <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
       {RESUME_LANGUAGES.map(item => {
         const cv = cvs?.[item.key];
-        return <ResumeRow key={item.key} title={item.title} cv={cv} status={cvs === undefined ? 'Looking on Google Drive…' : cv ? `${cv.name}${uploadedOn(cv)}` : 'Not filed yet'} preview={setPreviewing}>
+        return <ResumeRow key={item.key} title={item.title} cv={cv} status={cvs === undefined ? t('Looking on Google Drive…') : cv ? `${cv.name}${uploadedOn(cv)}` : t('Not filed yet')} preview={setPreviewing}>
           <Button variant={cv ? 'ghost' : 'outline'} size="sm" disabled={!!working || cvs === undefined} onClick={() => pick(item.key)}>
-            {working === item.key ? 'Uploading…' : cv ? 'Replace' : 'Upload PDF'}
+            {working === item.key ? t('Uploading…') : cv ? t('Replace') : t('Upload PDF')}
           </Button>
         </ResumeRow>;
       })}
-      {cvs?.other && <ResumeRow title="Language not set" cv={cvs.other} status={`${cvs.other.name}${uploadedOn(cvs.other)}`} preview={setPreviewing}>
+      {cvs?.other && <ResumeRow title={t('Language not set')} cv={cvs.other} status={`${cvs.other.name}${uploadedOn(cvs.other)}`} preview={setPreviewing}>
         {RESUME_LANGUAGES.map(item => <Button key={item.key} variant="ghost" size="sm" disabled={!!working} onClick={() => void markLanguage(cvs.other!, item.key)}>
-          {working === `label-${item.key}` ? 'Saving…' : `Mark ${item.title}`}
+          {working === `label-${item.key}` ? t('Saving…') : t('Mark {language}', { language: item.title })}
         </Button>)}
       </ResumeRow>}
     </ul>
@@ -572,7 +572,7 @@ function Resumes({ person, save, busy }: { person: Person; save: SaveProfile; bu
 function ResumeRow({ title, cv, status, preview, children }: { title: string; cv: FiledCv | null | undefined; status: string; preview: (cv: FiledCv) => void; children?: ReactNode }) {
   return <li className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1">
     <div className="flex min-w-0 items-center gap-3">
-      <button type="button" disabled={!cv} onClick={() => cv && preview(cv)} aria-label={`Preview the ${title} resume`} className="flex h-12 w-9 flex-none flex-col gap-[3px] rounded border border-border bg-background px-[5px] py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:cursor-pointer disabled:opacity-40">
+      <button type="button" disabled={!cv} onClick={() => cv && preview(cv)} aria-label={t('Preview the {language} resume', { language: title })} className="flex h-12 w-9 flex-none flex-col gap-[3px] rounded border border-border bg-background px-[5px] py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:cursor-pointer disabled:opacity-40">
         <span className="block h-[4px] w-[70%] rounded-[1px] bg-foreground" />
         {[100, 90, 100, 60].map((width, index) => <span key={index} className="block h-[2px] bg-border" style={{ width: `${width}%` }} />)}
       </button>
@@ -583,8 +583,8 @@ function ResumeRow({ title, cv, status, preview, children }: { title: string; cv
     </div>
     <div className="flex flex-wrap items-center gap-1.5">
       {cv && <>
-        <Button variant="outline" size="sm" onClick={() => preview(cv)}>Preview</Button>
-        <a className={linkButton({ variant: 'outline', size: 'sm' })} href={`https://drive.google.com/uc?export=download&id=${encodeURIComponent(cv.id)}`}>Download</a>
+        <Button variant="outline" size="sm" onClick={() => preview(cv)}>{t('Preview')}</Button>
+        <a className={linkButton({ variant: 'outline', size: 'sm' })} href={`https://drive.google.com/uc?export=download&id=${encodeURIComponent(cv.id)}`}>{t('Download')}</a>
       </>}
       {children}
     </div>
@@ -600,20 +600,20 @@ function ResumePreview({ person, cv, open, close }: { person: Person; cv: FiledC
     <SheetContent side="right" className="w-full gap-0 sm:max-w-[640px]">
       <SheetHeader className="flex-row flex-wrap items-center justify-between gap-2.5 border-b border-border pr-14">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <SheetTitle className="text-base">Resume · {person.full_name}</SheetTitle>
+          <SheetTitle className="text-base">{t('Resume · {name}', { name: person.full_name })}</SheetTitle>
           <SheetDescription className="text-xs break-all">{cv.name}</SheetDescription>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <a className={linkButton({ variant: 'outline', size: 'sm' })} href={view} target="_blank" rel="noopener noreferrer">Open in new tab</a>
-          <a className={linkButton({ variant: 'outline', size: 'sm' })} href={`https://drive.google.com/uc?export=download&id=${encodeURIComponent(cv.id)}`}>Download</a>
+          <a className={linkButton({ variant: 'outline', size: 'sm' })} href={view} target="_blank" rel="noopener noreferrer">{t('Open in new tab')}</a>
+          <a className={linkButton({ variant: 'outline', size: 'sm' })} href={`https://drive.google.com/uc?export=download&id=${encodeURIComponent(cv.id)}`}>{t('Download')}</a>
         </div>
       </SheetHeader>
       <div className="min-h-0 flex-1 bg-muted">
-        {open && <iframe title={`CV of ${person.full_name}`} src={`https://drive.google.com/file/d/${encodeURIComponent(cv.id)}/preview`} className="size-full border-0" allow="autoplay" />}
+        {open && <iframe title={t('CV of {name}', { name: person.full_name })} src={`https://drive.google.com/file/d/${encodeURIComponent(cv.id)}/preview`} className="size-full border-0" allow="autoplay" />}
       </div>
       <div className={cn('flex flex-wrap items-center justify-between gap-2.5 border-t border-border px-[18px] py-2.5', quiet)}>
-        <span>Shown in Google Drive's viewer. You need access to the CV folder.</span>
-        {person.linkedin_url && <a href={person.linkedin_url} target="_blank" rel="noopener noreferrer">Compare with LinkedIn profile ↗</a>}
+        <span>{t("Shown in Google Drive's viewer. You need access to the CV folder.")}</span>
+        {person.linkedin_url && <a href={person.linkedin_url} target="_blank" rel="noopener noreferrer">{t('Compare with LinkedIn profile ↗')}</a>}
       </div>
     </SheetContent>
   </Sheet>;
@@ -671,7 +671,7 @@ function ResumeImport({ person, save, busy, getToken, sources }: {
     setDone(null);
     try {
       const token = await getToken();
-      if (!token) throw new Error('Your session expired. Sign in again.');
+      if (!token) throw new Error(t('Your session expired. Sign in again.'));
       const response = await fetch('/api/parse-candidate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -681,7 +681,7 @@ function ResumeImport({ person, save, busy, getToken, sources }: {
       const result: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const failure = z.object({ error: z.string() }).safeParse(result);
-        throw new Error(failure.success ? failure.data.error : `Resume extraction failed (${response.status}).`);
+        throw new Error(failure.success ? failure.data.error : t('Resume extraction failed ({status}).', { status: response.status }));
       }
       const found = z.object({ profile: parsedProfileSchema }).parse(result).profile;
       const current = latest.current.person;
@@ -698,17 +698,17 @@ function ResumeImport({ person, save, busy, getToken, sources }: {
       }).filter(([, value]) => value !== undefined));
       const added = (key: 'degrees' | 'certifications' | 'languages') => credentialLines(key, changes[key] ?? '').filter(line => !credentialLines(key, current[key]).includes(line)).length;
       const updated = [
-        changes.summary && 'description',
-        changes.experience && plural(found.experience.length, 'position'),
-        changes.degrees && plural(added('degrees'), 'degree'),
-        changes.certifications && plural(added('certifications'), 'certification'),
-        changes.languages && plural(added('languages'), 'language'),
-        changes.skills && plural(listed(changes.skills).length - listed(current.skills).length, 'skill')
+        changes.summary && t('description'),
+        changes.experience && tn(found.experience.length, '{count} position', '{count} positions'),
+        changes.degrees && tn(added('degrees'), '{count} degree', '{count} degrees'),
+        changes.certifications && tn(added('certifications'), '{count} certification', '{count} certifications'),
+        changes.languages && tn(added('languages'), '{count} language', '{count} languages'),
+        changes.skills && tn(listed(changes.skills).length - listed(current.skills).length, '{count} skill', '{count} skills')
       ].filter(Boolean);
-      if (!Object.keys(changes).length) return setDone({ text: 'Resume read. The profile already has everything it contains.', previous: null });
+      if (!Object.keys(changes).length) return setDone({ text: t('Resume read. The profile already has everything it contains.'), previous: null });
       const previous = Object.fromEntries(Object.keys(changes).map(key => [key, current[key as keyof Person]])) as Partial<Person>;
       await latest.current.save(changes);
-      setDone({ text: `Updated from the resume${updated.length ? `: ${updated.join(', ')}` : ''}.`, previous });
+      setDone({ text: updated.length ? t('Updated from the resume: {changes}.', { changes: updated.join(', ') }) : t('Updated from the resume.'), previous });
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -717,12 +717,12 @@ function ResumeImport({ person, save, busy, getToken, sources }: {
   }
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-      <span className={quiet}>Update the description, experience, education, certifications, languages and skills from the CV.</span>
+      <span className={quiet}>{t('Update the description, experience, education, certifications, languages and skills from the CV.')}</span>
       <div className="flex flex-wrap items-center gap-2">
-        {sources.length > 1 && <NativeSelect size="sm" aria-label="Resume to import from" value={source?.id ?? ''} onChange={event => setSourceId(event.target.value)}>
+        {sources.length > 1 && <NativeSelect size="sm" aria-label={t('Resume to import from')} value={source?.id ?? ''} onChange={event => setSourceId(event.target.value)}>
           {sources.map(item => <NativeSelectOption key={item.id} value={item.id}>{item.title}</NativeSelectOption>)}
         </NativeSelect>}
-        <Button variant="outline" size="sm" disabled={!hasCv || importing || busy} title={hasCv ? undefined : 'No CV filed on Google Drive'} onClick={() => void importFromResume()}>{importing ? 'Updating from the CV…' : 'Import from resume'}</Button>
+        <Button variant="outline" size="sm" disabled={!hasCv || importing || busy} title={hasCv ? undefined : t('No CV filed on Google Drive')} onClick={() => void importFromResume()}>{importing ? t('Updating from the CV…') : t('Import from resume')}</Button>
       </div>
     </div>
     {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
@@ -732,8 +732,8 @@ function ResumeImport({ person, save, busy, getToken, sources }: {
         {done.previous && <Button size="sm" variant="outline" disabled={busy} onClick={() => {
           const previous = done.previous!;
           void latest.current.save(previous).then(() => setDone(null), failure => setError(errorMessage(failure)));
-        }}>Undo</Button>}
-        <Button size="sm" variant="ghost" onClick={() => setDone(null)}>Close</Button>
+        }}>{t('Undo')}</Button>}
+        <Button size="sm" variant="ghost" onClick={() => setDone(null)}>{t('Close')}</Button>
       </div>
     </div>}
   </>;
@@ -745,25 +745,25 @@ function ProfileDescription({ summary, save, busy }: { summary: string; save: (f
   const [value, setValue] = useState(summary);
   const [error, setError] = useState('');
   return <section className={cn(card, 'flex flex-col gap-3 p-5')}>
-    <CardHead title="Description" action={!editing && <Button type="button" variant="ghost" size="sm" onClick={() => {
+    <CardHead title={t('Description')} action={!editing && <Button type="button" variant="ghost" size="sm" onClick={() => {
       setValue(summary);
       setError('');
       setEditing(true);
-    }}>{summary.trim() ? 'Edit' : '+ Add'}</Button>} />
+    }}>{summary.trim() ? t('Edit') : t('+ Add')}</Button>} />
     {editing ? <form className="flex flex-col gap-2" onSubmit={event => {
       event.preventDefault();
       setError('');
       void save({ summary: value.trim() }).then(() => setEditing(false), failure => setError(errorMessage(failure)));
     }}>
-      <Textarea aria-label="Profile description" autoFocus rows={5} maxLength={5000} value={value} placeholder="The profile or “About me” paragraph of the resume" onChange={event => setValue(event.target.value)} onKeyDown={event => {
+      <Textarea aria-label={t('Profile description')} autoFocus rows={5} maxLength={5000} value={value} placeholder={t('The profile or “About me” paragraph of the resume')} onChange={event => setValue(event.target.value)} onKeyDown={event => {
         if (event.key === 'Escape') setEditing(false);
       }} />
       {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
       <div className="flex gap-2">
-        <Button type="button" size="sm" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
-        <Button type="submit" size="sm" disabled={busy || value.trim() === summary.trim()}>Save</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => setEditing(false)}>{t('Cancel')}</Button>
+        <Button type="submit" size="sm" disabled={busy || value.trim() === summary.trim()}>{t('Save')}</Button>
       </div>
-    </form> : summary.trim() ? <p className="m-0 text-sm leading-relaxed whitespace-pre-line text-foreground/90">{summary}</p> : <p className={cn('m-0', quiet)}>No description yet. Import it from the resume or write one.</p>}
+    </form> : summary.trim() ? <p className="m-0 text-sm leading-relaxed whitespace-pre-line text-foreground/90">{summary}</p> : <p className={cn('m-0', quiet)}>{t('No description yet. Import it from the resume or write one.')}</p>}
   </section>;
 }
 
@@ -779,7 +779,7 @@ function Experience({ items, save, busy }: {
   const total = items.reduce((sum, item) => sum + months(item.start, item.end), 0);
   const shown = showAll ? items : items.slice(0, 3);
   return <section className={cn(card, 'flex flex-col gap-4 p-5')}>
-    <CardHead title="Experience" action={<Button variant="outline" size="sm" onClick={() => setAdding(true)}>+ Add</Button>} />
+    <CardHead title={t('Experience')} action={<Button variant="outline" size="sm" onClick={() => setAdding(true)}>{t('+ Add')}</Button>} />
     {adding && <PositionForm busy={busy} cancel={() => setAdding(false)} save={position => save({ experience: newestFirst([position, ...items]) }).then(() => setAdding(false))} />}
     {items.length ? <ol className="m-0 flex list-none flex-col p-0">
       {shown.map((item, index) => <li key={`${item.company}-${item.start}-${index}`} className="group/position flex gap-3.5 pb-[18px] last:pb-0">
@@ -789,21 +789,21 @@ function Experience({ items, save, busy }: {
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex items-start justify-between gap-2">
-            <span className="font-semibold">{item.title || 'Untitled position'}</span>
-            <Button variant="ghost" size="xs" className="text-muted-foreground opacity-0 group-hover/position:opacity-100 focus-visible:opacity-100" aria-label={`Remove ${item.title || 'position'}`} disabled={busy} onClick={() => void save({ experience: items.filter(other => other !== item) }).catch(() => {})}>Remove</Button>
+            <span className="font-semibold">{item.title || t('Untitled position')}</span>
+            <Button variant="ghost" size="xs" className="text-muted-foreground opacity-0 group-hover/position:opacity-100 focus-visible:opacity-100" aria-label={t('Remove {name}', { name: item.title || t('position') })} disabled={busy} onClick={() => void save({ experience: items.filter(other => other !== item) }).catch(() => {})}>{t('Remove')}</Button>
           </div>
           {(item.company || item.contract_type) && <span className="text-foreground/80">{[item.company, item.contract_type].filter(Boolean).join(' · ')}</span>}
-          <span className={quiet}>{[item.start ? `${monthLabel(item.start)} – ${item.end ? monthLabel(item.end) : 'Present'}` : '', item.start ? duration(months(item.start, item.end)) : '', item.location].filter(Boolean).join(' · ')}</span>
+          <span className={quiet}>{[item.start ? `${monthLabel(item.start)} – ${item.end ? monthLabel(item.end) : t('Present')}` : '', item.start ? duration(months(item.start, item.end)) : '', item.location].filter(Boolean).join(' · ')}</span>
           {item.summary && <span className="mt-1 text-[13px] text-foreground/80">{item.summary}</span>}
           {item.skills.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">
             {item.skills.map(skill => <span key={skill} className="rounded bg-muted px-2 py-0.5 text-xs">{skill}</span>)}
           </div>}
         </div>
       </li>)}
-    </ol> : !adding && <p className={cn('m-0', quiet)}>No positions yet. Import them from the resume or add them by hand.</p>}
+    </ol> : !adding && <p className={cn('m-0', quiet)}>{t('No positions yet. Import them from the resume or add them by hand.')}</p>}
     {items.length > 0 && <span className={quiet}>
-      {total ? `${duration(total)} of experience` : plural(items.length, 'position')}
-      {items.length > 3 && <> · <Button variant="link" size="xs" className="h-auto px-0 text-[13px] text-foreground" onClick={() => setShowAll(value => !value)}>{showAll ? 'Show fewer' : `Show all ${items.length} positions`}</Button></>}
+      {total ? t('{duration} of experience', { duration: duration(total) }) : tn(items.length, '{count} position', '{count} positions')}
+      {items.length > 3 && <> · <Button variant="link" size="xs" className="h-auto px-0 text-[13px] text-foreground" onClick={() => setShowAll(value => !value)}>{showAll ? t('Show fewer') : t('Show all {count} positions', { count: items.length })}</Button></>}
     </span>}
   </section>;
 }
@@ -817,21 +817,21 @@ function PositionForm({ save, cancel, busy }: { save: (position: ExperienceItem)
   return <form className="grid gap-3 rounded-lg border border-border p-4 sm:grid-cols-2" onSubmit={event => {
     event.preventDefault();
     setError('');
-    if (position.end && position.start && position.end < position.start) return setError('The end month is before the start month.');
+    if (position.end && position.start && position.end < position.start) return setError(t('The end month is before the start month.'));
     void save({ ...position, title: position.title.trim(), company: position.company.trim(), skills: listed(skills).slice(0, 12) }).catch(failure => setError(errorMessage(failure)));
   }}>
-    <label className={field}>Title<Input required value={position.title} onChange={set('title')} /></label>
-    <label className={field}>Company<Input value={position.company} onChange={set('company')} /></label>
-    <label className={field}>Contract type<Input value={position.contract_type} onChange={set('contract_type')} placeholder="CDI, Freelance…" /></label>
-    <label className={field}>Location<Input value={position.location} onChange={set('location')} /></label>
-    <label className={field}>Start<Input type="month" required value={position.start} onChange={set('start')} /></label>
-    <label className={field}>End<Input type="month" value={position.end} onChange={set('end')} /><span className="text-xs font-normal text-muted-foreground">Leave empty for a current position.</span></label>
-    <label className={cn(field, 'sm:col-span-2')}>Key missions and outcomes<Textarea rows={2} value={position.summary} onChange={set('summary')} /></label>
-    <label className={cn(field, 'sm:col-span-2')}>Skills used<Input value={skills} onChange={event => setSkills(event.target.value)} placeholder="Comma-separated" /></label>
+    <label className={field}>{t('Title')}<Input required value={position.title} onChange={set('title')} /></label>
+    <label className={field}>{t('Company')}<Input value={position.company} onChange={set('company')} /></label>
+    <label className={field}>{t('Contract type')}<Input value={position.contract_type} onChange={set('contract_type')} placeholder="CDI, Freelance…" /></label>
+    <label className={field}>{t('Location||hr')}<Input value={position.location} onChange={set('location')} /></label>
+    <label className={field}>{t('Start')}<Input type="month" required value={position.start} onChange={set('start')} /></label>
+    <label className={field}>{t('End')}<Input type="month" value={position.end} onChange={set('end')} /><span className="text-xs font-normal text-muted-foreground">{t('Leave empty for a current position.')}</span></label>
+    <label className={cn(field, 'sm:col-span-2')}>{t('Key missions and outcomes')}<Textarea rows={2} value={position.summary} onChange={set('summary')} /></label>
+    <label className={cn(field, 'sm:col-span-2')}>{t('Skills used')}<Input value={skills} onChange={event => setSkills(event.target.value)} placeholder={t('Comma-separated')} /></label>
     {error && <p role="alert" className="m-0 text-[13px] text-destructive sm:col-span-2">{error}</p>}
     <div className="flex gap-2 sm:col-span-2">
-      <Button type="button" size="sm" variant="outline" onClick={cancel}>Cancel</Button>
-      <Button type="submit" size="sm" disabled={busy}>Add position</Button>
+      <Button type="button" size="sm" variant="outline" onClick={cancel}>{t('Cancel')}</Button>
+      <Button type="submit" size="sm" disabled={busy}>{t('Add position')}</Button>
     </div>
   </form>;
 }
@@ -846,8 +846,8 @@ function SkillsLanguages({ person, experience, save, busy }: { person: Person; e
   const languages = credentialLines('languages', person.languages);
   return <section className={cn(card, 'flex flex-col gap-4 p-5')}>
     <div className="flex flex-col gap-2">
-      <CardHead title="Skills" action={<AddButton onClick={() => setAdding('skill')} />} />
-      {adding === 'skill' && <InlineAdd label="New skill" placeholder="e.g. Kubernetes" busy={busy} onSave={addSkill} onCancel={() => setAdding('')} />}
+      <CardHead title={t('Skills')} action={<AddButton onClick={() => setAdding('skill')} />} />
+      {adding === 'skill' && <InlineAdd label={t('New skill')} placeholder={t('e.g. Kubernetes')} busy={busy} onSave={addSkill} onCancel={() => setAdding('')} />}
       {groupSkills(skills, person.skill_families).map(group => <div key={group.key} className="flex flex-col gap-1.5">
         <span className="label-mono text-muted-foreground">{group.label}</span>
         <div className="flex flex-wrap gap-1.5">
@@ -855,22 +855,22 @@ function SkillsLanguages({ person, experience, save, busy }: { person: Person; e
         </div>
       </div>)}
       {suggested.length > 0 && <>
-        <span className="text-xs text-muted-foreground">Suggested from experience · click to add to the profile</span>
+        <span className="text-xs text-muted-foreground">{t('Suggested from experience · click to add to the profile')}</span>
         <div className="flex flex-wrap gap-1.5">
           {suggested.map(skill => <Pill key={skill} dashed disabled={busy} onClick={() => void addSkill(skill).catch(() => {})}>+ {skill}</Pill>)}
         </div>
       </>}
-      {!skills.length && !suggested.length && adding !== 'skill' && <span className={quiet}>No skills recorded.</span>}
+      {!skills.length && !suggested.length && adding !== 'skill' && <span className={quiet}>{t('No skills recorded.')}</span>}
     </div>
     <div className="h-px bg-border" />
     <div className="flex flex-col gap-2">
-      <CardHead level={3} title="Languages" action={<AddButton onClick={() => setAdding('language')} />} />
+      <CardHead level={3} title={t('Languages')} action={<AddButton onClick={() => setAdding('language')} />} />
       {adding === 'language' && <CredentialAdd kind="languages" busy={busy} onSave={line => save({ languages: [...languages, line].join('\n') })} onCancel={() => setAdding('')} />}
       {languages.map(line => {
         const { language, level } = languageEntry(line);
         return <div key={line} className="flex justify-between gap-3 text-[13px]"><span>{language}</span><span className="text-muted-foreground">{level}</span></div>;
       })}
-      {!languages.length && adding !== 'language' && <span className={quiet}>No languages recorded.</span>}
+      {!languages.length && adding !== 'language' && <span className={quiet}>{t('No languages recorded.')}</span>}
     </div>
   </section>;
 }
@@ -881,7 +881,7 @@ function EducationCertifications({ person, save, busy }: { person: Person; save:
   const certifications = credentialLines('certifications', person.certifications);
   return <section className={cn(card, 'flex flex-col gap-4 p-5')}>
     <div className="flex flex-col gap-3">
-      <CardHead title="Education" action={<AddButton onClick={() => setAdding('degree')} />} />
+      <CardHead title={t('Education')} action={<AddButton onClick={() => setAdding('degree')} />} />
       {adding === 'degree' && <CredentialAdd kind="degrees" busy={busy} onSave={line => save({ degrees: [...degrees, line].join('\n') })} onCancel={() => setAdding('')} />}
       {degrees.map(line => {
         const { degree, school, year } = educationEntry(line);
@@ -894,39 +894,39 @@ function EducationCertifications({ person, save, busy }: { person: Person; save:
           </div>
         </div>;
       })}
-      {!degrees.length && adding !== 'degree' && <span className={quiet}>No degrees recorded.</span>}
+      {!degrees.length && adding !== 'degree' && <span className={quiet}>{t('No degrees recorded.')}</span>}
     </div>
     <div className="h-px bg-border" />
     <div className="flex flex-col gap-2">
-      <CardHead level={3} title="Certifications" action={<AddButton onClick={() => setAdding('certification')} />} />
+      <CardHead level={3} title={t('Certifications')} action={<AddButton onClick={() => setAdding('certification')} />} />
       {adding === 'certification' && <CredentialAdd kind="certifications" busy={busy} onSave={line => save({ certifications: [...certifications, line].join('\n') })} onCancel={() => setAdding('')} />}
       {certifications.map(line => {
         const { name, issuer, year } = certificationEntry(line);
         return <div key={line} className="flex justify-between gap-3 text-[13px]"><span>{name}</span><span className="text-muted-foreground">{[issuer, year].filter(Boolean).join(' · ')}</span></div>;
       })}
-      {!certifications.length && adding !== 'certification' && <span className={quiet}>No certifications recorded.</span>}
+      {!certifications.length && adding !== 'certification' && <span className={quiet}>{t('No certifications recorded.')}</span>}
     </div>
   </section>;
 }
 
 function eventTitle(event: Event) {
   switch (event.kind) {
-    case 'create_application': return 'Application opened';
-    case 'move_application': return `Moved to ${label(event.next_state)}`;
-    case 'dispose_application': return `Closed: ${label(event.next_state)}`;
-    case 'reopen_application': return 'Application reopened';
-    case 'assign_application_owner': return event.next_state ? `Owner set to ${event.next_state}` : 'Owner removed';
-    case 'update_screening': return 'Screening updated';
-    case 'add_note': return 'Note added';
-    case 'schedule_interview': return 'Interview scheduled';
-    case 'complete_interview': return 'Interview completed';
-    case 'cancel_interview': return 'Interview cancelled';
-    case 'create_offer': return 'Offer drafted';
-    case 'approve_offer': return 'Offer approved';
-    case 'cancel_offer': return 'Offer cancelled';
-    case 'share_offer': return 'Offer shared';
-    case 'respond_offer': return `Offer ${label(event.next_state || 'answered').toLowerCase()}`;
-    case 'hire': return 'Hired';
+    case 'create_application': return t('Application opened');
+    case 'move_application': return t('Moved to {stage}', { stage: label(event.next_state) });
+    case 'dispose_application': return t('Closed: {status}', { status: label(event.next_state) });
+    case 'reopen_application': return t('Application reopened');
+    case 'assign_application_owner': return event.next_state ? t('Owner set to {owner}', { owner: event.next_state }) : t('Owner removed');
+    case 'update_screening': return t('Screening updated');
+    case 'add_note': return t('Note added');
+    case 'schedule_interview': return t('Interview scheduled');
+    case 'complete_interview': return t('Interview completed');
+    case 'cancel_interview': return t('Interview cancelled');
+    case 'create_offer': return t('Offer drafted');
+    case 'approve_offer': return t('Offer approved');
+    case 'cancel_offer': return t('Offer cancelled');
+    case 'share_offer': return t('Offer shared');
+    case 'respond_offer': return event.next_state === 'accepted' ? t('Offer accepted') : event.next_state === 'declined' ? t('Offer declined') : t('Offer answered');
+    case 'hire': return t('Hired');
     default: return label(event.kind);
   }
 }
@@ -934,16 +934,16 @@ function eventTitle(event: Event) {
 function Activity({ events }: { events: Event[] }) {
   const items = [...events].sort((a, b) => b.created_at.localeCompare(a.created_at));
   return <section className={cn(card, 'flex flex-col gap-3.5 p-5')}>
-    <h2 className={cardTitle}>Activity</h2>
+    <h2 className={cardTitle}>{t('Activity')}</h2>
     {items.length ? <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
       {items.slice(0, 20).map(event => <li key={event.id} className="flex gap-3">
         <span aria-hidden="true" className="mt-1.5 size-2 flex-none rounded-full bg-foreground" />
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-medium">{eventTitle(event)}</span>
-          <span className={quiet}>{event.actor_email} · {new Date(event.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+          <span className={quiet}>{event.actor_email} · {formatDateTime(event.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</span>
           {event.rationale && <span className="text-[13px] whitespace-pre-line text-foreground/80">“{event.rationale}”</span>}
         </div>
       </li>)}
-    </ol> : <p className={cn('m-0', quiet)}>No activity yet.</p>}
+    </ol> : <p className={cn('m-0', quiet)}>{t('No activity yet.')}</p>}
   </section>;
 }

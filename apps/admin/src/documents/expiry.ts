@@ -1,4 +1,5 @@
 import type { DocumentRecord, DocumentTypeRecord } from "@quicksort/hr-db";
+import { t, tn } from "@quicksort/i18n";
 
 /** Today in Paris, like the document_alerts view. */
 export const parisToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
@@ -18,9 +19,9 @@ export function expiryState(doc: Pick<DocumentRecord, "expires_on">, type: Pick<
 
 export function expiryLabel(state: ExpiryState) {
   if (state.daysLeft === null) return "";
-  if (state.tone === "expired") return state.daysLeft === -1 ? "Expired yesterday" : `Expired ${-state.daysLeft} days ago`;
-  if (state.daysLeft === 0) return "Expires today";
-  return state.daysLeft === 1 ? "Expires tomorrow" : `Expires in ${state.daysLeft} days`;
+  if (state.tone === "expired") return state.daysLeft === -1 ? t("Expired yesterday") : tn(-state.daysLeft, "Expired {count} day ago", "Expired {count} days ago");
+  if (state.daysLeft === 0) return t("Expires today");
+  return state.daysLeft === 1 ? t("Expires tomorrow") : tn(state.daysLeft, "Expires in {count} day", "Expires in {count} days");
 }
 
 /** The registry fields behind an employee upload's status (public.my_documents). */
@@ -36,11 +37,11 @@ export function uploadStatus(
   category: string,
   today = parisToday(),
 ): { label: string; tone: "filed" | "expiring" | "expired" | "missing" } {
-  if (!registry) return { label: category === "resume" ? "With your application" : "Received", tone: "missing" };
-  if (registry.status === "superseded") return { label: "Replaced", tone: "missing" };
-  if (registry.status === "archived") return { label: "Archived", tone: "missing" };
-  if (registry.needs_review) return { label: "To classify", tone: "missing" };
+  if (!registry) return { label: category === "resume" ? t("With your application") : t("Received||upload"), tone: "missing" };
+  if (registry.status === "superseded") return { label: t("Replaced||upload"), tone: "missing" };
+  if (registry.status === "archived") return { label: t("Archived||upload"), tone: "missing" };
+  if (registry.needs_review) return { label: t("To classify"), tone: "missing" };
   const expiry = expiryState(registry, registry, today);
   if (expiry.tone === "expired" || expiry.tone === "expiring") return { label: expiryLabel(expiry), tone: expiry.tone };
-  return { label: "Verified", tone: "filed" };
+  return { label: t("Verified||upload"), tone: "filed" };
 }

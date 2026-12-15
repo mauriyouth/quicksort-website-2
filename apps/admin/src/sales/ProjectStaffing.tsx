@@ -43,6 +43,7 @@ import { useAssistant, useAssistantPage } from "../assistant/AssistantProvider";
 import { money } from "./data";
 import { cappedBillableDays } from "./billable-cap";
 import { lineDays, openDaysBetween, type PricingLine } from "./pricing-lines";
+import { formatDate, formatNumber, t, tn } from "@quicksort/i18n";
 
 /**
  * Staffing straight from the contract page (design "Contract — staff from
@@ -66,13 +67,15 @@ const todayISO = () => {
 };
 
 const shortDate = (iso: string) =>
-  new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
+  formatDate(`${iso}T12:00:00`, {
     day: "numeric",
     month: "short",
   });
 
 const fmtDays = (n: number) =>
-  Number.isInteger(n) ? String(n) : n.toFixed(1);
+  Number.isInteger(n)
+    ? String(n)
+    : formatNumber(n, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** First letters of a full name — the staffing avatar initials. */
 export function initialsOf(name: string) {
@@ -184,11 +187,21 @@ export type StaffingPerson = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  proposed: "Proposed",
-  reserved: "Tentative",
-  confirmed: "Confirmed",
-  active: "Active",
-  completed: "Completed",
+  proposed: t("Proposed"),
+  reserved: t("Tentative"),
+  confirmed: t("Confirmed"),
+  active: t("Active"),
+  completed: t("Completed"),
+};
+
+/** Contract types offered for a direct engagement — the value is stored. */
+const CONTRACT_TYPES = ["Freelance", "CDI", "CDD", "Internship", "Apprenticeship"];
+const CONTRACT_LABEL: Record<string, string> = {
+  Freelance: t("Freelance"),
+  CDI: t("CDI"),
+  CDD: t("CDD"),
+  Internship: t("Internship"),
+  Apprenticeship: t("Apprenticeship"),
 };
 
 /** Statuses an assignment can hold — update_assignment accepts the same set. */
@@ -334,14 +347,25 @@ export function LineStaffingPanel({
     (!pickedPool || engageReady);
 
   const draftSummary = dOutside
-    ? `Dates must sit inside this line's billing period (${shortDate(staffing.start)} → ${shortDate(staffing.end)}).`
+    ? t("Dates must sit inside this line's billing period ({start} → {end}).", { start: shortDate(staffing.start), end: shortDate(staffing.end) })
     : pickedPool
-      ? `${pickedPool.name.split(" ")[0]} engages as ${engageContract} · ${alloc}% from ${shortDate(dStart)} to ${shortDate(dEnd)}. The employment is created with this assignment.`
+      ? t("{name} engages as {contract} · {alloc}% from {start} to {end}. The employment is created with this assignment.", {
+          name: pickedPool.name.split(" ")[0],
+          contract: CONTRACT_LABEL[engageContract] || engageContract,
+          alloc,
+          start: shortDate(dStart),
+          end: shortDate(dEnd),
+        })
       : overCapacity
-      ? `${picked?.name.split(" ")[0] ?? "They"} would exceed 100% capacity on these dates.`
+      ? t("{name} would exceed 100% capacity on these dates.", { name: picked?.name.split(" ")[0] ?? t("They") })
       : beforeEmployment
-        ? `${picked?.name.split(" ")[0] ?? "They"} hasn't started their employment yet.`
-        : `${picked?.name.split(" ")[0] ?? "Pick someone"} adds ${fmtDays(Math.round(dDays * 10) / 10)} staffed days · ${money(Math.round(dDays * line.tjm), currency)} at ${money(line.tjm, currency)}/day`;
+        ? t("{name} hasn't started their employment yet.", { name: picked?.name.split(" ")[0] ?? t("They") })
+        : t("{name} adds {days} staffed days · {amount} at {rate}/day", {
+            name: picked?.name.split(" ")[0] ?? t("Pick someone"),
+            days: fmtDays(Math.round(dDays * 10) / 10),
+            amount: money(Math.round(dDays * line.tjm), currency),
+            rate: money(line.tjm, currency),
+          });
 
   async function assign() {
     if ((!picked && !pickedPool) || !canAssign || saving) return;
@@ -374,7 +398,7 @@ export function LineStaffingPanel({
         status: commit,
       });
       setNotice(
-        `${pickedPool ? pickedPool.name : picked?.name} is staffed on "${line.name}".`,
+        t("{name} is staffed on \"{line}\".", { name: pickedPool ? pickedPool.name : picked?.name, line: line.name }),
       );
       setOpen(false);
       setEmployeeId("");
@@ -395,7 +419,7 @@ export function LineStaffingPanel({
 
   async function endAssignment(a: Assignment) {
     if (saving) return;
-    const name = personNameByEmployee.get(a.employee_id) || "This person";
+    const name = personNameByEmployee.get(a.employee_id) || t("This person");
     const started = a.start_date <= today;
     setSaving(true);
     setError("");
@@ -411,8 +435,8 @@ export function LineStaffingPanel({
       });
       setNotice(
         started
-          ? `${name}'s assignment ended.`
-          : `${name}'s reservation released.`,
+          ? t("{name}'s assignment ended.", { name })
+          : t("{name}'s reservation released.", { name }),
       );
       onChanged();
     } catch (e) {
@@ -423,7 +447,7 @@ export function LineStaffingPanel({
   }
 
   const confirmName = confirming
-    ? personNameByEmployee.get(confirming.employee_id) || "This person"
+    ? personNameByEmployee.get(confirming.employee_id) || t("This person")
     : "";
   const confirmStarted = !!confirming && confirming.start_date <= today;
 
@@ -431,23 +455,26 @@ export function LineStaffingPanel({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <span className="text-[13px] font-semibold">Staffing</span>
+          <span className="text-[13px] font-semibold">{t("Staffing")}</span>
           <Progress
             value={staffing.coverPct}
-            aria-label={`${line.name || "Profile"} staffed days`}
+            aria-label={t("{line} staffed days", { line: line.name || t("Profile") })}
             className="w-[140px] flex-none"
           />
           <span className="text-[13px] whitespace-nowrap text-muted-foreground tabular-nums">
-            {fmtDays(Math.min(staffing.staffedDays, staffing.days))} of{" "}
-            {fmtDays(staffing.days)} days staffed · {staffing.coverPct}%
+            {t("{staffed} of {total} days staffed · {pct}%", {
+              staffed: fmtDays(Math.min(staffing.staffedDays, staffing.days)),
+              total: fmtDays(staffing.days),
+              pct: staffing.coverPct,
+            })}
           </span>
           {staffing.capped && (
             <Badge
               variant="outline"
               className="border-dashed text-muted-foreground"
-              title="Billable days are limited by the line's yearly cap"
+              title={t("Billable days are limited by the line's yearly cap")}
             >
-              Capped
+              {t("Capped")}
             </Badge>
           )}
         </div>
@@ -462,7 +489,7 @@ export function LineStaffingPanel({
           }}
         >
           <UserPlus data-icon="inline-start" aria-hidden="true" />
-          {open ? "Close" : "Assign people"}
+          {open ? t("Close") : t("Assign people")}
         </Button>
       </div>
 
@@ -480,7 +507,7 @@ export function LineStaffingPanel({
       {staffing.staff.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {staffing.staff.map((a) => {
-            const name = personNameByEmployee.get(a.employee_id) || "Person";
+            const name = personNameByEmployee.get(a.employee_id) || t("Person");
             const days =
               staffing.start && staffing.end
                 ? assignmentLineDays(a, staffing.start, staffing.end)
@@ -500,9 +527,9 @@ export function LineStaffingPanel({
                   <Meta>{a.allocation_pct}%</Meta>
                   <Meta>
                     {shortDate(a.start_date)} →{" "}
-                    {a.end_date ? shortDate(a.end_date) : "open"}
+                    {a.end_date ? shortDate(a.end_date) : t("open||no end date")}
                   </Meta>
-                  <Meta>{fmtDays(Math.round(days * 10) / 10)} days</Meta>
+                  <Meta>{t("{count} days", { count: fmtDays(Math.round(days * 10) / 10) })}</Meta>
                   <StatusTag status={a.status} />
                   {isOpenAssignment(a) && (
                     <span className="ml-auto inline-flex items-center gap-0.5">
@@ -510,9 +537,9 @@ export function LineStaffingPanel({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        aria-label={`Edit ${name}'s assignment`}
+                        aria-label={t("Edit {name}'s assignment", { name })}
                         aria-expanded={editId === a.id}
-                        title="Edit allocation, commitment or dates"
+                        title={t("Edit allocation, commitment or dates")}
                         disabled={saving}
                         onClick={() => setEditId(editId === a.id ? "" : a.id)}
                       >
@@ -523,11 +550,11 @@ export function LineStaffingPanel({
                         variant="ghost"
                         size="icon-sm"
                         className="hover:text-destructive"
-                        aria-label={`Unassign ${name}`}
+                        aria-label={t("Unassign {name}", { name })}
                         title={
                           a.start_date <= today
-                            ? "End the assignment"
-                            : "Release the reservation"
+                            ? t("End the assignment")
+                            : t("Release the reservation")
                         }
                         disabled={saving}
                         onClick={() => unassign(a)}
@@ -558,23 +585,22 @@ export function LineStaffingPanel({
       )}
       {!open && staffing.staff.length === 0 && (
         <p className="m-0 text-[13px] text-muted-foreground">
-          Nobody is staffed on this line yet. Its days won't appear on
-          anyone's CRA.
+          {t("Nobody is staffed on this line yet. Its days won't appear on anyone's CRA.")}
         </p>
       )}
 
       {open && (
         <div className="flex flex-col gap-3.5 rounded-lg border border-border p-3.5">
           <div className="flex min-w-0 flex-col gap-2">
-            <FieldCaption>Who</FieldCaption>
+            <FieldCaption>{t("Who")}</FieldCaption>
             <InputGroup>
               <InputGroupAddon>
                 <Search aria-hidden="true" />
               </InputGroupAddon>
               <InputGroupInput
                 type="text"
-                aria-label="Search people"
-                placeholder="Search people…"
+                aria-label={t("Search people")}
+                placeholder={t("Search people…")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -582,7 +608,7 @@ export function LineStaffingPanel({
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
               {candidates.length === 0 && (
                 <p className="m-0 text-[13px] text-muted-foreground">
-                  No one matches this search.
+                  {t("No one matches this search.")}
                 </p>
               )}
               {candidates.map((p) => {
@@ -594,10 +620,10 @@ export function LineStaffingPanel({
                     selected={selected}
                     sub={
                       p.onLine
-                        ? "Already on this line"
+                        ? t("Already on this line")
                         : p.free <= 0
-                          ? "Fully booked"
-                          : `${p.free}% free`
+                          ? t("Fully booked")
+                          : t("{pct}% free", { pct: p.free })
                     }
                     free={p.free}
                     onClick={() => {
@@ -610,7 +636,7 @@ export function LineStaffingPanel({
               {canEngage && talentMatches.length > 0 && (
                 <>
                   <p className="col-span-full m-0 mt-1.5 text-xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">
-                    Talent pool: engage without an application
+                    {t("Talent pool: engage without an application")}
                   </p>
                   {talentMatches.map((tp) => {
                     const selected = tp.personId === engageId;
@@ -619,7 +645,7 @@ export function LineStaffingPanel({
                         key={tp.personId}
                         name={tp.name}
                         selected={selected}
-                        sub="Not employed yet. Engagement is created with this assignment"
+                        sub={t("Not employed yet. Engagement is created with this assignment")}
                         onClick={() => {
                           setEngageId(tp.personId);
                           setEmployeeId("");
@@ -634,7 +660,7 @@ export function LineStaffingPanel({
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-2">
-              <FieldCaption id={`${uid}-alloc`}>Allocation</FieldCaption>
+              <FieldCaption id={`${uid}-alloc`}>{t("Allocation")}</FieldCaption>
               <ToggleGroup
                 className="w-full"
                 aria-labelledby={`${uid}-alloc`}
@@ -651,7 +677,7 @@ export function LineStaffingPanel({
               </ToggleGroup>
             </div>
             <div className="flex min-w-0 flex-col gap-2">
-              <FieldCaption id={`${uid}-commit`}>Commitment</FieldCaption>
+              <FieldCaption id={`${uid}-commit`}>{t("Commitment")}</FieldCaption>
               <ToggleGroup
                 className="w-full"
                 aria-labelledby={`${uid}-commit`}
@@ -661,10 +687,10 @@ export function LineStaffingPanel({
                 }}
               >
                 <ToggleGroupItem value="confirmed" className="flex-1">
-                  Confirmed
+                  {t("Confirmed")}
                 </ToggleGroupItem>
                 <ToggleGroupItem value="reserved" className="flex-1">
-                  Tentative
+                  {t("Tentative")}
                 </ToggleGroupItem>
               </ToggleGroup>
             </div>
@@ -672,9 +698,9 @@ export function LineStaffingPanel({
 
           <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-2">
             <label className="flex min-w-0 flex-col gap-2">
-              <FieldCaption>From</FieldCaption>
+              <FieldCaption>{t("From")}</FieldCaption>
               <DateField
-                aria-label="Assignment start"
+                aria-label={t("Assignment start")}
                 value={dStart}
                 min={
                   [staffing.start, picked?.startDate].filter(Boolean).sort()
@@ -685,9 +711,9 @@ export function LineStaffingPanel({
               />
             </label>
             <label className="flex min-w-0 flex-col gap-2">
-              <FieldCaption>To</FieldCaption>
+              <FieldCaption>{t("To")}</FieldCaption>
               <DateField
-                aria-label="Assignment end"
+                aria-label={t("Assignment end")}
                 value={dEnd}
                 min={dStart || staffing.start}
                 max={staffing.end}
@@ -711,7 +737,7 @@ export function LineStaffingPanel({
                   setDEnd(staffing.end);
                 }}
               >
-                From today
+                {t("From today")}
               </Button>
               <Button
                 type="button"
@@ -723,7 +749,7 @@ export function LineStaffingPanel({
                   setDEnd(staffing.end);
                 }}
               >
-                Whole line
+                {t("Whole line")}
               </Button>
             </div>
           </div>
@@ -731,25 +757,25 @@ export function LineStaffingPanel({
           {pickedPool && (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <label className="flex min-w-0 flex-col gap-2">
-                <FieldCaption>Engagement role</FieldCaption>
+                <FieldCaption>{t("Engagement role")}</FieldCaption>
                 <Input
                   type="text"
                   value={engageRole}
                   onChange={(e) => setEngageRole(e.target.value)}
-                  placeholder={line.name || "Role"}
+                  placeholder={line.name || t("Role")}
                 />
               </label>
               <label className="flex min-w-0 flex-col gap-2">
-                <FieldCaption>Contract</FieldCaption>
+                <FieldCaption>{t("Contract")}</FieldCaption>
                 <NativeSelect
                   className="w-full"
                   value={engageContract}
                   onChange={(e) => setEngageContract(e.target.value)}
                 >
-                  {["Freelance", "CDI", "CDD", "Internship", "Apprenticeship"].map(
+                  {CONTRACT_TYPES.map(
                     (c) => (
                       <NativeSelectOption key={c} value={c}>
-                        {c}
+                        {CONTRACT_LABEL[c] || c}
                       </NativeSelectOption>
                     ),
                   )}
@@ -761,8 +787,7 @@ export function LineStaffingPanel({
           {dOutside && (
             <Alert variant="destructive" role="alert">
               <AlertDescription>
-                Dates must sit inside this line's billing period (
-                {shortDate(staffing.start)} → {shortDate(staffing.end)}).
+                {t("Dates must sit inside this line's billing period ({start} → {end}).", { start: shortDate(staffing.start), end: shortDate(staffing.end) })}
               </AlertDescription>
             </Alert>
           )}
@@ -777,7 +802,7 @@ export function LineStaffingPanel({
                 setError("");
               }}
             >
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               type="button"
@@ -786,10 +811,10 @@ export function LineStaffingPanel({
               onClick={() => void assign()}
             >
               {saving
-                ? "Saving…"
+                ? t("Saving…")
                 : pickedPool
-                  ? `Engage & staff ${pickedPool.name.split(" ")[0]}`
-                  : `Assign ${picked ? picked.name.split(" ")[0] : "…"}`}
+                  ? t("Engage & staff {name}", { name: pickedPool.name.split(" ")[0] })
+                  : t("Assign {name}", { name: picked ? picked.name.split(" ")[0] : "…" })}
             </Button>
           </PanelFoot>
         </div>
@@ -805,17 +830,19 @@ export function LineStaffingPanel({
           <AlertDialogHeader>
             <AlertDialogTitle>
               {confirmStarted
-                ? `End ${confirmName}'s assignment?`
-                : `Release ${confirmName}'s ${confirming?.status === "proposed" ? "proposal" : "reservation"}?`}
+                ? t("End {name}'s assignment?", { name: confirmName })
+                : confirming?.status === "proposed"
+                  ? t("Release {name}'s proposal?", { name: confirmName })
+                  : t("Release {name}'s reservation?", { name: confirmName })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmStarted
-                ? `${confirmName}'s assignment on "${line.name}" ends as of today.`
-                : `${confirmName} is released from "${line.name}" before the assignment starts.`}
+                ? t("{name}'s assignment on \"{line}\" ends as of today.", { name: confirmName, line: line.name })
+                : t("{name} is released from \"{line}\" before the assignment starts.", { name: confirmName, line: line.name })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep</AlertDialogCancel>
+            <AlertDialogCancel>{t("Keep")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -824,7 +851,7 @@ export function LineStaffingPanel({
                 if (target) void endAssignment(target);
               }}
             >
-              {confirmStarted ? "End assignment" : "Release"}
+              {confirmStarted ? t("End assignment") : t("Release")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1015,20 +1042,20 @@ function AssignmentEditForm({
     !beforeEmployment && !activeFuture && !(cannotPropose && commit === "proposed");
 
   const summary = activeFuture
-    ? "Active assignments cannot start in the future."
+    ? t("Active assignments cannot start in the future.")
     : cannotPropose && commit === "proposed"
-      ? "A started commitment cannot return to proposed."
+      ? t("A started commitment cannot return to proposed.")
       : !changed
-        ? "Adjust a field to save."
+        ? t("Adjust a field to save.")
         : !rationale.trim()
-          ? "A change rationale is required."
+          ? t("A change rationale is required.")
           : dOutside
-            ? `Dates must sit inside this line's billing period (${shortDate(windowStart)} → ${shortDate(windowEnd)}).`
+            ? t("Dates must sit inside this line's billing period ({start} → {end}).", { start: shortDate(windowStart), end: shortDate(windowEnd) })
             : beforeEmployment
-              ? "The start precedes this person's employment."
+              ? t("The start precedes this person's employment.")
               : overCapacity
-                ? "This would exceed 100% capacity on these dates."
-                : `Saves ${alloc}% · ${STATUS_LABEL[commit]} · ${shortDate(dStart)} → ${shortDate(dEnd)}`;
+                ? t("This would exceed 100% capacity on these dates.")
+                : t("Saves {alloc}% · {status} · {start} → {end}", { alloc, status: STATUS_LABEL[commit], start: shortDate(dStart), end: shortDate(dEnd) });
 
   async function save() {
     if (!canSave || saving) return;
@@ -1063,7 +1090,7 @@ function AssignmentEditForm({
     >
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-2">
-          <FieldCaption id={`pjs-edit-alloc-${assignment.id}`}>Allocation</FieldCaption>
+          <FieldCaption id={`pjs-edit-alloc-${assignment.id}`}>{t("Allocation")}</FieldCaption>
           <ToggleGroup
             className="w-full"
             aria-labelledby={`pjs-edit-alloc-${assignment.id}`}
@@ -1080,7 +1107,7 @@ function AssignmentEditForm({
           </ToggleGroup>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          <FieldCaption id={`pjs-edit-commit-${assignment.id}`}>Commitment</FieldCaption>
+          <FieldCaption id={`pjs-edit-commit-${assignment.id}`}>{t("Commitment")}</FieldCaption>
           <ToggleGroup
             className="w-full"
             aria-labelledby={`pjs-edit-commit-${assignment.id}`}
@@ -1102,9 +1129,9 @@ function AssignmentEditForm({
                   disabled={disabled}
                   title={
                     cannotPropose && s === "proposed"
-                      ? "A started commitment cannot return to proposed"
+                      ? t("A started commitment cannot return to proposed")
                       : s === "active" && dStart > today
-                        ? "Active assignments cannot start in the future"
+                        ? t("Active assignments cannot start in the future")
                         : undefined
                   }
                 >
@@ -1118,9 +1145,9 @@ function AssignmentEditForm({
 
       <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-2">
-          <FieldCaption>From</FieldCaption>
+          <FieldCaption>{t("From")}</FieldCaption>
           <DateField
-            aria-label="Assignment start"
+            aria-label={t("Assignment start")}
             value={dStart}
             min={[windowStart, employmentStart].filter(Boolean).sort().pop()}
             max={windowEnd}
@@ -1128,9 +1155,9 @@ function AssignmentEditForm({
           />
         </label>
         <label className="flex min-w-0 flex-col gap-2">
-          <FieldCaption>To</FieldCaption>
+          <FieldCaption>{t("To")}</FieldCaption>
           <DateField
-            aria-label="Assignment end"
+            aria-label={t("Assignment end")}
             value={dEnd}
             min={dStart || windowStart}
             max={windowEnd}
@@ -1140,11 +1167,11 @@ function AssignmentEditForm({
       </div>
 
       <label className="flex min-w-0 flex-col gap-2">
-        <FieldCaption>Change rationale</FieldCaption>
+        <FieldCaption>{t("Change rationale")}</FieldCaption>
         <Textarea
           className="min-h-16 text-sm md:text-sm"
           maxLength={5000}
-          placeholder="Why is this changing?"
+          placeholder={t("Why is this changing?")}
           value={rationale}
           onChange={(e) => setRationale(e.target.value)}
         />
@@ -1164,7 +1191,7 @@ function AssignmentEditForm({
           disabled={saving}
           onClick={onClose}
         >
-          Cancel
+          {t("Cancel")}
         </Button>
         <Button
           type="button"
@@ -1173,7 +1200,7 @@ function AssignmentEditForm({
           data-save-shortcut
           onClick={() => void save()}
         >
-          {saving ? "Saving…" : "Save changes"}
+          {saving ? t("Saving…") : t("Save changes")}
         </Button>
       </PanelFoot>
     </div>
@@ -1210,40 +1237,39 @@ export function ProjectTeamCard({
   });
   const { highlight } = useAssistant();
   return (
-    <Card size="sm" role="region" aria-label="Team on this contract">
+    <Card size="sm" role="region" aria-label={t("Team on this contract")}>
       <CardHeader>
         <CardTitle role="heading" aria-level={2}>
-          Team on this contract
+          {t("Team on this contract")}
         </CardTitle>
         <CardAction className="num text-[13px] text-muted-foreground">
-          {team.length} {team.length === 1 ? "person" : "people"}
+          {tn(team.length, "{count} person", "{count} people")}
         </CardAction>
       </CardHeader>
       <CardContent>
         {team.length === 0 ? (
           <p className="m-0 text-[13px] text-muted-foreground">
-            No one staffed yet. Use "Assign people" on a pricing line. They'll
-            get the project on their CRA from their start date.
+            {t("No one staffed yet. Use \"Assign people\" on a pricing line. They'll get the project on their CRA from their start date.")}
           </p>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {team.map((t, i) => (
+            {team.map((m, i) => (
               <li
                 className={cn(
                   "flex min-w-0 items-center gap-2.5 rounded-lg bg-muted/60 px-2.5 py-2",
-                  t.employeeId === highlight && "bg-pivot/5 shadow-[inset_2px_0_0_var(--pivot)]",
+                  m.employeeId === highlight && "bg-pivot/5 shadow-[inset_2px_0_0_var(--pivot)]",
                 )}
-                key={`${t.employeeId}-${t.line}-${i}`}
+                key={`${m.employeeId}-${m.line}-${i}`}
               >
-                <Initials name={t.name} />
+                <Initials name={m.name} />
                 <span className="flex min-w-0 flex-1 flex-col gap-px">
-                  <span className="truncate text-[13px] font-medium">{t.name}</span>
+                  <span className="truncate text-[13px] font-medium">{m.name}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {[
-                      t.line,
-                      `${t.alloc}%`,
-                      t.period,
-                      STATUS_LABEL[t.status] || t.status,
+                      m.line,
+                      `${m.alloc}%`,
+                      m.period,
+                      STATUS_LABEL[m.status] || m.status,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -1255,7 +1281,7 @@ export function ProjectTeamCard({
         )}
       </CardContent>
       <CardFooter className="justify-between gap-2 text-[13px] text-muted-foreground">
-        <span>Unstaffed days</span>
+        <span>{t("Unstaffed days")}</span>
         <strong className="num font-medium text-foreground">
           {fmtDays(Math.round(unstaffedDays * 10) / 10)}
         </strong>

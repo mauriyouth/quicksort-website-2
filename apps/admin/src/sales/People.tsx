@@ -42,6 +42,7 @@ import {
   type SalesContact,
 } from "./data";
 import { ClientPicker } from "./ClientPicker";
+import { SearchCombobox } from "../SearchCombobox";
 import "./sales.css"; // ClientPicker styles
 
 /**
@@ -78,6 +79,11 @@ export function People({ actorEmail }: { actorEmail: string }) {
 
   const clientName = (id: string) => data.clients.find((c) => c.id === id)?.name || "";
   const sponsorPersonIds = new Set(data.sponsors.map((s) => s.person_id));
+
+  // Only clients that have people, alphabetical, for the client filter.
+  const peoplePerClient = new Map<string, number>();
+  for (const p of data.people) peoplePerClient.set(p.client_id, (peoplePerClient.get(p.client_id) || 0) + 1);
+  const peopleClients = data.clients.filter((c) => peoplePerClient.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
 
   const term = search.toLowerCase();
   const visible = data.people.filter((p) => {
@@ -267,12 +273,27 @@ export function People({ actorEmail }: { actorEmail: string }) {
               </InputGroupAddon>
             )}
           </InputGroup>
-          <NativeSelect aria-label="Client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)}>
-            <NativeSelectOption value="">All clients</NativeSelectOption>
-            {[...data.clients].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-              <NativeSelectOption key={c.id} value={c.id}>{c.name}</NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <SearchCombobox
+            className="w-full sm:w-60"
+            aria-label="Filter by client"
+            items={peopleClients}
+            getId={clientIdOf}
+            getLabel={clientNameOf}
+            matches={(c, q) => c.name.toLowerCase().includes(q)}
+            value={clientFilter}
+            onPick={setClientFilter}
+            onClear={() => setClientFilter("")}
+            clearLabel="Show all clients"
+            renderItem={(c) => (
+              <span className="flex w-full items-center justify-between gap-3">
+                <span className="truncate">{c.name}</span>
+                <span className="font-mono text-xs text-muted-foreground">{peoplePerClient.get(c.id)}</span>
+              </span>
+            )}
+            placeholder="All clients"
+            emptyText={(q) => `No client with people matches “${q}”`}
+            selectOnFocus
+          />
           <NativeSelect aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             <NativeSelectOption value="recent">Recently contacted</NativeSelectOption>
             <NativeSelectOption value="name">Name A–Z</NativeSelectOption>
@@ -342,6 +363,9 @@ export function People({ actorEmail }: { actorEmail: string }) {
   );
 }
 
+const clientIdOf = (c: SalesClient) => c.id;
+const clientNameOf = (c: SalesClient) => c.name;
+
 type Segment = "all" | "decision" | "sponsor" | "stale" | "never";
 type Sort = "recent" | "name" | "client";
 
@@ -373,8 +397,10 @@ type ContactKey = keyof ContactPatch;
 type FieldSpec = {
   name: ContactKey;
   label: string;
-  kind: "text" | "textarea" | "select" | "date" | "email" | "tel" | "url" | "bool";
+  kind: "text" | "textarea" | "select" | "date" | "email" | "tel" | "url" | "bool" | "person";
   options?: [string, string][];
+  /** kind "person": the contacts to search. */
+  people?: SalesContact[];
   placeholder?: string;
   max?: number;
   fallback?: string;
@@ -576,7 +602,6 @@ function PersonPage({
   const composerId = `log-${person.id}`;
   const openEdit = () => { setEditDecisionMaker(person.is_decision_maker); setEditing(true); };
   const cardProps = { person, busy, onSave: save };
-  const personOptions = colleagues.map((p) => [p.id, `${p.name}${p.role ? `, ${p.role}` : ""}`] as [string, string]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -878,7 +903,7 @@ function PersonPage({
             {...cardProps}
             title="Organisation"
             fields={[
-              { name: "manager_id", label: "Reports to (N+1)", kind: "select", options: personOptions },
+              { name: "manager_id", label: "Reports to (N+1)", kind: "person", people: colleagues },
               { name: "in_role_since", label: "In role since", kind: "date" },
               { name: "scope", label: "Scope", kind: "text", max: 500, placeholder: "e.g. Transformation programme, 40 people" },
             ]}
@@ -1100,7 +1125,9 @@ function FieldsForm({
           return (
             <Field key={spec.name} className="gap-1.5">
               <FieldLabel htmlFor={inputId} className="text-xs font-normal text-muted-foreground">{spec.label}</FieldLabel>
-              {spec.kind === "select" ? (
+              {spec.kind === "person" ? (
+                <PersonSearchField label={spec.label} name={spec.name} people={spec.people || []} defaultValue={value} />
+              ) : spec.kind === "select" ? (
                 <NativeSelect id={inputId} name={spec.name} size="sm" defaultValue={value}>
                   <NativeSelectOption value="">Not set</NativeSelectOption>
                   {spec.options?.map(([key, label]) => (
@@ -1123,6 +1150,41 @@ function FieldsForm({
     </form>
   );
 }
+
+/** Searchable contact picker for a form; the id travels in a hidden input. */
+function PersonSearchField({ label, name, people, defaultValue }: { label: string; name: string; people: SalesContact[]; defaultValue: string }) {
+  const [value, setValue] = useState(defaultValue);
+  const sorted = [...people].sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <>
+      <SearchCombobox
+        aria-label={label}
+        items={sorted}
+        getId={personIdOf}
+        getLabel={personNameOf}
+        matches={(p, q) => `${p.name} ${p.role}`.toLowerCase().includes(q)}
+        value={value}
+        onPick={setValue}
+        onClear={() => setValue("")}
+        clearLabel="Clear"
+        renderItem={(p) => (
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">{p.name}</span>
+            {p.role && <span className="truncate text-xs text-muted-foreground">{p.role}</span>}
+          </span>
+        )}
+        placeholder={people.length ? "Search a contact…" : "No other contact at this client"}
+        emptyText={(q) => `No contact matches “${q}”`}
+        disabled={!people.length}
+        selectOnFocus
+      />
+      <input type="hidden" name={name} value={value} />
+    </>
+  );
+}
+
+const personIdOf = (p: SalesContact) => p.id;
+const personNameOf = (p: SalesContact) => p.name;
 
 function OrgBox({ caption, className, onClick, children }: { caption: string; className?: string; onClick: () => void; children: ReactNode }) {
   return (

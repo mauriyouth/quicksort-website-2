@@ -25,6 +25,7 @@ import { t } from "@quicksort/i18n";
 import { statusLabel } from "@quicksort/hr-ui";
 import { norm } from "./assistant/mentions.ts";
 import { useAssistant } from "./assistant/AssistantProvider.tsx";
+import { onePerPerson } from "./spotlight-employees.ts";
 
 /* Loose structural shapes — real rows from @quicksort/hr-db satisfy these. */
 export type SpotlightNavItem = {
@@ -55,6 +56,7 @@ export type SpotlightEmployee = {
   email: string;
   stage: string;
   status?: string;
+  start_date?: string | null;
 };
 export type SpotlightOpportunity = {
   id: string;
@@ -237,7 +239,7 @@ export function SpotlightSearch({
         params: { person: c.person_id, application: c.id },
       }),
     );
-    employees.forEach((e) =>
+    onePerPerson(employees).forEach((e) =>
       out.push({
         key: `employee:${e.id}`,
         group: "Employees",

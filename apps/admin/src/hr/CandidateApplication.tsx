@@ -9,10 +9,10 @@ import { formatDate, formatDateTime, t, tn, tNode } from '@quicksort/i18n';
 import { MAX_INTAKE_PDF_BYTES, certificationEntry, certificationLines, credentialLines, educationEntry, educationLines, languageEntry, languageLines, parsedProfileSchema, type CredentialKind, type ExperienceItem } from '../candidate-intake';
 import { linkButton } from '../ui';
 import type { Application, ApplicationStage, Event, Person } from './domain';
-import { Readiness, stages, type RecordContext } from './PersonWorkspace';
+import { Readiness, panelText, stages, teamOptions, type RecordContext } from './PersonWorkspace';
 import { fileResume, findCvs, setCvLanguage, type CvLanguage, type FiledCv, type FiledCvs } from './recruitmentCv';
 import { groupSkills } from './skillFamilies';
-import { CREDENTIAL_FORMS, Dialog, Empty, Field, Form, date, initials, label, text } from './ui';
+import { CREDENTIAL_FORMS, Dialog, Empty, Field, Form, SearchMultiField, date, initials, label, text } from './ui';
 
 /**
  * Applications tab of a person record: one application at a time, its
@@ -273,13 +273,13 @@ export function CandidateApplication({ person, context, initialId, records }: {
         application_id: current.id,
         interview_kind: text(data, 'interview_kind') as 'hr' | 'technical' | 'client',
         scheduled_at: new Date(text(data, 'scheduled_at')).toISOString(),
-        panel: text(data, 'panel'),
+        panel: panelText(context.workspace, data),
         location: text(data, 'location')
       })}>
-        <Field name="interview_kind" label={t('Interview type')} options={['hr', 'technical', 'client'].map(value => ({ value, label: label(value) }))} required />
-        <Field name="scheduled_at" label={t('Date and time')} type="datetime-local" required />
-        <Field name="panel" label={t('Interview panel')} required hint={t('Names or email addresses of the interviewers.')} />
-        <Field name="location" label={t('Meeting link or location')} />
+        <Field name="interview_kind" label={t("Interview type")} options={['hr', 'technical', 'client'].map(value => ({ value, label: label(value) }))} required />
+        <Field name="scheduled_at" label={t("Date and time")} type="datetime-local" required />
+        <SearchMultiField name="panel" label={t("Interview panel")} options={teamOptions(context.workspace)} placeholder={t("Search the Quicksort team…")} empty={t("No interviewer added yet.")} hint={t("Search and add one or several team members.")} />
+        <Field name="location" label={t("Meeting link or location")} />
       </Form>
     </Dialog>}
   </div>;

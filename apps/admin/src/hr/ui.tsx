@@ -308,11 +308,14 @@ export function SearchMultiField({
   values = [],
   options,
   placeholder = t('Search…'),
+  empty = t('Nothing linked yet.'),
   hint
 }: {
   name: string;
   label: string;
   values?: string[];
+  /** Shown while nothing is picked. */
+  empty?: string;
   options: {
     value: string;
     label: string;
@@ -341,7 +344,7 @@ export function SearchMultiField({
           <input type="hidden" name={name} value={value} />
         </Chip>;
       })}
-    </div> : <p className="m-0 text-xs text-muted-foreground">{t('Nothing linked yet.')}</p>}
+    </div> : <p className="m-0 text-xs text-muted-foreground">{empty}</p>}
     <Input id={id} value={query} onChange={event => setQuery(event.target.value)} placeholder={options.length ? placeholder : t('No records available yet')} aria-label={t('Search {field}', { field: title })} />
     {query.trim() && <div className="flex flex-wrap gap-2 rounded-lg border border-border bg-muted/40 p-2">
       {matches.map(option => <Button type="button" variant="outline" size="xs" className="rounded-full" key={option.value} onClick={() => pick(option.value)}>

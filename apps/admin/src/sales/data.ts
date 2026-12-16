@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { db, errorMessage, type Row } from "@quicksort/hr-db";
 import { formatMoney, t } from "@quicksort/i18n";
+import { raiseLastContact } from "./activity-time";
 
 /**
  * Shared sales data layer (sales.md §9). All five tables are loaded together
@@ -100,12 +101,14 @@ export async function loadSalesData(): Promise<SalesData> {
     db().from("sales_activities").select("*").order("created_at", { ascending: false }),
   ]);
   for (const r of results) if (r.error) throw r.error;
+  const activities = results[4].data || [];
+  const now = Date.now();
   return {
-    clients: results[0].data || [],
-    people: results[1].data || [],
+    clients: raiseLastContact(results[0].data || [], activities, "client_id", "last_activity_at", now),
+    people: raiseLastContact(results[1].data || [], activities, "person_id", "last_contact_at", now),
     opportunities: results[2].data || [],
     sponsors: results[3].data || [],
-    activities: results[4].data || [],
+    activities,
   };
 }
 
@@ -139,7 +142,8 @@ export function useSales(actorEmail: string) {
     void load();
   }, [load]);
 
-  async function action(work: () => Promise<void>, success: string) {
+  /** Runs work, reloads, and resolves true on success (false: error shown). */
+  async function action(work: () => Promise<void>, success: string): Promise<boolean> {
     setBusy(true);
     setError("");
     setMessage("");
@@ -147,36 +151,45 @@ export function useSales(actorEmail: string) {
       await work();
       setMessage(success);
       await load();
+      return true;
     } catch (e) {
       setError(errorMessage(e));
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  /** Log an activity and bump the client/person last-activity timestamps. */
+  /**
+   * Log an activity at its own date (`created_at`). A past one bumps the
+   * client/person last-activity timestamps, never backwards; a planned one
+   * leaves them alone. Resolves true on success.
+   */
   async function logActivity(
-    entry: Omit<SalesActivity, "id" | "created_at" | "author_email">,
+    entry: Omit<SalesActivity, "id" | "author_email">,
     success = t("Activity logged."),
-  ) {
-    await action(async () => {
+  ): Promise<boolean> {
+    return action(async () => {
       const result = await db()
         .from("sales_activities")
         .insert({ ...entry, author_email: actorEmail })
         .select("id")
         .single();
       if (result.error) throw result.error;
-      const stamp = new Date().toISOString();
+      const stamp = entry.created_at;
+      if (new Date(stamp).getTime() > Date.now()) return;
       const client = await db()
         .from("sales_clients")
         .update({ last_activity_at: stamp })
-        .eq("id", entry.client_id || "");
+        .eq("id", entry.client_id || "")
+        .or(`last_activity_at.is.null,last_activity_at.lt."${stamp}"`);
       if (client.error) throw client.error;
       if (entry.person_id) {
         const person = await db()
           .from("sales_contacts")
           .update({ last_contact_at: stamp })
-          .eq("id", entry.person_id);
+          .eq("id", entry.person_id)
+          .or(`last_contact_at.is.null,last_contact_at.lt."${stamp}"`);
         if (person.error) throw person.error;
       }
     }, success);

@@ -452,18 +452,21 @@ function PersonPage({
 function Metric({
   value,
   title,
-  urgent = false
+  urgent = false,
+  to
 }: {
   value: number | string;
   title: string;
   urgent?: boolean;
+  /** Makes the whole figure a link to the list behind it. */
+  to?: string;
 }) {
-  return <Stat size="sm">
+  return <Stat size="sm" className={to ? 'group/metric' : undefined}>
     <StatValue className={urgent ? 'text-destructive' : undefined}>
       {value}
     </StatValue>
     <StatLabel>
-      {title}
+      {to ? <Link to={to} className="rounded-sm underline-offset-2 outline-none group-hover/metric:underline focus-visible:ring-2 focus-visible:ring-ring after:absolute after:inset-0 after:content-['']">{title}</Link> : title}
     </StatLabel>
   </Stat>;
 }
@@ -509,7 +512,7 @@ function Overview({
   const exits = workspace.exits.filter(exit => exit.status === 'open');
   return <>
     <Metrics>
-      <Metric value={active.length} title={t('Active applications')} />
+      <Metric value={active.length} title={t('Active applications')} to="/hr/recruiting" />
       <Metric value={arrivals.length} title={t('Arrivals in the next 30 days')} />
       <Metric value={overdue.length} title={t('Overdue journey tasks')} urgent={overdue.length > 0} />
       <Metric value={exits.length} title={t('Open departures')} />

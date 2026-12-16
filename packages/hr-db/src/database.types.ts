@@ -603,6 +603,7 @@ export type Database = {
           owner_email: string
           notes: string
           last_activity_at: string | null
+          parent_client_id: string | null
           created_at: string
           updated_at: string
         }
@@ -619,6 +620,7 @@ export type Database = {
           owner_email?: string
           notes?: string
           last_activity_at?: string | null
+          parent_client_id?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -635,10 +637,19 @@ export type Database = {
           owner_email?: string
           notes?: string
           last_activity_at?: string | null
+          parent_client_id?: string | null
           created_at?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "sales_clients_parent_client_id_fkey"
+            columns: ["parent_client_id"]
+            isOneToOne: false
+            referencedRelation: "sales_clients"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       sales_opportunities: {
         Row: {
@@ -718,6 +729,24 @@ export type Database = {
           phone: string
           linkedin: string
           is_decision_maker: boolean
+          posture: string
+          influence: string
+          manager_id: string | null
+          in_role_since: string | null
+          scope: string
+          signing_authority: string
+          decision_criteria: string
+          priorities: string
+          pain_points: string
+          ai_maturity: string
+          objections: string
+          language: string
+          preferred_channel: string
+          origin: string
+          known_by: string
+          next_action: string
+          next_action_due: string | null
+          next_action_owner: string
           notes: string
           last_contact_at: string | null
           created_at: string
@@ -732,6 +761,24 @@ export type Database = {
           phone?: string
           linkedin?: string
           is_decision_maker?: boolean
+          posture?: string
+          influence?: string
+          manager_id?: string | null
+          in_role_since?: string | null
+          scope?: string
+          signing_authority?: string
+          decision_criteria?: string
+          priorities?: string
+          pain_points?: string
+          ai_maturity?: string
+          objections?: string
+          language?: string
+          preferred_channel?: string
+          origin?: string
+          known_by?: string
+          next_action?: string
+          next_action_due?: string | null
+          next_action_owner?: string
           notes?: string
           last_contact_at?: string | null
           created_at?: string
@@ -746,12 +793,37 @@ export type Database = {
           phone?: string
           linkedin?: string
           is_decision_maker?: boolean
+          posture?: string
+          influence?: string
+          manager_id?: string | null
+          in_role_since?: string | null
+          scope?: string
+          signing_authority?: string
+          decision_criteria?: string
+          priorities?: string
+          pain_points?: string
+          ai_maturity?: string
+          objections?: string
+          language?: string
+          preferred_channel?: string
+          origin?: string
+          known_by?: string
+          next_action?: string
+          next_action_due?: string | null
+          next_action_owner?: string
           notes?: string
           last_contact_at?: string | null
           created_at?: string
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "sales_contacts_manager_id_fkey"
+            columns: ["manager_id"]
+            isOneToOne: false
+            referencedRelation: "sales_contacts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "sales_contacts_client_id_fkey"
             columns: ["client_id"]

@@ -1,15 +1,8 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, CalendarDays, Copy, ExternalLink, FileText, Mail, MessageSquare, Paperclip, Pencil, Phone, Plus, Sparkles, Star, StickyNote, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarDays, Copy, ExternalLink, Mail, MessageSquare, Paperclip, Pencil, Link2, Phone, Plus, Sparkles, Star, StickyNote, Unlink } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { db } from "@quicksort/hr-db";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Avatar,
   AvatarFallback,
   AvatarGroup,
@@ -40,13 +33,7 @@ import {
   ItemTitle,
   NativeSelect,
   NativeSelectOption,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
   Textarea,
-  buttonVariants,
 } from "@quicksort-sas/ui";
 import { cn } from "cn";
 import { formatDate, formatDateTime, locale, t, tn } from "@quicksort/i18n";
@@ -69,6 +56,10 @@ import {
   type SalesContact,
 } from "./data";
 import { DateField } from "../DateField";
+import { ActivityWhenField } from "./ActivityWhenField";
+import { activityTimestamp, pastActivities, soonestUpcoming, type ActivityWhen } from "./activity-time";
+import { ClientPicker } from "./ClientPicker";
+import { ancestorsOf, descendantIdsOf, parentCandidates, subsidiariesOf } from "./client-groups";
 import { DocumentsPanel } from "../documents/DocumentsPanel";
 
 type Sales = ReturnType<typeof useSales>;
@@ -97,11 +88,27 @@ export function ClientDetail({
   const [pricingModel, setPricingModel] = useState("regie");
   const [newDecisionMaker, setNewDecisionMaker] = useState(false);
   const [opportunityError, setOpportunityError] = useState("");
-  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
-  const [openPersonId, setOpenPersonId] = useState<string | null>(null);
   const [activityFilter, setActivityFilter] = useState<string>("all");
   const [composerType, setComposerType] = useState<string>("note");
+  const [composerWhen, setComposerWhen] = useState<ActivityWhen | null>(null);
+  const [parentId, setParentId] = useState(client.parent_client_id || "");
+  const [attachId, setAttachId] = useState("");
   const assistant = useAssistant();
+  const navigate = useNavigate();
+
+  // Group: parent chain above, subsidiaries below, pipeline across the tree.
+  const ancestors = ancestorsOf(data.clients, client.id);
+  const subsidiaries = subsidiariesOf(data.clients, client.id);
+  const groupIds = descendantIdsOf(data.clients, client.id);
+  const groupPipeline = data.opportunities
+    .filter((o) => isOpen(o) && groupIds.has(o.client_id))
+    .reduce((sum, o) => sum + Number(o.amount || 0), 0);
+  // A standalone client with no parent of its own can be attached here.
+  const attachable = data.clients.filter((c) => c.id !== client.id && !c.parent_client_id && !ancestors.some((a) => a.id === c.id));
+  const openClient = (id: string) => {
+    navigate(`/sales/clients/${id}`);
+    window.scrollTo(0, 0);
+  };
 
   // Decision-makers first, then by name.
   const people = data.people
@@ -110,6 +117,7 @@ export function ClientDetail({
   const opportunities = data.opportunities.filter((o) => o.client_id === client.id);
   const activities = data.activities.filter((a) => a.client_id === client.id);
   const now = Date.now();
+  const lastActivity = pastActivities(activities, now)[0];
   // The next meeting is the earliest meeting activity dated in the future.
   const nextMeeting = useMemo(
     () =>
@@ -122,7 +130,6 @@ export function ClientDetail({
   const openOpportunities = opportunities.filter(isOpen);
   const openPipeline = openOpportunities.reduce((sum, o) => sum + Number(o.amount || 0), 0);
   const decisionMakers = people.filter((p) => p.is_decision_maker);
-  const openPerson = people.find((p) => p.id === openPersonId) || null;
   const personName = (id: string | null) => (id ? data.people.find((p) => p.id === id)?.name : undefined);
   const visibleActivities = activities.filter((a) => activityFilter === "all" || a.type === activityFilter);
   const activityGroups = groupActivities(visibleActivities, now);
@@ -146,6 +153,7 @@ export function ClientDetail({
       health: String(f.get("health")),
       owner_email: String(f.get("owner_email")).trim(),
       notes: String(f.get("notes")).trim(),
+      parent_client_id: parentId || null,
       updated_at: new Date().toISOString(),
     };
     void action(async () => {
@@ -158,6 +166,33 @@ export function ClientDetail({
       if (result.error) throw result.error;
       setEditing(false);
     }, t("Client updated."));
+  }
+
+  function addSubsidiary(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const name = String(new FormData(form).get("name")).trim();
+    if (!name) return;
+    void action(async () => {
+      const result = await db()
+        .from("sales_clients")
+        .insert({ name, parent_client_id: client.id, industry: client.industry, owner_email: client.owner_email || actorEmail })
+        .select("id")
+        .single();
+      if (result.error) throw result.error;
+      form.reset();
+    }, t("{name} added under {client}.", { name, client: client.name }));
+  }
+
+  function setParentOf(id: string, parent: string | null, success: string) {
+    void action(async () => {
+      const result = await db()
+        .from("sales_clients")
+        .update({ parent_client_id: parent, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (result.error) throw result.error;
+      setAttachId("");
+    }, success);
   }
 
   function addPerson(e: FormEvent<HTMLFormElement>) {
@@ -242,7 +277,8 @@ export function ClientDetail({
     const form = e.currentTarget;
     const f = new FormData(form);
     const text = String(f.get("text")).trim();
-    if (!text) return;
+    const createdAt = activityTimestamp(composerWhen, new Date());
+    if (!text || !createdAt) return;
     void logActivity(
       {
         client_id: client.id,
@@ -250,9 +286,14 @@ export function ClientDetail({
         person_id: String(f.get("person_id") || "") || null,
         type: composerType,
         text,
+        created_at: createdAt,
       },
       t("Activity logged."),
-    ).then(() => form.reset());
+    ).then((ok) => {
+      if (!ok) return;
+      form.reset();
+      setComposerWhen(null);
+    });
   }
 
   const idle = daysSince(client.last_activity_at);
@@ -293,7 +334,22 @@ export function ClientDetail({
           {initials(client.name, 3)}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <span className="label-mono">{t("Client 360")}</span>
+          <span className="label-mono">
+            {t("Client 360")}
+            {ancestors.length > 0 && (
+              <>
+                {` · ${t("Subsidiary of")} `}
+                {[...ancestors].reverse().map((a, i) => (
+                  <span key={a.id}>
+                    {i > 0 && " › "}
+                    <button type="button" className="cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-inherit underline underline-offset-4" onClick={() => openClient(a.id)}>
+                      {a.name}
+                    </button>
+                  </span>
+                ))}
+              </>
+            )}
+          </span>
           <h1 className="m-0 text-4xl font-medium tracking-tight">{client.name}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <Chip>
@@ -315,32 +371,6 @@ export function ClientDetail({
       </header>
       <PageAlerts error={sales.error} message={sales.message} />
 
-      <AlertDialog open={!!removing} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("Remove {name}?", { name: removing?.name })}</AlertDialogTitle>
-            <AlertDialogDescription>{t("They will also be removed from opportunity sponsors.")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                const target = removing;
-                setRemoving(null);
-                setOpenPersonId(null);
-                if (!target) return;
-                void action(async () => {
-                  const result = await db().from("sales_contacts").delete().eq("id", target.id);
-                  if (result.error) throw result.error;
-                }, t("{name} removed.", { name: target.name }));
-              }}
-            >
-              {t("Remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       {editing && (
         <Card>
@@ -375,6 +405,11 @@ export function ClientDetail({
                   </Field>
                   <TextField id="cd-owner" name="owner_email" label={t("Owner")} type="email" defaultValue={client.owner_email} maxLength={200} />
                 </div>
+                <Field>
+                  <FieldLabel>{t("Parent group")}</FieldLabel>
+                  <ClientPicker clients={parentCandidates(data.clients, client.id)} value={parentId} onChange={setParentId} name="parent_client_id" />
+                  <FieldDescription>{t("Leave empty for a standalone client or a group head.")}</FieldDescription>
+                </Field>
                 <TextField id="cd-tags" name="tags" label={t("Tags (comma-separated)")} defaultValue={(client.tags || []).join(", ")} maxLength={300} />
                 <Field>
                   <FieldLabel htmlFor="cd-notes">{t("Notes")}</FieldLabel>
@@ -403,7 +438,7 @@ export function ClientDetail({
           {tn(decisionMakers.length, "{count} decision-maker", "{count} decision-makers")}
         </Kpi>
         <Kpi label={t("Last activity")} value={idle === null ? "—" : t("{days} d", { days: idle })}>
-          {activities[0] ? ACTIVITY_LABELS[activities[0].type] ?? activities[0].type.replace("_", " ") : t("No activity yet")}
+          {lastActivity ? activityLabel(lastActivity.type) : t("No activity yet")}
         </Kpi>
         <Kpi label={t("Revenue")} value={client.revenue || "—"}>
           {client.size ? t("{size} employees", { size: client.size }) : t("Size unknown")}
@@ -515,7 +550,7 @@ export function ClientDetail({
                       person={p}
                       activities={activities.filter((a) => a.person_id === p.id)}
                       now={now}
-                      onOpen={() => setOpenPersonId(p.id)}
+                      onOpen={() => navigate(`/sales/people?focus=${p.id}`)}
                       onLog={() => scrollTo("client-activity")}
                     />
                   ))}
@@ -578,6 +613,7 @@ export function ClientDetail({
                       <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>
                     ))}
                   </NativeSelect>
+                  <ActivityWhenField value={composerWhen} onChange={setComposerWhen} />
                   <span className="flex-1" />
                   <Button type="submit" size="sm" disabled={busy}>{t("Log")}</Button>
                 </div>
@@ -715,6 +751,87 @@ export function ClientDetail({
             </CardContent>
           </Card>
 
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("Group")}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4 text-sm">
+              {ancestors[0] && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">{t("Parent")}</span>
+                  <button type="button" className="cursor-pointer border-0 bg-transparent p-0 font-medium underline underline-offset-4" onClick={() => openClient(ancestors[0].id)}>
+                    {ancestors[0].name}
+                  </button>
+                </div>
+              )}
+              {groupIds.size > 0 && (
+                <div className="flex items-center justify-between gap-2" title={t("Open pipeline of this client and every subsidiary below it")}>
+                  <span className="text-muted-foreground">{t("Group pipeline")}</span>
+                  <span className="font-mono text-xs">{money(groupPipeline + openPipeline)}</span>
+                </div>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-muted-foreground">{t("Subsidiaries")}</span>
+                {subsidiaries.length ? (
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                    {subsidiaries.map((s) => {
+                      const deals = data.opportunities.filter((o) => o.client_id === s.id && isOpen(o)).length;
+                      return (
+                        <li key={s.id} className="flex items-center justify-between gap-2">
+                          <button type="button" className="min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left underline-offset-4 hover:underline" onClick={() => openClient(s.id)}>
+                            {s.name}
+                          </button>
+                          <span className="flex shrink-0 items-center gap-2">
+                            {deals > 0 && <span className="font-mono text-xs text-muted-foreground">{t("{count} open||deals", { count: deals })}</span>}
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              className="text-muted-foreground"
+                              disabled={busy}
+                              aria-label={t("Detach {name} from {client}", { name: s.name, client: client.name })}
+                              title={t("Detach {name} from {client}", { name: s.name, client: client.name })}
+                              onClick={() => setParentOf(s.id, null, t("{name} is now standalone.", { name: s.name }))}
+                            >
+                              <Unlink />
+                            </Button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <span className="text-xs text-muted-foreground">{t("None yet.")}</span>
+                )}
+              </div>
+              <form onSubmit={addSubsidiary} className="flex gap-2">
+                <Input name="name" aria-label={t("New subsidiary name")} placeholder={t("New subsidiary, e.g. BGPN")} required maxLength={200} />
+                <Button type="submit" variant="outline" size="icon" disabled={busy} aria-label={t("Add subsidiary")} title={t("Add subsidiary")}>
+                  <Plus />
+                </Button>
+              </form>
+              {attachable.length > 0 && (
+                <div className="flex gap-2">
+                  <div className="min-w-0 flex-1">
+                    <ClientPicker clients={attachable} value={attachId} onChange={setAttachId} name="attach_client_id" />
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label={t("Attach as subsidiary")}
+                    title={t("Attach an existing client as subsidiary")}
+                    disabled={busy || !attachId}
+                    onClick={() => {
+                      const picked = data.clients.find((c) => c.id === attachId);
+                      if (picked) setParentOf(picked.id, client.id, t("{name} attached to {client}.", { name: picked.name, client: client.name }));
+                    }}
+                  >
+                    <Link2 />
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           {client.notes && (
             <Card>
               <CardHeader>
@@ -738,35 +855,6 @@ export function ClientDetail({
         </div>
       </div>
 
-      <PersonSheet
-        person={openPerson}
-        client={client}
-        activities={openPerson ? activities.filter((a) => a.person_id === openPerson.id) : []}
-        colleagues={openPerson ? people.filter((p) => p.id !== openPerson.id) : []}
-        sponsorLabels={
-          openPerson
-            ? data.sponsors
-                .filter((s) => s.person_id === openPerson.id)
-                .map((s) => `${data.opportunities.find((o) => o.id === s.opportunity_id)?.title || t("Opportunity")} · ${INFLUENCE_META[s.influence]?.label}`)
-            : []
-        }
-        now={now}
-        busy={busy}
-        onClose={() => setOpenPersonId(null)}
-        onLog={() => { setOpenPersonId(null); scrollTo("client-activity"); }}
-        onRemove={(p) => setRemoving({ id: p.id, name: p.name })}
-        onSaveNotes={(p, notes) =>
-          void action(async () => {
-            const result = await db()
-              .from("sales_contacts")
-              .update({ notes, updated_at: new Date().toISOString() })
-              .eq("id", p.id)
-              .select("id")
-              .single();
-            if (result.error) throw result.error;
-          }, t("Notes on {name} saved.", { name: p.name }))
-        }
-      />
 
       <Dialog open={showPerson} onOpenChange={setShowPerson}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
@@ -810,7 +898,7 @@ export function ClientDetail({
                 <Field>
                   <FieldLabel htmlFor="ao-model">{t("Pricing model")}</FieldLabel>
                   <NativeSelect id="ao-model" name="pricing_model" value={pricingModel} onChange={(e) => { setPricingModel(e.target.value); setOpportunityError(""); }}>
-                    <NativeSelectOption value="regie">Régie</NativeSelectOption>
+                    <NativeSelectOption value="regie">{t("Régie")}</NativeSelectOption>
                     <NativeSelectOption value="forfait">Forfait</NativeSelectOption>
                   </NativeSelect>
                 </Field>
@@ -971,9 +1059,9 @@ function ClampedText({ text }: { text: string }) {
 }
 
 function contactStatus(person: SalesContact, activities: SalesActivity[], now: number) {
-  const past = activities.filter((a) => new Date(a.created_at).getTime() <= now);
-  const next = activities.find((a) => new Date(a.created_at).getTime() > now);
-  const last = [...past].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const past = pastActivities(activities, now);
+  const next = soonestUpcoming(activities, now);
+  const last = past[0];
   const lastAt = last?.created_at || person.last_contact_at;
   return { past, next, last, lastAt };
 }
@@ -1119,160 +1207,3 @@ function TimelineItem({
   );
 }
 
-function PersonSheet({
-  person,
-  client,
-  activities,
-  colleagues,
-  sponsorLabels,
-  now,
-  busy,
-  onClose,
-  onLog,
-  onRemove,
-  onSaveNotes,
-}: {
-  person: SalesContact | null;
-  client: SalesClient;
-  activities: SalesActivity[];
-  colleagues: SalesContact[];
-  sponsorLabels: string[];
-  now: number;
-  busy: boolean;
-  onClose: () => void;
-  onLog: () => void;
-  onRemove: (p: SalesContact) => void;
-  onSaveNotes: (p: SalesContact, notes: string) => void;
-}) {
-  const [notes, setNotes] = useState<{ id: string; value: string } | null>(null);
-  const draft = person && notes?.id === person.id ? notes.value : person?.notes || "";
-  const stats = person ? contactStatus(person, activities, now) : null;
-  const sorted = [...activities].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const first = [...activities].sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
-  const count = (type: string) => activities.filter((a) => a.type === type).length;
-  return (
-    <Sheet open={!!person} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-lg">
-        {person && stats && (
-          <>
-            <SheetHeader className="gap-4 border-b border-border p-6">
-              <span className="label-mono">{t("Person · {client}", { client: client.name })}</span>
-              <div className="flex items-center gap-4">
-                <Avatar size="lg" className="size-16">
-                  <AvatarFallback className="font-mono text-base">{initials(person.name)}</AvatarFallback>
-                </Avatar>
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <SheetTitle className="text-2xl font-medium tracking-tight">{person.name}</SheetTitle>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {person.is_decision_maker && <Badge variant="outline">{t("Decision-maker")}</Badge>}
-                    <SheetDescription className="m-0 text-sm">{person.role || t("Role not set")}</SheetDescription>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
-                <span className={cn("size-1.5 shrink-0 rounded-full", stats.lastAt ? "bg-foreground" : "bg-muted-foreground/50")} />
-                <span>
-                  {stats.lastAt ? t("Last contact {date}", { date: formatDate(stats.lastAt, { day: "2-digit", month: "2-digit", year: "numeric" }) }) : t("Never contacted")}
-                  {stats.next && ` · ${t("next {type} on {date}", { type: activityLabel(stats.next.type), date: formatDateTime(stats.next.created_at, { dateStyle: "short", timeStyle: "short" }) })}`}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {person.email && (
-                  <a href={`mailto:${person.email}`} className={cn(buttonVariants({ size: "sm" }), "no-underline")}>
-                    <Mail data-icon="inline-start" />
-                    {t("Email {name}", { name: person.name.split(" ")[0] })}
-                  </a>
-                )}
-                <Button size="sm" variant="outline" onClick={onLog}>{t("Log activity")}</Button>
-                <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => onRemove(person)}>
-                  <Trash2 data-icon="inline-start" />
-                  {t("Remove")}
-                </Button>
-              </div>
-            </SheetHeader>
-
-            <div className="flex flex-col gap-7 p-6">
-              <section className="flex flex-col gap-2.5">
-                <h3 className="label-mono m-0">{t("Contact")}</h3>
-                <div className="flex flex-col gap-1 rounded-lg border border-border p-2 text-sm">
-                  <ContactLine icon={Mail} value={person.email} href={person.email ? `mailto:${person.email}` : undefined} copy />
-                  <ContactLine icon={Phone} value={person.phone} href={person.phone ? `tel:${person.phone}` : undefined} copy />
-                  <ContactLine icon={ExternalLink} value={person.linkedin.replace(/^https?:\/\/(www\.)?/, "")} href={person.linkedin || undefined} label="LinkedIn" />
-                </div>
-              </section>
-
-              <section className="flex flex-col gap-2.5">
-                <h3 className="label-mono m-0">{t("Engagement")}</h3>
-                <div className="grid grid-cols-4 rounded-md border border-border">
-                  <MiniStat label={t("Activities")} value={String(activities.length)} />
-                  <MiniStat label={t("Emails")} value={String(count("email"))} />
-                  <MiniStat label={t("Meetings")} value={String(count("meeting"))} />
-                  <MiniStat label={t("First||contact")} value={first ? formatDate(first.created_at, { day: "2-digit", month: "2-digit" }) : "—"} />
-                </div>
-              </section>
-
-              {!!sponsorLabels.length && (
-                <section className="flex flex-col gap-2.5">
-                  <h3 className="label-mono m-0">{t("On opportunities")}</h3>
-                  <div className="flex flex-wrap gap-1">
-                    {sponsorLabels.map((l) => <Badge key={l} variant="secondary" className="normal-case">{l}</Badge>)}
-                  </div>
-                </section>
-              )}
-
-              <section className="flex flex-col gap-2.5">
-                <h3 className="label-mono m-0">{t("History with {name}", { name: person.name.split(" ")[0] })} <span className="font-mono">· {activities.length}</span></h3>
-                {sorted.length ? (
-                  <ol className="m-0 flex list-none flex-col p-0">
-                    {sorted.map((a, i) => (
-                      <TimelineItem key={a.id} activity={a} upcoming={new Date(a.created_at).getTime() > now} last={i === sorted.length - 1} />
-                    ))}
-                  </ol>
-                ) : (
-                  <p className="m-0 text-sm text-muted-foreground">{t("No activity logged with {name} yet.", { name: person.name })}</p>
-                )}
-              </section>
-
-              {!!colleagues.length && (
-                <section className="flex flex-col gap-2.5">
-                  <h3 className="label-mono m-0">{t("Around {name}", { name: person.name.split(" ")[0] })}</h3>
-                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                    {colleagues.map((c) => (
-                      <li key={c.id} className="flex items-center gap-2.5 text-sm">
-                        <Avatar size="sm"><AvatarFallback className="font-mono text-[10px]">{initials(c.name)}</AvatarFallback></Avatar>
-                        <span>{c.name}</span>
-                        <span className="truncate text-muted-foreground">{c.role ? `· ${c.role}` : ""}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
-              <section className="flex flex-col gap-2.5">
-                <FieldLabel htmlFor="ps-notes" className="label-mono">{t("Notes")}</FieldLabel>
-                <Textarea
-                  id="ps-notes"
-                  rows={4}
-                  maxLength={5000}
-                  value={draft}
-                  placeholder={t("What matters to {name}, priorities, objections…", { name: person.name.split(" ")[0] })}
-                  onChange={(e) => setNotes({ id: person.id, value: e.target.value })}
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="self-start"
-                  disabled={busy || draft === (person.notes || "")}
-                  onClick={() => onSaveNotes(person, draft.trim())}
-                >
-                  <FileText data-icon="inline-start" />
-                  {t("Save notes")}
-                </Button>
-              </section>
-            </div>
-          </>
-        )}
-      </SheetContent>
-    </Sheet>
-  );
-}

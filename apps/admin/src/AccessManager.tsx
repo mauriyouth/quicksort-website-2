@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Crown, History, RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
 import { db, errorMessage, type Row } from "@quicksort/hr-db";
 import { formatDate } from "@quicksort/hr-ui";
 import {
@@ -11,6 +11,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Avatar,
+  AvatarFallback,
+  Badge,
   Button,
   Card,
   CardAction,
@@ -31,7 +34,8 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@quicksort-sas/ui";
-import { t, tNode } from "@quicksort/i18n";
+import { t, tn, tNode } from "@quicksort/i18n";
+import { cn } from "cn";
 import { EmptyState, PageAlerts, StatusBadge } from "./ui";
 
 type Confirmation = { email: string; decision: string };
@@ -61,6 +65,9 @@ export function AccessManager() {
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [grantRole, setGrantRole] = useState("employee");
+  const [teamFilter, setTeamFilter] = useState("all");
+  const [showPast, setShowPast] = useState(false);
   const load = useCallback(async () => {
     try {
       const results = await Promise.all([
@@ -105,19 +112,16 @@ export function AccessManager() {
       setBusy(false);
     }
   }
-  async function assignRole(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
+  async function assignRole(target: string, role: string, form: HTMLFormElement) {
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      const f = new FormData(form);
-      const target = String(f.get("email")).trim();
-      const { error } = await db().rpc("assign_workspace_role", { target_email: target, role: String(f.get("role")) });
+      const { error } = await db().rpc("assign_workspace_role", { target_email: target, role });
       if (error) throw error;
-      setMessage(t("Workspace rights assigned for {email}.", { email: target }));
+      setMessage(t("{role} rights assigned for {email}.", { role: ROLE_META[role]?.label ?? role, email: target }));
       form.reset();
+      setGrantRole("employee");
       await load();
     } catch (e) {
       setError(errorMessage(e));
@@ -142,9 +146,30 @@ export function AccessManager() {
   }
   function grant(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setConfirmation({ email: String(new FormData(e.currentTarget).get("email")).trim(), decision: "approved" });
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const target = String(f.get("email")).trim();
+    if (!target) return;
+    // Admin goes through the reviewed approval flow; staff rights are direct.
+    if (grantRole === "admin") setConfirmation({ email: target, decision: "approved" });
+    else void assignRole(target, grantRole, form);
   }
   const staffRoles = (["employee", "hr", "sales"] as const).flatMap((r) => roles.filter((x) => x.role === r));
+  const admins = roles.filter((r) => r.role === "admin");
+  const pending = requests.filter((r) => r.status === "pending");
+  const pastRequests = requests.filter((r) => r.status !== "pending");
+  const members = [
+    ...admins.map((r) => ({ user_id: r.user_id, role: isOwner(r.user_id) ? "owner" : "admin" })),
+    ...staffRoles.map((r) => ({ user_id: r.user_id, role: r.role as string })),
+  ];
+  const visibleMembers = members.filter((m) => teamFilter === "all" || m.role === teamFilter || (teamFilter === "admin" && m.role === "owner"));
+  const teamTabs = [
+    { key: "all", label: t("All"), count: members.length },
+    { key: "admin", label: t("Admins"), count: admins.length },
+    { key: "hr", label: t("HR"), count: roles.filter((r) => r.role === "hr").length },
+    { key: "sales", label: t("Sales||role"), count: roles.filter((r) => r.role === "sales").length },
+    { key: "employee", label: t("Employees"), count: roles.filter((r) => r.role === "employee").length },
+  ];
   return (
     <div className="flex flex-col gap-6">
       <PageAlerts error={error} message={message} />
@@ -173,150 +198,262 @@ export function AccessManager() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <Section title={t("Approve an existing account")} description={t("Ask the person to sign in first, then enter their verified account email.")}>
-        <form onSubmit={grant}>
-          <FieldGroup>
-            <EmailField />
-            <div>
-              <Button type="submit" disabled={busy}>{t("Review approval")}</Button>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <span className="label-mono">{t("Administration")}</span>
+          <h1 className="m-0 text-3xl font-medium tracking-tight">{t("Admin access")}</h1>
+          <p className="m-0 text-sm text-muted-foreground">{t("Who can sign in to Quicksort OS, and what they can see.")}</p>
+        </div>
+        <Button variant="outline" disabled={loading} onClick={() => void load()}>
+          <RefreshCw data-icon="inline-start" className={cn(loading && "animate-spin")} />
+          {t("Refresh")}
+        </Button>
+      </header>
+
+      <section className="grid overflow-hidden rounded-xl border border-border bg-card [grid-template-columns:repeat(auto-fit,minmax(10rem,1fr))]" aria-label={t("Summary")}>
+        <Stat label={t("Pending requests")} value={pending.length} hint={pending.length ? t("waiting for your review") : t("nothing to review")} pivot={pending.length > 0} />
+        <Stat label={t("Administrators")} value={admins.length} hint={tn(owners.length, "{count} owner, protected", "{count} owners, protected")} />
+        <Stat label={t("Staff rights")} value={staffRoles.length} hint={t("employee, HR or sales")} />
+        <Stat label={t("Recent changes")} value={audit.length} hint={audit[0] ? t("last {date}", { date: formatDate(audit[0].created_at) }) : t("none yet")} />
+      </section>
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Section
+            title={t("Access requests")}
+            count={pending.length}
+            description={t("People who signed in and asked for admin access.")}
+          >
+            {loading ? (
+              <p role="status" className="m-0 text-sm text-muted-foreground">{t("Loading access requests…")}</p>
+            ) : pending.length === 0 ? (
+              <EmptyState title={t("You're all caught up")}>{t("New requests appear here after someone signs in and asks for access.")}</EmptyState>
+            ) : (
+              <ItemGroup>
+                {pending.map((r) => (
+                  <PersonRow
+                    key={r.user_id}
+                    title={email(r.user_id)}
+                    status={r.status}
+                    detail={t("Requested {date}", { date: formatDate(r.created_at) })}
+                    actions={
+                      <>
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "rejected" })}>
+                          {t("Reject||access")}
+                        </Button>
+                        <Button size="sm" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "approved" })}>
+                          {t("Approve")}
+                        </Button>
+                      </>
+                    }
+                  />
+                ))}
+              </ItemGroup>
+            )}
+            {pastRequests.length > 0 && (
+              <div className="flex flex-col gap-2 border-t border-border pt-3">
+                <Button variant="link" size="xs" className="self-start px-0" aria-expanded={showPast} onClick={() => setShowPast((v) => !v)}>
+                  {showPast ? t("Hide past requests ({count})", { count: pastRequests.length }) : t("Show past requests ({count})", { count: pastRequests.length })}
+                </Button>
+                {showPast && (
+                  <ItemGroup>
+                    {pastRequests.map((r) => (
+                      <PersonRow
+                        key={r.user_id}
+                        title={email(r.user_id)}
+                        status={r.status}
+                        detail={t("Requested {date}", { date: formatDate(r.created_at) })}
+                        muted
+                        actions={
+                          r.status !== "approved" && (
+                            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "approved" })}>
+                              {t("Approve")}
+                            </Button>
+                          )
+                        }
+                      />
+                    ))}
+                  </ItemGroup>
+                )}
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title={t("Team")}
+            count={members.length}
+            description={t("Everyone with admin or staff rights. Owner accounts can't be removed here.")}
+          >
+            <div className="flex flex-wrap gap-1" role="group" aria-label={t("Filter by role")}>
+              {teamTabs.map((tab) => (
+                <Button
+                  key={tab.key}
+                  size="xs"
+                  variant={teamFilter === tab.key ? "default" : "outline"}
+                  className="rounded-full"
+                  aria-pressed={teamFilter === tab.key}
+                  onClick={() => setTeamFilter(tab.key)}
+                >
+                  {tab.label} <span className="font-mono">{tab.count}</span>
+                </Button>
+              ))}
             </div>
-          </FieldGroup>
-        </form>
-      </Section>
+            {visibleMembers.length ? (
+              <ItemGroup>
+                {visibleMembers.map((m) => (
+                  <PersonRow
+                    key={`${m.user_id}-${m.role}`}
+                    title={email(m.user_id)}
+                    status={m.role}
+                    detail={ROLE_META[m.role]?.description}
+                    actions={
+                      m.role === "owner" ? (
+                        <span className="flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5" aria-hidden="true" /> {t("Protected")}</span>
+                      ) : m.role === "admin" ? (
+                        <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => setConfirmation({ email: email(m.user_id), decision: "revoked" })}>
+                          {t("Revoke admin")}
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => void removeRole(m.user_id)}>
+                          {t("Remove rights")}
+                        </Button>
+                      )
+                    }
+                  />
+                ))}
+              </ItemGroup>
+            ) : (
+              <p className="m-0 text-sm text-muted-foreground">{t("No one with this role yet.")}</p>
+            )}
+          </Section>
+        </div>
 
-      <Section
-        title={t("Access requests")}
-        action={
-          <Button variant="ghost" size="sm" onClick={() => void load()}>
-            <RefreshCw data-icon="inline-start" />
-            {t("Refresh requests")}
-          </Button>
-        }
-      >
-        {loading ? (
-          <p role="status" className="text-sm text-muted-foreground">{t("Loading access requests…")}</p>
-        ) : requests.length === 0 ? (
-          <EmptyState title={t("No requests yet")}>{t("People can request admin access after signing in.")}</EmptyState>
-        ) : (
-          <ItemGroup>
-            {requests.map((r) => (
-              <PersonRow
-                key={r.user_id}
-                title={email(r.user_id)}
-                status={r.status}
-                detail={t("Requested {date}", { date: formatDate(r.created_at) })}
-                actions={
-                  <>
-                    {r.status !== "approved" && (
-                      <Button size="sm" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "approved" })}>
-                        {t("Approve")}
-                      </Button>
-                    )}
-                    {r.status === "pending" && (
-                      <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "rejected" })}>
-                        {t("Reject||access")}
-                      </Button>
-                    )}
-                  </>
-                }
-              />
-            ))}
-          </ItemGroup>
-        )}
-      </Section>
+        <div className="flex min-w-0 flex-col gap-6">
+          <Section title={t("Give access")} icon={<UserPlus className="size-4" aria-hidden="true" />} description={t("The person must have signed in once with this email.")}>
+            <form onSubmit={grant}>
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="grant-email">{t("Email address")}</FieldLabel>
+                  <Input id="grant-email" name="email" type="email" required placeholder="colleague@quicksort.fr" />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="grant-role">{t("Access")}</FieldLabel>
+                  <NativeSelect id="grant-role" name="role" value={grantRole} onChange={(e) => setGrantRole(e.target.value)}>
+                    {GRANTABLE.map((r) => (
+                      <NativeSelectOption key={r} value={r}>{ROLE_META[r].label}</NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  <p className="m-0 text-xs text-muted-foreground">{ROLE_META[grantRole]?.description}</p>
+                </Field>
+                <Button type="submit" disabled={busy} className="w-full">
+                  {grantRole === "admin" ? <ShieldCheck data-icon="inline-start" /> : <UserPlus data-icon="inline-start" />}
+                  {grantRole === "admin" ? t("Review admin approval") : t("Give {role} rights", { role: ROLE_META[grantRole]?.label })}
+                </Button>
+              </FieldGroup>
+            </form>
+          </Section>
 
-      <Section title={t("Current administrators")} description={t("Owner accounts are protected from removal here.")}>
-        <ItemGroup>
-          {roles
-            .filter((r) => r.role === "admin")
-            .map((r) => (
-              <PersonRow
-                key={r.user_id}
-                title={email(r.user_id)}
-                status={isOwner(r.user_id) ? "owner" : "admin"}
-                actions={
-                  !isOwner(r.user_id) && (
-                    <Button size="sm" variant="destructive" disabled={busy} onClick={() => setConfirmation({ email: email(r.user_id), decision: "revoked" })}>
-                      {t("Revoke access")}
-                    </Button>
-                  )
-                }
-              />
-            ))}
-        </ItemGroup>
-      </Section>
-
-      <Section
-        title={t("Workspace rights")}
-        description={t("Fine-grained staff rights: employee, HR, or sales. Admin access is reviewed above; owner accounts are excluded.")}
-      >
-        <form onSubmit={assignRole}>
-          <FieldGroup>
-            <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
-              <EmailField />
-              <Field>
-                <FieldLabel htmlFor="access-role">{t("Role||access")}</FieldLabel>
-                <NativeSelect id="access-role" name="role" defaultValue="employee">
-                  <NativeSelectOption value="employee">{t("Employee")}</NativeSelectOption>
-                  <NativeSelectOption value="hr">{t("HR")}</NativeSelectOption>
-                  <NativeSelectOption value="sales">{t("Sales||role")}</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-            </div>
-            <div>
-              <Button type="submit" disabled={busy}>{t("Assign rights")}</Button>
-            </div>
-          </FieldGroup>
-        </form>
-        {staffRoles.length ? (
-          <ItemGroup className="mt-2">
-            {staffRoles.map((x) => (
-              <PersonRow
-                key={x.user_id}
-                title={email(x.user_id)}
-                status={x.role}
-                actions={
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void removeRole(x.user_id)}>
-                    {t("Remove rights")}
-                  </Button>
-                }
-              />
-            ))}
-          </ItemGroup>
-        ) : (
-          <p className="text-sm text-muted-foreground">{t("No staff rights assigned yet.")}</p>
-        )}
-      </Section>
-
-      <Section title={t("Recent access changes")}>
-        {audit.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("No access changes yet.")}</p>
-        ) : (
-          <ul className="flex flex-col divide-y divide-border text-sm">
-            {audit.map((item) => (
-              <li key={item.id} className="flex items-baseline justify-between gap-4 py-2.5">
-                <span>
-                  {item.action === "impersonated"
-                    ? t("{actor} impersonated {target}", { actor: email(item.actor_id), target: email(item.target_id) })
-                    : item.action === "created"
-                      ? t("{actor} created an account for {target}", { actor: email(item.actor_id), target: email(item.target_id) })
-                      : t("{actor} {action} access for {target}", { actor: email(item.actor_id), action: decisionLabel(item.action), target: email(item.target_id) })}
-                </span>
-                <span className="num shrink-0 text-xs text-muted-foreground">{formatDate(item.created_at)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+          <Section title={t("Recent changes")} icon={<History className="size-4" aria-hidden="true" />}>
+            {audit.length === 0 ? (
+              <p className="m-0 text-sm text-muted-foreground">{t("No access changes yet.")}</p>
+            ) : (
+              <ol className="m-0 flex list-none flex-col p-0">
+                {audit.slice(0, 12).map((item, i, all) => (
+                  <li key={item.id} className="flex gap-3">
+                    <span className="flex shrink-0 flex-col items-center pt-1.5">
+                      <span className={cn("size-2 rounded-full", AUDIT_DOT[item.action] ?? "bg-muted-foreground")} aria-hidden="true" />
+                      {i < all.length - 1 && <span className="mt-1 w-px flex-1 bg-border" />}
+                    </span>
+                    <span className={cn("flex min-w-0 flex-col gap-0.5 text-sm", i < all.length - 1 && "pb-4")}>
+                      <span className="[overflow-wrap:anywhere]">
+                        {auditSentence(item.action, {
+                          actor: <span className="text-muted-foreground">{shortEmail(email(item.actor_id))}</span>,
+                          target: <span className="font-medium">{email(item.target_id)}</span>,
+                        })}
+                      </span>
+                      <span className="num font-mono text-xs text-muted-foreground">{formatDate(item.created_at)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Section>
+        </div>
+      </div>
     </div>
   );
 }
 
-function Section({ title, description, action, children }: { title: string; description?: string; action?: ReactNode; children: ReactNode }) {
+const GRANTABLE = ["employee", "hr", "sales", "admin"] as const;
+
+const ROLE_META: Record<string, { label: string; description: string }> = {
+  owner: { label: t("Owner||access"), description: t("Full control, including admin access.") },
+  admin: { label: t("Admin"), description: t("Everything in Quicksort OS. Reviewed with a confirmation.") },
+  hr: { label: t("HR"), description: t("People, contracts, onboarding and HR documents.") },
+  sales: { label: t("Sales||role"), description: t("Clients, pipeline, projects and invoicing.") },
+  employee: { label: t("Employee"), description: t("Their own space: documents, timesheets, requests.") },
+};
+
+const AUDIT_DOT: Record<string, string> = {
+  approved: "bg-success",
+  created: "bg-success",
+  rejected: "bg-muted-foreground",
+  revoked: "bg-destructive",
+  impersonated: "bg-warning",
+};
+
+function auditSentence(action: string, who: { actor: ReactNode; target: ReactNode }) {
+  if (action === "impersonated") return tNode("{actor} impersonated {target}", who);
+  if (action === "created") return tNode("{actor} created an account for {target}", who);
+  return tNode("{actor} {action} access for {target}", { ...who, action: decisionLabel(action) });
+}
+
+function shortEmail(value: string) {
+  return value.includes("@") ? value.split("@")[0] : value;
+}
+
+function initials(value: string) {
+  const local = value.split("@")[0] || value;
+  const parts = local.split(/[._-]+/).filter(Boolean);
+  return ((parts[0]?.[0] || "") + (parts[1]?.[0] || parts[0]?.[1] || "")).toUpperCase() || "?";
+}
+
+function Stat({ label, value, hint, pivot }: { label: string; value: number; hint: string; pivot?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 border-border p-4 [&:not(:last-child)]:border-r">
+      <span className="label-mono flex items-center gap-1.5">
+        {pivot && <span className="size-1.5 rounded-full bg-pivot" aria-hidden="true" />}
+        {label}
+      </span>
+      <span className="font-mono text-2xl font-medium">{value}</span>
+      <span className="truncate text-xs text-muted-foreground">{hint}</span>
+    </div>
+  );
+}
+
+function Section({
+  title,
+  description,
+  action,
+  count,
+  icon,
+  children,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  count?: number;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          {icon}
+          {title}
+          {count !== undefined && <span className="font-mono text-sm font-normal text-muted-foreground">{count}</span>}
+        </CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
         {action && <CardAction>{action}</CardAction>}
       </CardHeader>
@@ -325,23 +462,16 @@ function Section({ title, description, action, children }: { title: string; desc
   );
 }
 
-function EmailField() {
-  const id = useId();
+function PersonRow({ title, status, detail, actions, muted }: { title: string; status: string; detail?: string; actions?: ReactNode; muted?: boolean }) {
   return (
-    <Field>
-      <FieldLabel htmlFor={id}>{t("Email address")}</FieldLabel>
-      <Input id={id} name="email" type="email" required placeholder="colleague@quicksort.fr" />
-    </Field>
-  );
-}
-
-function PersonRow({ title, status, detail, actions }: { title: string; status: string; detail?: string; actions?: ReactNode }) {
-  return (
-    <Item variant="outline" size="sm">
+    <Item variant="outline" size="sm" className={cn(muted && "opacity-75")}>
+      <Avatar size="sm">
+        <AvatarFallback className="font-mono text-[10px]">{initials(title)}</AvatarFallback>
+      </Avatar>
       <ItemContent className="min-w-0">
-        <ItemTitle className="flex-wrap">
+        <ItemTitle className="min-w-0 flex-wrap">
           <span className="truncate">{title}</span>
-          <StatusBadge status={status} />
+          {status === "owner" ? <Badge variant="outline">{t("Owner||access")}</Badge> : <StatusBadge status={status} />}
         </ItemTitle>
         {detail && <ItemDescription>{detail}</ItemDescription>}
       </ItemContent>

@@ -54,9 +54,23 @@ import { CandidateApplication, ResumeBackground } from './CandidateApplication';
 import { sameChoices } from './skillFamilies';
 // PersonPayslips does not import its own stylesheet; it is loaded here.
 import { SaveBar } from '../ui';
-import { Action, CredentialListField, Empty, Field, Form, SearchField, Section, SkillFamilyField, Tag, checked, date, initials, label, nullable, number, text, today, useRetryCommand, type RunCommand } from './ui';
+import { Action, CredentialListField, Empty, Field, Form, SearchField, SearchMultiField, Section, SkillFamilyField, Tag, checked, date, initials, label, nullable, number, text, today, useRetryCommand, type RunCommand } from './ui';
 export const stages: ApplicationStage[] = ['application', 'screening', 'hr_interview', 'technical_interview', 'client_presentation', 'decision', 'offer', 'contract'];
 export const personName = (workspace: Workspace, id: string) => workspace.people.find(person => person.id === id)?.full_name ?? t('Unknown person');
+/** Quicksort team members who can sit on an interview panel: current staff, one row per person. */
+export const teamOptions = (workspace: Workspace) => {
+  const ids = new Set(workspace.employees.filter(employee => employee.status !== 'ended').map(employee => employee.person_id));
+  return [...ids].map(id => {
+    const role = workspace.employees.find(employee => employee.person_id === id && employee.status !== 'ended')?.role;
+    return { value: id, label: role ? `${personName(workspace, id)} · ${role}` : personName(workspace, id) };
+  }).sort((a, b) => a.label.localeCompare(b.label));
+};
+/** The picked panel as the stored text: team member names, comma separated. */
+export const panelText = (workspace: Workspace, form: FormData) => {
+  const names = form.getAll('panel').map(id => personName(workspace, String(id)));
+  if (!names.length) throw new Error(t('Add at least one interviewer from the Quicksort team.'));
+  return names.join(', ');
+};
 export const available = (workspace: Workspace, employee: Employee, day: string) => {
   if (day < employee.start_date || employee.end_date && day > employee.end_date || employee.planned_exit_date && day > employee.planned_exit_date) return 0;
   return Math.max(0, 100 - workspace.assignments.filter(assignment => assignment.employee_id === employee.id && ['reserved', 'confirmed', 'active', 'completed'].includes(assignment.status) && assignment.start_date <= day && (!assignment.end_date || assignment.end_date >= day)).reduce((sum, assignment) => sum + assignment.allocation_pct, 0));
@@ -847,12 +861,12 @@ function ApplicationDetail({
           application_id: application.id,
           interview_kind: text(data, 'interview_kind'),
           scheduled_at: new Date(text(data, 'scheduled_at')).toISOString(),
-          panel: text(data, 'panel'),
+          panel: panelText(workspace, data),
           location: text(data, 'location')
         })}>
           <Field name="interview_kind" label={t("Interview type")} options={options(['hr', 'technical', 'client'])} required />
           <Field name="scheduled_at" label={t("Date and time")} type="datetime-local" required />
-          <Field name="panel" label={t("Interview panel")} required hint={t("Names or email addresses of the interviewers.")} />
+          <SearchMultiField name="panel" label={t("Interview panel")} options={teamOptions(workspace)} placeholder={t("Search the Quicksort team…")} empty={t("No interviewer added yet.")} hint={t("Search and add one or several team members.")} />
           <Field name="location" label={t("Meeting link or location")} />
         </Form>
       </Disclosure>}

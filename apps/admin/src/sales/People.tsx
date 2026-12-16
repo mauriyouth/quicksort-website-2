@@ -1,8 +1,16 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarPlus, Check, ExternalLink, MessageSquarePlus, Pencil, Plus, RefreshCw, Search, Star, X } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Check, Trash2, ExternalLink, MessageSquarePlus, Pencil, Plus, RefreshCw, Search, Star, X } from "lucide-react";
 import { db } from "@quicksort/hr-db";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   Avatar,
   AvatarFallback,
   Badge,
@@ -458,6 +466,7 @@ function PersonPage({
   const [editDecisionMaker, setEditDecisionMaker] = useState(person.is_decision_maker);
   const [channel, setChannel] = useState<string>("meeting");
   const [planning, setPlanning] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const clientName = client?.name || "";
   const clientOpportunities = data.opportunities.filter((o) => o.client_id === person.client_id);
   const colleagues = data.people.filter((p) => p.client_id === person.client_id && p.id !== person.id);
@@ -563,6 +572,15 @@ function PersonPage({
         .single();
       if (result.error) throw result.error;
     }, "Removed from the opportunity.");
+  }
+
+  function removePerson() {
+    setConfirmRemove(false);
+    setEditing(false);
+    void action(async () => {
+      const result = await db().from("sales_contacts").delete().eq("id", person.id).select("id").single();
+      if (result.error) throw result.error;
+    }, `${person.name} removed.`).then((ok) => ok && onBack());
   }
 
   function savePerson(e: FormEvent<HTMLFormElement>) {
@@ -1028,14 +1046,33 @@ function PersonPage({
                 <FieldLabel htmlFor="edit-dm" className="font-normal">Decision-maker</FieldLabel>
               </Field>
               <p className="m-0 text-xs text-muted-foreground">Posture, influence, organisation and stakes are edited on their own cards with the pencil.</p>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
-                <Button type="submit" disabled={busy}>Save contact</Button>
+              <DialogFooter className="sm:justify-between">
+                <Button type="button" variant="ghost" className="text-destructive" disabled={busy} onClick={() => setConfirmRemove(true)}>
+                  <Trash2 data-icon="inline-start" />
+                  Remove contact
+                </Button>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                  <Button type="button" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
+                  <Button type="submit" disabled={busy}>Save contact</Button>
+                </div>
               </DialogFooter>
             </FieldGroup>
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {person.name}?</AlertDialogTitle>
+            <AlertDialogDescription>They will also be removed from opportunity sponsors.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={removePerson}>Remove</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -42,6 +42,7 @@ import {
   ToggleGroupItem,
 } from "@quicksort-sas/ui";
 import { ClientDetail } from "./ClientDetail";
+import { ClientPicker } from "./ClientPicker";
 import { HEALTH_META, STAGES, daysSince, isOpen, stageLabel, useSales, type SalesClient } from "./data";
 import { EmptyState, PageAlerts } from "../ui";
 import "./sales.css"; // ClientDetail / pickers still use it
@@ -137,6 +138,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   const [sort, setSort] = useState<string>("hot");
   const [view, setView] = useState<View>("list");
   const [editing, setEditing] = useState<SalesClient | null | undefined>(undefined);
+  const [parentId, setParentId] = useState("");
 
   // The open client lives in the URL (/sales/clients/<id>).
   const location = useLocation();
@@ -184,6 +186,8 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   const industries = [...new Set(data.clients.map((c) => c.industry).filter(Boolean))].sort();
   const sizes = [...new Set(data.clients.map((c) => c.size).filter(Boolean))].sort();
   const term = search.toLowerCase();
+  const clientById = new Map(data.clients.map((c) => [c.id, c]));
+  const parentName = (c: SalesClient) => (c.parent_client_id ? clientById.get(c.parent_client_id)?.name || "" : "");
 
   const rows = data.clients
     .filter((c) => {
@@ -194,7 +198,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
       if (openOnly && !open) return false;
       if (
         term &&
-        ![c.name, c.industry, c.location, c.notes, ...(c.tags || [])]
+        ![c.name, parentName(c), c.industry, c.location, c.notes, ...(c.tags || [])]
           .join(" ")
           .toLowerCase()
           .includes(term)
@@ -270,6 +274,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
       health: String(f.get("health")),
       owner_email: String(f.get("owner_email")).trim(),
       notes: String(f.get("notes")).trim(),
+      parent_client_id: parentId || null,
       updated_at: new Date().toISOString(),
     };
     void action(async () => {
@@ -319,7 +324,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
               <StatLabel>Avg. health</StatLabel>
             </Stat>
           </StatGroup>
-          <Button variant="pivot" onClick={() => setEditing(null)}>
+          <Button variant="pivot" onClick={() => { setParentId(""); setEditing(null); }}>
             <Plus data-icon="inline-start" />
             New client
           </Button>
@@ -374,6 +379,11 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
                   <Input id="client-owner" name="owner_email" type="email" defaultValue={editing?.owner_email || actorEmail} maxLength={200} />
                 </Field>
               </div>
+              <Field>
+                <FieldLabel>Parent group</FieldLabel>
+                <ClientPicker clients={data.clients} value={parentId} onChange={setParentId} name="parent_client_id" />
+                <p className="m-0 text-xs text-muted-foreground">Leave empty for a standalone client. A subsidiary such as La Banque Postale sits under La Poste.</p>
+              </Field>
               <Field>
                 <FieldLabel htmlFor="client-tags">Tags (comma-separated)</FieldLabel>
                 <Input id="client-tags" name="tags" defaultValue={(editing?.tags || []).join(", ")} maxLength={300} placeholder="strategic, framework agreement…" />
@@ -460,7 +470,9 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
                         <Avatar name={c.name} />
                         <div className="min-w-0">
                           <div className="font-medium">{c.name}</div>
-                          <div className="text-xs text-muted-foreground">{domainOf(c.website) || "—"}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {parentName(c) ? `Subsidiary of ${parentName(c)}` : domainOf(c.website) || "—"}
+                          </div>
                         </div>
                       </div>
                     </TableCell>
@@ -506,7 +518,9 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
                       <Avatar name={c.name} size="lg" />
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{c.name}</div>
-                        <div className="truncate text-xs text-muted-foreground">{domainOf(c.website) || c.industry || "—"}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {parentName(c) ? `Subsidiary of ${parentName(c)}` : domainOf(c.website) || c.industry || "—"}
+                        </div>
                       </div>
                       <HealthDot health={c.health} className="size-2.5" />
                     </div>

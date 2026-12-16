@@ -18,7 +18,7 @@ import { SalesDashboard } from "./sales/SalesDashboard";
 import { AdminShell } from "./AdminShell";
 import { AssistantProvider } from "./assistant/AssistantProvider";
 import { SectionHeader, SALES_TABS, HR_TABS, OPS_TABS, type SectionTab } from "./SectionHeader";
-import { SettingsPage, type SettingsSection } from "./SettingsPage";
+import { SettingsPage } from "./SettingsPage";
 import { Clients } from "./sales/Clients";
 import { People } from "./sales/People";
 import { CreateAccountPanel } from "./CreateAccount";
@@ -46,7 +46,6 @@ import {
   Settings,
   RefreshCw,
   UsersRound,
-  SlidersHorizontal,
   Target,
   BadgeEuro,
   DoorOpen,
@@ -147,20 +146,36 @@ const nav = [
   },
   { id: "events", href: "/events", label: "Events", icon: CalendarDays },
   { id: "blogs", href: "/blog-posts", label: "Blog posts", icon: FileText },
-  { id: "administration", href: "/administration", label: "Administration", icon: SlidersHorizontal },
-  { id: "people", href: "/accounts", label: "Accounts", icon: Users },
   { id: "requests", href: "/tool-requests", label: "Tool requests", icon: KeyRound },
   { id: "account", href: "/settings", label: "Settings", icon: Settings },
 ];
-const ownerNav = [...nav, {id:"access",href:"/admin-access",label:"Admin access",icon:KeyRound}];
 /* Settings sub-screens, shown as the top-menu tabs when /settings is
- * active (same label + divider + tabs pattern as Sales / HR / Ops). */
+ * active (same label + divider + tabs pattern as Sales / HR / Ops).
+ * Administration, Accounts and Admin access live here too (one page for
+ * everything about the workspace and who can reach it). */
 const SETTINGS_TABS: SectionTab[] = [
   { id: "account", href: "/settings", label: "Account" },
   { id: "ai", href: "/settings/ai", label: "AI configuration" },
   { id: "drive", href: "/settings/drive", label: "Google Drive contracts" },
   { id: "signatures", href: "/settings/signatures", label: "Signatures" },
+  { id: "settings-administration", href: "/settings/administration", label: "Administration" },
+  { id: "settings-accounts", href: "/settings/accounts", label: "Accounts" },
+  { id: "settings-access", href: "/settings/access", label: "Admin access" },
 ];
+const ADMIN_ONLY_SETTINGS = new Set(["signatures", "settings-administration", "settings-accounts"]);
+/** Settings tabs a role sees: HR keeps its own account, AI and Drive;
+ *  admins add the workspace tabs; Admin access is the owner's alone. */
+function settingsTabsFor(role: "hr" | "admin", isOwner: boolean) {
+  return SETTINGS_TABS.filter((t) =>
+    t.id === "settings-access" ? role === "admin" && isOwner
+      : ADMIN_ONLY_SETTINGS.has(t.id) ? role === "admin" : true);
+}
+/** The active Settings tab, from the URL (longest matching href wins). */
+function settingsTabFor(pathname: string) {
+  const path = pathname.replace(/\/+$/, "");
+  return SETTINGS_TABS.filter((t) => path === t.href || path.startsWith(t.href + "/"))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.id ?? "account";
+}
 // Pre-merge HR screens, kept as redirects so old links and bookmarks work.
 const LEGACY_RECRUITING_PATHS = [
   "/hr/pipeline",
@@ -237,7 +252,8 @@ function StaffingWorkspace({ email }: { email: string }) {
   </AdminShell>;
 }
 function Admin({ email, userId, isOwner, role }: { email: string; userId: string; isOwner: boolean; role: "hr" | "admin" }) {
-  const workspaceNav = role === "hr" ? nav.filter(item => item.id === "hr" || item.id === "account") : isOwner ? ownerNav : nav;
+  const workspaceNav = role === "hr" ? nav.filter(item => item.id === "hr" || item.id === "account") : nav;
+  const settingsTabs = settingsTabsFor(role, isOwner);
   // Legacy (pre-merge) paths resolve to their new section, so the redirect
   // routes below render instead of falling into the not-found state.
   const allRoutes = [
@@ -252,6 +268,12 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     { id: "journeys", href: "/hr/offboarding" },
     // Opportunities moved to HR as hiring needs.
     { id: "hr-opportunities", href: "/sales/opportunities" },
+    // Administration, Accounts and Admin access moved under Settings.
+    ...(role === "admin" ? [
+      { id: "account", href: "/administration" },
+      { id: "account", href: "/accounts" },
+      ...(isOwner ? [{ id: "account", href: "/admin-access" }] : []),
+    ] : []),
   ];
   const location = useLocation();
   const routerNavigate = useNavigate();
@@ -434,13 +456,13 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     setSearch("");
     setAccountQuery("");
     setRightsFilter("");
-    // The accounts page can be deep-linked: /accounts?account=<id>.
+    // The accounts page can be deep-linked: /settings/accounts?account=<id>.
     setPerson(new URLSearchParams(location.search).get("account") || "");
   }, [location.pathname]);
   // Same-page moves (back/forward, a Spotlight deep link) change only the
   // ?account= query; follow it.
   useEffect(() => {
-    if (!location.pathname.startsWith("/accounts")) return;
+    if (!location.pathname.startsWith("/settings/accounts")) return;
     setPerson(new URLSearchParams(location.search).get("account") || "");
     setAccountQuery("");
     setRightsFilter("");
@@ -448,7 +470,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
   function navigate(id: string) {
     const route =
       allRoutes.find((item) => item.id === id) ??
-      SETTINGS_TABS.find((t) => t.id === id);
+      settingsTabs.find((t) => t.id === id);
     if (!route) return;
     routerNavigate(route.href);
     setEditing(undefined);
@@ -459,20 +481,14 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
   }
   // Settings sub-screens live under /settings/*; the active section is
   // derived from the route, so /settings/ai and /settings/drive deep-link.
-  const settingsSection: SettingsSection = location.pathname.startsWith("/settings/ai")
-    ? "ai"
-    : location.pathname.startsWith("/settings/drive")
-      ? "drive"
-      : location.pathname.startsWith("/settings/signatures")
-        ? "signatures"
-        : "account";
+  const settingsSection = settingsTabFor(location.pathname);
   // Spotlight deep-links: open a page pointed at an exact record
   // (?candidate=, ?account=, or a person record under /hr/people/<id>/<tab>).
   // Pages follow the router location, so navigating suffices whether or not
   // the target page is already open.
   function spotlightNavigate(id: string, params?: Record<string, string>) {
     if (!params) return navigate(id);
-    const route = allRoutes.find((item) => item.id === id);
+    const route = [...allRoutes, ...settingsTabs].find((item) => item.id === id);
     if (!route) return navigate(id);
     const url = new URL(route.href, window.location.origin);
     const { person, application, employment, need, ...rest } = params;
@@ -574,9 +590,9 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       : isOps
         ? OPS_TABS
         : tab === "account"
-          ? role === "admin" ? SETTINGS_TABS : SETTINGS_TABS.filter((t) => t.id !== "signatures")
+          ? settingsTabs
           : [];
-  const spotlightEmployees = (hr?.employees || []).map(e => ({ id: e.id, person_id: e.person_id, full_name: hrPeople.find(p => p.id === e.person_id)?.full_name || "Person", email: hrPeople.find(p => p.id === e.person_id)?.email || "", stage: e.status, status: e.status }));
+  const spotlightEmployees = (hr?.employees || []).map(e => ({ id: e.id, person_id: e.person_id, full_name: hrPeople.find(p => p.id === e.person_id)?.full_name || "Person", email: hrPeople.find(p => p.id === e.person_id)?.email || "", stage: e.status, status: e.status, start_date: e.start_date }));
   return (
     <AssistantProvider enabled={role === "admin" || role === "hr"} employees={spotlightEmployees} projects={projects}>
     <AdminShell
@@ -599,7 +615,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         open={spotlightOpen}
         onOpenChange={setSpotlightOpen}
         onNavigate={spotlightNavigate}
-        nav={workspaceNav}
+        nav={workspaceNav.map((item) => item.id === "account" ? { ...item, children: settingsTabs } : item)}
         salesPeople={salesPeople}
         candidates={pipeline.map(a => ({ id: a.id, person_id: a.person_id, full_name: hrPeople.find(p => p.id === a.person_id)?.full_name || "Person", email: hrPeople.find(p => p.id === a.person_id)?.email || "", stage: a.stage }))}
         employees={spotlightEmployees}
@@ -624,7 +640,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         ))}
         <Route path="/hr/onboarding/*" element={<PreserveSearchRedirect to="/hr/journeys" />} />
         <Route path="/hr/offboarding/*" element={<PreserveSearchRedirect to="/hr/journeys" />} />
-        {isOwner && <Route path="/admin-access" element={<AccessManager />} />}
+        {role === "admin" && isOwner && <Route path="/settings/access" element={<AccessManager />} />}
+        {role === "admin" && isOwner && <Route path="/admin-access" element={<Navigate to="/settings/access" replace />} />}
         <Route path="/events" element={<EventsManager />} />
         <Route path="/hr" element={<HrWorkspace view="overview" actorEmail={email} role={role} openProject={openProject} />} />
         <Route path="/hr/recruiting/*" element={<HrWorkspace view="recruiting" actorEmail={email} role={role} openProject={openProject} />} />
@@ -652,7 +669,9 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         <Route path="/operations/checks" element={<Suspense fallback={null}><Checks /></Suspense>} />
         {role === "admin" && <Route path="/operations/admin" element={<CompanyAdmin />} />}
         <Route path="/blog-posts" element={<BlogManager />} />
-        <Route path="/administration" element={<AdminSettings />} />
+        {role === "admin" && <Route path="/settings/administration" element={<AdminSettings />} />}
+        {role === "admin" && <Route path="/administration" element={<Navigate to="/settings/administration" replace />} />}
+        {role === "admin" && <Route path="/accounts" element={<PreserveSearchRedirect to="/settings/accounts" />} />}
         <Route path="/overview" element={(
           <>
           <div className="heading">
@@ -1070,7 +1089,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
           </section>
         </>
         )} />
-        <Route path="/accounts" element={(
+        {role === "admin" && <Route path="/settings/accounts" element={(
           <>
           {role === "admin" && <CreateAccountPanel onCreated={load} />}
           {role === "admin" && <ImpersonatePanel people={people} roleOf={roleOf} selfEmail={email} />}
@@ -1218,7 +1237,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
             )}
           </section>
         </>
-        )} />
+        )} />}
         <Route path="/tool-requests" element={(
           <>
           <section className="panel">

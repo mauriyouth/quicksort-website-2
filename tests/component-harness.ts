@@ -49,6 +49,7 @@ export async function startComponentHarness(entry: string, { adminStyles = false
         { find: /^@quicksort\/hr-db$/, replacement: join(repo, 'packages/hr-db/src/index.ts') },
         { find: '@quicksort/hr-ui', replacement: join(repo, 'packages/hr-ui/src') },
         { find: '@quicksort/design-system', replacement: join(repo, 'packages/design-system/src') },
+        { find: 'react-router-dom', replacement: join(repo, 'apps/admin/node_modules/react-router-dom') },
         { find: 'react-dom', replacement: join(repo, 'apps/admin/node_modules/react-dom') },
         { find: 'react', replacement: join(repo, 'apps/admin/node_modules/react') },
       ],

@@ -32,6 +32,7 @@ import {
   useSales,
   type SalesOpportunity,
 } from "./data";
+import { pastActivities } from "./activity-time";
 import { EmptyState } from "../ui";
 
 /**
@@ -48,7 +49,9 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
   onOpenClient: (id: string) => void;
 }) {
   const { data, loading, error, message } = useSales(actorEmail);
-  const { clients, opportunities, activities } = data;
+  const { clients, opportunities } = data;
+  // Planned meetings are not recent activity.
+  const activities = pastActivities(data.activities, Date.now());
 
   const open = opportunities.filter(isOpen);
   const openTotal = open.reduce((t, o) => t + Number(o.amount), 0);

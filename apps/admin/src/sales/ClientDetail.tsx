@@ -54,6 +54,8 @@ import {
   type SalesContact,
 } from "./data";
 import { DateField } from "../DateField";
+import { ActivityWhenField } from "./ActivityWhenField";
+import { activityTimestamp, pastActivities, soonestUpcoming, type ActivityWhen } from "./activity-time";
 import { ClientPicker } from "./ClientPicker";
 import { ancestorsOf, descendantIdsOf, parentCandidates, subsidiariesOf } from "./client-groups";
 import { DocumentsPanel } from "../documents/DocumentsPanel";
@@ -86,6 +88,7 @@ export function ClientDetail({
   const [opportunityError, setOpportunityError] = useState("");
   const [activityFilter, setActivityFilter] = useState<string>("all");
   const [composerType, setComposerType] = useState<string>("note");
+  const [composerWhen, setComposerWhen] = useState<ActivityWhen | null>(null);
   const [parentId, setParentId] = useState(client.parent_client_id || "");
   const [attachId, setAttachId] = useState("");
   const assistant = useAssistant();
@@ -112,6 +115,7 @@ export function ClientDetail({
   const opportunities = data.opportunities.filter((o) => o.client_id === client.id);
   const activities = data.activities.filter((a) => a.client_id === client.id);
   const now = Date.now();
+  const lastActivity = pastActivities(activities, now)[0];
   // The next meeting is the earliest meeting activity dated in the future.
   const nextMeeting = useMemo(
     () =>
@@ -271,7 +275,8 @@ export function ClientDetail({
     const form = e.currentTarget;
     const f = new FormData(form);
     const text = String(f.get("text")).trim();
-    if (!text) return;
+    const createdAt = activityTimestamp(composerWhen, new Date());
+    if (!text || !createdAt) return;
     void logActivity(
       {
         client_id: client.id,
@@ -279,9 +284,14 @@ export function ClientDetail({
         person_id: String(f.get("person_id") || "") || null,
         type: composerType,
         text,
+        created_at: createdAt,
       },
       "Activity logged.",
-    ).then(() => form.reset());
+    ).then((ok) => {
+      if (!ok) return;
+      form.reset();
+      setComposerWhen(null);
+    });
   }
 
   const idle = daysSince(client.last_activity_at);
@@ -426,7 +436,7 @@ export function ClientDetail({
           {decisionMakers.length} decision-maker{decisionMakers.length === 1 ? "" : "s"}
         </Kpi>
         <Kpi label="Last activity" value={idle === null ? "—" : `${idle} d`}>
-          {activities[0] ? activities[0].type.replace("_", " ") : "No activity yet"}
+          {lastActivity ? lastActivity.type.replace("_", " ") : "No activity yet"}
         </Kpi>
         <Kpi label="Revenue" value={client.revenue || "—"}>
           {client.size ? `${client.size} employees` : "Size unknown"}
@@ -601,6 +611,7 @@ export function ClientDetail({
                       <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>
                     ))}
                   </NativeSelect>
+                  <ActivityWhenField value={composerWhen} onChange={setComposerWhen} />
                   <span className="flex-1" />
                   <Button type="submit" size="sm" disabled={busy}>Log</Button>
                 </div>
@@ -1036,9 +1047,9 @@ function ClampedText({ text }: { text: string }) {
 }
 
 function contactStatus(person: SalesContact, activities: SalesActivity[], now: number) {
-  const past = activities.filter((a) => new Date(a.created_at).getTime() <= now);
-  const next = activities.find((a) => new Date(a.created_at).getTime() > now);
-  const last = [...past].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const past = pastActivities(activities, now);
+  const next = soonestUpcoming(activities, now);
+  const last = past[0];
   const lastAt = last?.created_at || person.last_contact_at;
   return { past, next, last, lastAt };
 }

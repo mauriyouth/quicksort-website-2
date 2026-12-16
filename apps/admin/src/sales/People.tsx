@@ -49,6 +49,8 @@ import {
   type SalesClient,
   type SalesContact,
 } from "./data";
+import { ActivityWhenField } from "./ActivityWhenField";
+import { activityTimestamp, isUpcoming, type ActivityWhen } from "./activity-time";
 import { ClientPicker } from "./ClientPicker";
 import { SearchCombobox } from "../SearchCombobox";
 import "./sales.css"; // ClientPicker styles
@@ -465,6 +467,7 @@ function PersonPage({
   const [editing, setEditing] = useState(false);
   const [editDecisionMaker, setEditDecisionMaker] = useState(person.is_decision_maker);
   const [channel, setChannel] = useState<string>("meeting");
+  const [when, setWhen] = useState<ActivityWhen | null>(null);
   const [planning, setPlanning] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const clientName = client?.name || "";
@@ -604,7 +607,8 @@ function PersonPage({
     const form = e.currentTarget;
     const f = new FormData(form);
     const text = String(f.get("text")).trim();
-    if (!text) return;
+    const createdAt = activityTimestamp(when, new Date());
+    if (!text || !createdAt) return;
     void logActivity(
       {
         client_id: person.client_id,
@@ -612,9 +616,14 @@ function PersonPage({
         person_id: person.id,
         type: channel,
         text,
+        created_at: createdAt,
       },
       "Exchange logged.",
-    ).then(() => form.reset());
+    ).then((ok) => {
+      if (!ok) return;
+      form.reset();
+      setWhen(null);
+    });
   }
 
   const composerId = `log-${person.id}`;
@@ -766,6 +775,7 @@ function PersonPage({
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <ActivityWhenField value={when} onChange={setWhen} />
                   {!!clientOpportunities.length && (
                     <NativeSelect size="sm" name="opportunity_id" aria-label="Related opportunity" defaultValue="">
                       <NativeSelectOption value="">No opportunity</NativeSelectOption>
@@ -787,6 +797,10 @@ function PersonPage({
                     <li key={a.id} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-4 border-t border-border py-4">
                       <span className="flex flex-col gap-1">
                         <span className="font-mono text-xs">{fmtDate(a.created_at)}</span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {new Date(a.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                        {isUpcoming(a, Date.now()) && <span className="text-xs font-medium">Upcoming</span>}
                         <span className="label-mono">{a.type.replace("_", " ")}</span>
                       </span>
                       <span className="flex min-w-0 flex-col gap-1.5">

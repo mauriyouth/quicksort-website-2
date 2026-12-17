@@ -178,6 +178,21 @@ test('a rehire record retains both application and employment histories', async 
   await expect(page).toHaveURL(/\/employments/);
 });
 
+test('a person never employed can be engaged directly from the Employment tab', async ({ page }) => {
+  const { requests } = await mock(page);
+  await page.goto(`${harness.url}?view=recruiting`);
+  await page.getByRole('tab', { name: /Talent pool/ }).click();
+  await page.getByRole('button', { name: /Idempotent Person/ }).click();
+  await page.getByRole('tab', { name: /Employment/ }).click();
+  await page.getByText('Engage directly (no application)').click();
+  await page.getByLabel('Engagement role').fill('Fractional sales consultant');
+  await page.getByLabel(/Daily rate/).fill('820');
+  await page.getByRole('button', { name: 'Record engagement' }).click();
+  await expect.poll(() => requests.find((request) => request.kind === 'engage_person')).toMatchObject({
+    person_id: '318930f1-e4e3-4068-b41f-f71679d7a920', role: 'Fractional sales consultant', contract_type: 'Freelance', daily_rate: 820,
+  });
+});
+
 test('failed task completion keeps its evidence and uses the same retry key', async ({ page }) => {
   const { requests } = await mock(page, { failFirstTask: true });
   await page.goto(`${harness.url}?view=people`);

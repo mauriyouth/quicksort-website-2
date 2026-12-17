@@ -217,11 +217,13 @@ export function PersonWorkspace({
     key: 'applications',
     title: t('Applications'),
     count: applications.length
-  }] : [], ...(isEmployee ? [{
+  }] : [],
+  // Recruiters also get it before any employment: "Engage directly" lives there.
+  ...(isEmployee || context.workspace.capabilities.recruit ? [{
     key: 'employment',
     title: t('Employment'),
     count: employees.length
-  }, {
+  }] : []), ...(isEmployee ? [{
     key: 'projects',
     title: t('Projects'),
     count: assignments.length

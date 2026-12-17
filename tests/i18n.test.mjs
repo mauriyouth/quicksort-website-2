@@ -84,7 +84,7 @@ test("an English string has one French translation across areas", async () => {
 });
 
 test("t, tn and tNode in English and plural rules", async () => {
-  const { t, tn, lang } = await import(pathToFileURL(join(root, "packages/i18n/src/index.ts")).href);
+  const { t, tn, lang } = await import(pathToFileURL(join(root, "packages/i18n/src/index.js")).href);
   assert.equal(lang, "en");
   assert.equal(t("Hello {name}", { name: "Ana" }), "Hello Ana");
   assert.equal(t("Open||status"), "Open");

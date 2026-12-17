@@ -50,13 +50,13 @@ import "./sales.css"; // ClientDetail / pickers still use it
 
 /**
  * Clients directory (sales.md §8.3) + Client 360 host (§8.4). The router
- * resolves both "/sales/clients" and "/sales/clients/:id" to this page; the
+ * resolves "/sales/clients", "/sales/clients/:id" and ":id/market" here; the
  * id is read from the URL so deep links stay shareable.
  *
  * Built on @quicksort-sas/ui: stat rail, search + filters, a table or card
  * grid, initials avatars and semantic health dots.
  */
-const DETAIL_RE = /^\/sales\/clients\/([\w-]+)$/;
+const DETAIL_RE = /^\/sales\/clients\/([\w-]+)(?:\/(market))?$/;
 
 const HEALTH_SCORE: Record<string, number> = { good: 100, warning: 55, risk: 15 };
 const SORTS = [
@@ -139,7 +139,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   // The open client lives in the URL (/sales/clients/<id>).
   const location = useLocation();
   const navigate = useNavigate();
-  const selectedId = location.pathname.match(DETAIL_RE)?.[1] ?? "";
+  const [, selectedId = "", section] = location.pathname.match(DETAIL_RE) ?? [];
 
   useEffect(() => {
     document.title = t("Clients · Quicksort Admin");
@@ -166,6 +166,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
             client={client}
             sales={sales}
             actorEmail={actorEmail}
+            section={section === "market" ? "market" : "relationship"}
             onBack={closeClient}
           />
         ) : (

@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, CalendarDays, Copy, ExternalLink, Mail, MessageSquare, Paperclip, Pencil, Link2, Phone, Plus, Sparkles, Star, StickyNote, Unlink } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { db } from "@quicksort/hr-db";
 import {
   Avatar,
@@ -61,6 +61,7 @@ import { activityTimestamp, pastActivities, soonestUpcoming, type ActivityWhen }
 import { ClientPicker } from "./ClientPicker";
 import { ancestorsOf, descendantIdsOf, parentCandidates, subsidiariesOf } from "./client-groups";
 import { DocumentsPanel } from "../documents/DocumentsPanel";
+import { AccountMap } from "./market/AccountMap";
 
 type Sales = ReturnType<typeof useSales>;
 
@@ -74,11 +75,13 @@ export function ClientDetail({
   client,
   sales,
   actorEmail,
+  section = "relationship",
   onBack,
 }: {
   client: SalesClient;
   sales: Sales;
   actorEmail: string;
+  section?: "relationship" | "market";
   onBack: () => void;
 }) {
   const { data, busy, action, logActivity } = sales;
@@ -314,7 +317,7 @@ export function ClientDetail({
           <ArrowLeft data-icon="inline-start" />
           {t("Clients")}
         </Button>
-        <div className="flex flex-wrap gap-2">
+        <div className={cn("flex flex-wrap gap-2", section === "market" && "hidden")}>
           <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
             <Pencil data-icon="inline-start" />
             {editing ? t("Close editor") : t("Edit")}
@@ -369,9 +372,24 @@ export function ClientDetail({
           </div>
         </div>
       </header>
+      <nav aria-label={t("Client pages")} className="flex gap-6 border-b border-border">
+        {([["relationship", t("Relationship"), ""], ["market", t("Market"), "/market"]] as const).map(([key, label, path]) => (
+          <Link
+            key={key}
+            to={`/sales/clients/${client.id}${path}`}
+            aria-current={section === key ? "page" : undefined}
+            className={cn("-mb-px border-b-2 border-transparent px-0.5 pb-2.5 text-sm text-muted-foreground no-underline hover:text-foreground", section === key && "border-foreground text-foreground")}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
       <PageAlerts error={sales.error} message={sales.message} />
 
+      {section === "market" && <AccountMap client={client} contacts={people} onContactsChanged={sales.load} />}
 
+      {/* Hidden rather than unmounted, so a half-written note survives a look at the Market tab. */}
+      <div className={section === "market" ? "hidden" : "contents"}>
       {editing && (
         <Card>
           <CardHeader>
@@ -854,7 +872,7 @@ export function ClientDetail({
           </Card>
         </div>
       </div>
-
+      </div>
 
       <Dialog open={showPerson} onOpenChange={setShowPerson}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">

@@ -54,6 +54,8 @@ try {
   console.log('Account name checks passed: HR creates linked portal accounts, the HR record names linked profiles, unlinked accounts keep their own.');
   psql(readFileSync(resolve(root, 'tests/leave-balances.sql'), 'utf8'));
   console.log('Leave balance checks passed: half-day consumption, accrual windows, overdraw, retroactive rates and access gating.');
+  psql(readFileSync(resolve(root, 'tests/market.sql'), 'utf8'));
+  console.log('Account map checks passed: admin-only people, accounts and moves.');
 } finally {
   psql(`drop database ${database};`, 'postgres');
 }

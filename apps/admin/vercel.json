@@ -15,6 +15,10 @@
     {
       "path": "/api/freelancer-invoices-cron",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/market-cron",
+      "schedule": "0 4 * * *"
     }
   ],
   "functions": {
@@ -23,6 +27,12 @@
     },
     "api/freelancer-invoices.ts": {
       "maxDuration": 300
+    },
+    "api/market-cron.ts": {
+      "maxDuration": 300
+    },
+    "api/market.ts": {
+      "maxDuration": 120
     }
   },
   "headers": [

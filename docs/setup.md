@@ -84,6 +84,14 @@ The admin project also needs these server-only variables for the Qonto bank sync
 
 Deploy order: apply `supabase/migrations/20261207090000_bank_transactions.sql` (`pnpm exec supabase db push --linked`) before deploying the admin app that uses it.
 
+### Account map (Market tab on a client)
+
+- `CLAY_PUBLIC_API_KEY`: server-only. Create it in Clay under API and CLI → API keys. Without it the tab still shows saved people, but nothing refreshes.
+- `/api/market-cron` runs daily at 04:00 UTC with `CRON_SECRET` and `SUPABASE_SERVICE_ROLE_KEY`, and refreshes up to 5 watched accounts older than a week.
+- Apply `supabase/migrations/20270109090000_account_map.sql` before deploying the admin app that uses it.
+- Watch the Clay credit balance after the first week. The searches used no credits in the December 2026 test; each refresh counts about 700 to 1,500 results against the monthly search limit.
+- Personal data: professional details only. "Remove person" deletes and blocks them for every client. People are deleted 12 months after leaving, or after last being found. Their CRM contact is separate and stays.
+
 The portals use SPA rewrites and no-index headers.
 
 Domain: `os.quicksort.fr` (Quicksort OS). Add it to the Clerk instance's allowed origins. Domain DNS changes and external tool provisioning are not part of the app code.

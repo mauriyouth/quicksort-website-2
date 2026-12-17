@@ -5,7 +5,7 @@
 **Spec:** docs/superpowers/specs/2026-12-17-account-map-design.md
 
 ## Global constraints
-- Migration `supabase/migrations/20270109090000_account_map.sql`; not applied to the hosted project without approval.
+- Migration `supabase/migrations/20270110090000_account_map.sql`; not applied to the hosted project without approval.
 - Env name `CLAY_PUBLIC_API_KEY`, header `clay-api-key`, base `https://api.clay.com/public/v0`.
 - Relationship tab content unchanged. Every new string has a French entry.
 

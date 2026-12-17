@@ -22,7 +22,7 @@ async function database() {
     create table public.sales_contacts(id uuid primary key default gen_random_uuid(), client_id uuid);
     insert into public.sales_clients values ('${CLIENT}'),('${OTHER}');
   `);
-  await db.exec(await readFile(new URL("../supabase/migrations/20270109090000_account_map.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20270110090000_account_map.sql", import.meta.url), "utf8"));
   const as = async (role, admin = false) => {
     await db.exec("reset role");
     await db.query("select set_config('test.admin',$1,false)", [String(admin)]);

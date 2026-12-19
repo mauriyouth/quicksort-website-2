@@ -335,8 +335,20 @@ begin
  perform pg_temp.must_fail(jsonb_build_object('kind','set_position_status','opportunity_id',req,'expected_version',5,'status','closed'),'changed');
  perform pg_temp.command(jsonb_build_object('kind','update_requisition','opportunity_id',req,'expected_version',6,'title','Backend Engineer','hiring_mode','sur_mission','skill_family','data'));
  perform pg_temp.assert_true((select client_need='Scale the APIs' and target_tjm=650 and skill_family='data' and job_id=job from public.opportunities where id=req),'Editing keeps the fields it does not send');
+ perform pg_temp.must_fail(jsonb_build_object('kind','set_position_status','opportunity_id',draft_req,'expected_version',1,'status','approved'),'draft, open, filled or closed');
  perform pg_temp.command(jsonb_build_object('kind','set_position_status','opportunity_id',draft_req,'expected_version',1,'status','open'));
  perform pg_temp.assert_true((select status from public.opportunities where id=draft_req)='open','A draft position opens');
+ perform pg_temp.command(jsonb_build_object('kind','set_position_status','opportunity_id',draft_req,'expected_version',2,'status','draft'));
+ perform pg_temp.assert_true((select status from public.opportunities where id=draft_req)='draft','An open position without applications goes back to draft');
+ perform pg_temp.command(jsonb_build_object('kind','set_position_status','opportunity_id',draft_req,'expected_version',3,'status','open'));
+ perform pg_temp.command(jsonb_build_object('kind','save_position_post','opportunity_id',draft_req,'expected_version',4)||post||'{"title":"Future Engineer","slug":"future-engineer"}');
+ perform pg_temp.command(jsonb_build_object('kind','set_position_published','opportunity_id',draft_req,'expected_version',5,'published',true));
+ perform pg_temp.command(jsonb_build_object('kind','set_position_status','opportunity_id',draft_req,'expected_version',6,'status','filled'));
+ perform pg_temp.assert_true((select o.status='filled' and not j.published from public.opportunities o join public.jobs j on j.id=o.job_id where o.id=draft_req),'Marking a position filled takes its post off the website');
+ perform pg_temp.must_fail(jsonb_build_object('kind','save_position_post','opportunity_id',req,'expected_version',7)||post||'{"title":null}','needs a title');
+ perform pg_temp.must_fail(jsonb_build_object('kind','save_position_post','opportunity_id',req,'expected_version',7)||post||'{"linkedin_url":null}','HTTPS linkedin.com');
+ perform pg_temp.must_fail(jsonb_build_object('kind','update_requisition','opportunity_id',draft_req,'expected_version',7,'title','Future Engineer','hiring_mode','sur_mission','job_id',job),'already belongs to another position');
+ perform pg_temp.must_fail(jsonb_build_object('kind','create_requisition','title','Copycat','hiring_mode','sur_mission','job_id',job),'already belongs to another position');
  perform pg_temp.must_fail(jsonb_build_object('kind','publish_requisition','opportunity_id',req,'expected_version',7,'job_id',job),'Unknown HR command');
 end;
 $$;
@@ -484,24 +496,31 @@ select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-00000000
 -- only when no application would lose its hiring need.
 select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
 do $$
-declare busy_need public.opportunities; req uuid; person uuid; v integer;
+declare busy_need public.opportunities; req uuid; job uuid; person uuid; v integer;
 begin
  select * into busy_need from public.opportunities where title='Backend Engineer';
  perform pg_temp.must_fail(jsonb_build_object('kind','archive_requisition','opportunity_id',busy_need.id,'expected_version',busy_need.version),'active application');
  perform pg_temp.must_fail(jsonb_build_object('kind','delete_requisition','opportunity_id',busy_need.id,'expected_version',busy_need.version),'Archive it instead');
  req:=(pg_temp.command('{"kind":"create_requisition","title":"Short-lived need","hiring_mode":"sur_mission"}')->>'opportunity_id')::uuid;
- perform pg_temp.must_fail(jsonb_build_object('kind','restore_requisition','opportunity_id',req,'expected_version',1),'not archived');
- perform pg_temp.command(jsonb_build_object('kind','archive_requisition','opportunity_id',req,'expected_version',1));
- perform pg_temp.assert_true((select archived_at is not null and version=2 from public.opportunities where id=req),'Archiving stamps the hiring need and bumps its version');
- perform pg_temp.must_fail(jsonb_build_object('kind','update_requisition','opportunity_id',req,'expected_version',2,'title','Renamed','hiring_mode','sur_mission'),'Restore it first');
+ job:=(pg_temp.command(jsonb_build_object('kind','save_position_post','opportunity_id',req,'expected_version',1,'title','Short-lived need','slug','short-lived-need','location','Paris','description','Briefly open.','linkedin_url','https://www.linkedin.com/jobs/view/999'))->>'job_id')::uuid;
+ perform pg_temp.command(jsonb_build_object('kind','set_position_published','opportunity_id',req,'expected_version',2,'published',true));
+ perform pg_temp.must_fail(jsonb_build_object('kind','restore_requisition','opportunity_id',req,'expected_version',3),'not archived');
+ perform pg_temp.command(jsonb_build_object('kind','archive_requisition','opportunity_id',req,'expected_version',3));
+ perform pg_temp.assert_true((select archived_at is not null and version=4 from public.opportunities where id=req),'Archiving stamps the hiring need and bumps its version');
+ perform pg_temp.assert_true(not (select published from public.jobs where id=job),'Archiving takes the post off the website');
+ perform pg_temp.must_fail(jsonb_build_object('kind','set_position_published','opportunity_id',req,'expected_version',4,'published',true),'Restore it first');
+ perform pg_temp.command(jsonb_build_object('kind','set_position_published','opportunity_id',req,'expected_version',4,'published',false));
+ perform pg_temp.assert_true((select archived_at is not null and version=5 from public.opportunities where id=req),'An archived position can still be switched off the website');
+ perform pg_temp.must_fail(jsonb_build_object('kind','update_requisition','opportunity_id',req,'expected_version',5,'title','Renamed','hiring_mode','sur_mission'),'Restore it first');
  select id into person from public.hr_people where full_name='Jordan Lee';
  perform pg_temp.must_fail(jsonb_build_object('kind','create_application','person_id',person,'opportunity_id',req),'archived');
- perform pg_temp.command(jsonb_build_object('kind','restore_requisition','opportunity_id',req,'expected_version',2));
+ perform pg_temp.command(jsonb_build_object('kind','restore_requisition','opportunity_id',req,'expected_version',5));
  select version into v from public.opportunities where id=req and archived_at is null;
- perform pg_temp.assert_true(v=3,'Restoring clears the archive stamp');
- perform pg_temp.must_fail(jsonb_build_object('kind','delete_requisition','opportunity_id',req,'expected_version',2),'record changed');
+ perform pg_temp.assert_true(v=6,'Restoring clears the archive stamp');
+ perform pg_temp.must_fail(jsonb_build_object('kind','delete_requisition','opportunity_id',req,'expected_version',5),'record changed');
  perform pg_temp.command(jsonb_build_object('kind','delete_requisition','opportunity_id',req,'expected_version',v));
  perform pg_temp.assert_true(not exists(select 1 from public.opportunities where id=req),'Deleting removes a hiring need without applications');
+ perform pg_temp.assert_true(not exists(select 1 from public.jobs where id=job),'Deleting a position deletes its job post');
 end;
 $$;
 

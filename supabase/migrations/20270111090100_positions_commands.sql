@@ -10,6 +10,9 @@
 -- - set_position_published is the website switch: an open position with a post.
 -- - publish_requisition is gone; applications need an open position.
 -- - hire fills the position and takes its post off the website.
+-- - archive takes the post off the website (switching it off stays allowed
+--   while archived); delete removes the post with the position.
+-- - a job post belongs to one position: linking another position's post is refused.
 -- hr_workspace_snapshot returns the post fields the position page edits.
 
 create or replace function public.hr_workspace_snapshot() returns jsonb language plpgsql stable security definer set search_path='' as $$
@@ -338,7 +341,8 @@ begin
   (emp,'onboarding','Confirm role and first project plan',coalesce(command->>'manager_email',actor_email),startday+7);
   if nullif(command->>'probation_end','') is not null then insert into public.reviews(employee_id,kind,due_date) values(emp,'probation',(command->>'probation_end')::date-7); end if;
   prev:=a.status;nxt:='hired';update public.hr_applications set status='hired',version=version+1,updated_at=now() where id=app;
-  update public.jobs set published=false,updated_at=now() where published and id=(select job_id from public.opportunities where id=a.opportunity_id);
+  select * into opp from public.opportunities where id=a.opportunity_id for update;
+  update public.jobs set published=false,updated_at=now() where published and id=opp.job_id;
   update public.opportunities set status='filled',version=version+1,updated_at=now() where id=a.opportunity_id;
   result:=result||jsonb_build_object('version',a.version+1);
  when 'start_onboarding','complete_onboarding' then
@@ -542,6 +546,7 @@ begin
  when 'create_requisition' then
   if command->>'hiring_mode'='sur_profil' and length(trim(coalesce(command->>'justification','')))=0 then raise exception 'Profile hiring justification is required.'; end if;
   if coalesce(command->>'status','open') not in ('draft','open') then raise exception 'A new position starts as draft or open.'; end if;
+  if exists(select 1 from public.opportunities where job_id=nullif(command->>'job_id','')::uuid) then raise exception 'This job post already belongs to another position.'; end if;
   if exists(select 1 from public.sales_contacts c where c.id=any(coalesce(contact_links,'{}')) and not c.client_id=any(coalesce(client_links,'{}'))) then raise exception 'Each contact must belong to one of the linked clients.'; end if;
   if not coalesce(intermediary_links,'{}')<@coalesce(client_links,'{}') then raise exception 'An intermediary must be one of the linked clients.'; end if;
   insert into public.opportunities(title,hiring_mode,job_id,project_id,client_ids,contact_ids,intermediary_ids,client_need,skill_family,owner_email,target_tjm,justification,status,decided_by,decided_at)
@@ -551,8 +556,10 @@ begin
   select * into opp from public.opportunities where id=(command->>'opportunity_id')::uuid for update;
   if not found then raise exception 'Requisition not found.'; end if;
   perform private.hr_version(opp.version,command->'expected_version');
-  if opp.archived_at is not null then raise exception 'Archived hiring needs cannot be changed. Restore it first.'; end if;
+  -- An archived position can still be taken off the website, nothing else.
+  if opp.archived_at is not null and not (kind='set_position_published' and command->'published'='false'::jsonb) then raise exception 'Archived hiring needs cannot be changed. Restore it first.'; end if;
   if kind='update_requisition' then
+   if command ? 'job_id' and exists(select 1 from public.opportunities where job_id=nullif(command->>'job_id','')::uuid and id<>opp.id) then raise exception 'This job post already belongs to another position.'; end if;
    if exists(select 1 from public.sales_contacts c where c.id=any(coalesce(contact_links,'{}')) and not c.client_id=any(coalesce(client_links,opp.client_ids))) then raise exception 'Each contact must belong to one of the linked clients.'; end if;
    if not coalesce(intermediary_links,'{}')<@coalesce(client_links,opp.client_ids) then raise exception 'An intermediary must be one of the linked clients.'; end if;
    update public.opportunities set title=command->>'title',hiring_mode=command->>'hiring_mode',job_id=case when command ? 'job_id' then nullif(command->>'job_id','')::uuid else job_id end,project_id=case when command ? 'project_id' then nullif(command->>'project_id','')::uuid else project_id end,client_ids=coalesce(client_links,opp.client_ids),contact_ids=coalesce(contact_links,(select coalesce(array_agg(c.id order by c.id),'{}') from public.sales_contacts c where c.id=any(opp.contact_ids) and c.client_id=any(coalesce(client_links,opp.client_ids)))),intermediary_ids=coalesce(intermediary_links,(select coalesce(array_agg(link order by link),'{}') from unnest(opp.intermediary_ids) link where link=any(coalesce(client_links,opp.client_ids)))),client_need=case when command ? 'client_need' then coalesce(command->>'client_need','') else client_need end,skill_family=case when command ? 'skill_family' then coalesce(command->>'skill_family','') else skill_family end,owner_email=case when command ? 'owner_email' then coalesce(command->>'owner_email',actor_email) else owner_email end,target_tjm=case when command ? 'target_tjm' then nullif(command->>'target_tjm','')::numeric else target_tjm end,justification=case when command ? 'justification' then coalesce(command->>'justification','') else justification end,version=version+1,updated_at=now() where id=opp.id;
@@ -562,8 +569,8 @@ begin
    if command->>'status' in ('filled','closed') then update public.jobs set published=false,updated_at=now() where id=opp.job_id and published; end if;
    update public.opportunities set status=command->>'status',version=version+1,updated_at=now() where id=opp.id;
   elsif kind='save_position_post' then
-   if length(trim(command->>'title'))=0 or length(trim(command->>'slug'))=0 or length(trim(command->>'location'))=0 or length(trim(command->>'description'))=0 then raise exception 'The post needs a title, a URL slug, a location and a description.'; end if;
-   if command->>'linkedin_url' !~ '^https://(www\.)?linkedin\.com/[^[:space:]]+$' then raise exception 'Enter an HTTPS linkedin.com application link.'; end if;
+   if length(trim(coalesce(command->>'title','')))=0 or length(trim(coalesce(command->>'slug','')))=0 or length(trim(coalesce(command->>'location','')))=0 or length(trim(coalesce(command->>'description','')))=0 then raise exception 'The post needs a title, a URL slug, a location and a description.'; end if;
+   if coalesce(command->>'linkedin_url','') !~ '^https://(www\.)?linkedin\.com/[^[:space:]]+$' then raise exception 'Enter an HTTPS linkedin.com application link.'; end if;
    if exists(select 1 from public.jobs where slug=command->>'slug' and id is distinct from opp.job_id) then raise exception 'This URL slug is already used by another job post.'; end if;
    post_id:=opp.job_id;
    begin
@@ -594,6 +601,7 @@ begin
   if kind='archive_requisition' then
    if opp.archived_at is not null then raise exception 'This hiring need is already archived.'; end if;
    if exists(select 1 from public.hr_applications where opportunity_id=opp.id and status='active') then raise exception 'Close its % active application(s) before archiving this hiring need.', (select count(*) from public.hr_applications where opportunity_id=opp.id and status='active'); end if;
+   update public.jobs set published=false,updated_at=now() where id=opp.job_id and published;
    update public.opportunities set archived_at=now(),version=version+1,updated_at=now() where id=opp.id;
    result:=result||jsonb_build_object('opportunity_id',opp.id,'version',opp.version+1);
   elsif kind='restore_requisition' then
@@ -604,6 +612,11 @@ begin
    if exists(select 1 from public.hr_applications where opportunity_id=opp.id) then raise exception 'This hiring need has applications. Archive it instead to keep their history.'; end if;
    delete from public.hr_ai_suggestions where opportunity_id=opp.id;
    delete from public.opportunities where id=opp.id;
+   -- The post belongs to the position; CV evaluations keep their job snapshot.
+   if opp.job_id is not null then
+    update public.cv_evaluations set job_id=null where job_id=opp.job_id;
+    delete from public.jobs where id=opp.job_id;
+   end if;
    result:=result||jsonb_build_object('opportunity_id',opp.id);
   end if;
  when 'save_suggestion' then

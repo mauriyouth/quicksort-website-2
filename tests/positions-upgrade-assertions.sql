@@ -21,6 +21,15 @@ begin
  if (select count(*) from public.opportunities where job_id='14000000-0000-4000-8000-000000000103' and title='Orphan hidden post' and hiring_mode='sur_profil' and justification='Created from an existing job post' and status='closed')<>1 then
   raise exception 'An unpublished orphan post must get one closed position.';
  end if;
+ if not (select published from public.jobs where id='14000000-0000-4000-8000-000000000104') then
+  raise exception 'A post on an open position stays on the website.';
+ end if;
+ if exists(select 1 from public.jobs where id in ('14000000-0000-4000-8000-000000000105','14000000-0000-4000-8000-000000000106','14000000-0000-4000-8000-000000000107') and published) then
+  raise exception 'Posts of filled, closed or archived positions must leave the website.';
+ end if;
+ if exists(select 1 from public.jobs j join public.opportunities o on o.job_id=j.id where j.published and (o.status<>'open' or o.archived_at is not null)) then
+  raise exception 'Only open, non-archived positions may have a post on the website.';
+ end if;
  if exists(select 1 from public.jobs j where not exists(select 1 from public.opportunities o where o.job_id=j.id)) then
   raise exception 'Every job post must belong to a position.';
  end if;

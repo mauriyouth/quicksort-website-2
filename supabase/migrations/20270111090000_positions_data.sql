@@ -5,6 +5,7 @@
 -- - When several positions link the same post, the most recently updated
 --   non-archived one keeps it; the others lose the link (logged below).
 -- - A post no position links gets its own position, open when published.
+-- - Posts of positions that are not open, or archived, leave the website.
 -- hr_command moves to these statuses in 20270111090100_positions_commands.
 
 alter table public.opportunities drop constraint opportunities_status_check;
@@ -38,5 +39,9 @@ insert into public.opportunities(title,hiring_mode,job_id,justification,status)
 select j.title,'sur_profil',j.id,'Created from an existing job post',case when j.published then 'open' else 'closed' end
 from public.jobs j
 where not exists(select 1 from public.opportunities o where o.job_id=j.id);
+
+-- Only an open, non-archived position is on the website.
+update public.jobs j set published=false,updated_at=now()
+where j.published and exists(select 1 from public.opportunities o where o.job_id=j.id and (o.status<>'open' or o.archived_at is not null));
 
 create unique index opportunities_job_id_key on public.opportunities(job_id) where job_id is not null;

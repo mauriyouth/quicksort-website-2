@@ -607,6 +607,8 @@ export default {
   "Offer accepted": "Proposition acceptée",
   "Offer declined": "Proposition déclinée",
   "Offer answered": "Réponse à la proposition",
+  "Open||position": "Ouvert",
+  "Filled": "Pourvu",
   "Activity": "Activité",
   "No activity yet.": "Aucune activité pour l’instant.",
 } satisfies Record<string, string>;

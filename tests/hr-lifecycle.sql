@@ -259,7 +259,7 @@ perform pg_temp.must_fail(jsonb_build_object('kind','update_employment','employe
  perform pg_temp.assert_true((select status from public.employees where id=emp)='ended','Normal rehire retains prior exit history');
 
  -- Candidate renunciation cancels a preboarding hire without the offboarding ceremony.
- result:=pg_temp.command(jsonb_build_object('kind','assign_project','employee_id',emp2,'project_id',project,'position','Future allocation','allocation_pct',50,'start_date',current_date+61,'end_date',current_date+90,'status','reserved'));
+ result:=pg_temp.command(jsonb_build_object('kind','assign_project','employee_id',emp2,'project_id',project,'position','Future allocation','pricing_line','Lead Dev','allocation_pct',50,'start_date',current_date+61,'end_date',current_date+90,'status','reserved'));
  perform pg_temp.must_fail(jsonb_build_object('kind','cancel_hire','employee_id',emp2,'expected_version',(select version from public.employees where id=emp2)),'required fields');
  perform pg_temp.command(jsonb_build_object('kind','cancel_hire','employee_id',emp2,'expected_version',(select version from public.employees where id=emp2),'rationale','Candidate renounced before the start date'));
  perform pg_temp.assert_true((select status from public.employees where id=emp2)='ended','Renunciation ends the preboarding employment');

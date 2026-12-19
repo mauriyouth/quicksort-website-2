@@ -12,9 +12,8 @@ export function positionUrl(id: string, tab: PositionTab = "pipeline"): string {
 
 /** `id` is '' off the positions pages and 'new' on the create page. */
 export function positionRoute(pathname: string): { id: string; tab: PositionTab } {
-  const [id = "", tab = ""] = pathname.replace(/\/+$/, "").startsWith(`${POSITIONS_LIST}/`)
-    ? pathname.replace(/\/+$/, "").slice(POSITIONS_LIST.length + 1).split("/")
-    : [];
+  const path = pathname.replace(/\/+$/, "");
+  const [id = "", tab = ""] = path.startsWith(`${POSITIONS_LIST}/`) ? path.slice(POSITIONS_LIST.length + 1).split("/") : [];
   return { id, tab: TABS.find((x) => x === tab) ?? "pipeline" };
 }
 

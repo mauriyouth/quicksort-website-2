@@ -67,12 +67,14 @@ export type CommandIntent =
  | { kind: 'assign_project'; employee_id: string; project_id: string; position: string; pricing_line?: string; allocation_pct: number; start_date: string; end_date?: string | null; status: 'proposed' | 'reserved' | 'confirmed' | 'active' }
  | ({ kind: 'update_assignment'; assignment_id: string; position: string; pricing_line?: string; allocation_pct: number; start_date: string; end_date?: string | null; status: 'proposed' | 'reserved' | 'confirmed' | 'active'; rationale: string } & Versioned)
  | ({ kind: 'end_assignment'; assignment_id: string; end_date: string; rationale: string; cancel?: boolean } & Versioned)
- | ({ kind: 'create_requisition' } & RequisitionInput)
+ | ({ kind: 'create_requisition'; status?: 'draft' | 'open' } & RequisitionInput)
  | ({ kind: 'update_requisition'; opportunity_id: string } & Versioned & RequisitionInput)
- | ({ kind: 'publish_requisition'; opportunity_id: string; job_id: string } & Versioned)
+ | ({ kind: 'set_position_status'; opportunity_id: string; status: PositionStatus } & Versioned)
+ | ({ kind: 'save_position_post'; opportunity_id: string; title: string; slug: string; department: string; location: string; employment_type: string; description: string; linkedin_url: string } & Versioned)
+ | ({ kind: 'set_position_published'; opportunity_id: string; published: boolean } & Versioned)
  | ({ kind: 'archive_requisition' | 'restore_requisition' | 'delete_requisition'; opportunity_id: string } & Versioned)
  | { kind: 'save_suggestion'; person_id?: string | null; application_id?: string | null; employee_id?: string | null; opportunity_id?: string | null; suggestion_kind: SuggestionKind; payload: unknown; sources: unknown; input_version: number; model: string }
  | { kind: 'review_suggestion'; suggestion_id: string; status: 'accepted' | 'dismissed' }
  | ({ kind: 'import_person'; external_source: string; external_id: string; employment?: { role: string; start_date: string; end_date?: string | null }; rationale: string } & ProfileInput);
 export type Command = CommandIntent & { request_id?: string };
-export type CommandResult = { request_id: string; created?: boolean; person_id?: string; application_id?: string; employee_id?: string; opportunity_id?: string; interview_id?: string; offer_id?: string; task_id?: string; salary_id?: string; review_id?: string; exit_id?: string; item_id?: string; assignment_id?: string; suggestion_id?: string; version?: number };
+export type CommandResult = { request_id: string; created?: boolean; person_id?: string; application_id?: string; employee_id?: string; opportunity_id?: string; job_id?: string; interview_id?: string; offer_id?: string; task_id?: string; salary_id?: string; review_id?: string; exit_id?: string; item_id?: string; assignment_id?: string; suggestion_id?: string; version?: number };

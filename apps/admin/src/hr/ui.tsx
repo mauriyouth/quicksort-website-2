@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { X, ArrowUpRight } from 'lucide-react';
+import { X, ArrowUpRight, Search } from 'lucide-react';
 import { errorMessage } from '@quicksort/hr-db';
 import { formatDate, t } from '@quicksort/i18n';
 import { z } from 'zod';
@@ -24,8 +24,14 @@ import {
   FieldDescription,
   FieldLabel,
   Input,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
   NativeSelect,
   NativeSelectOption,
+  Tabs,
+  TabsList,
+  TabsTrigger,
   Textarea,
 } from '@quicksort-sas/ui';
 import { DateField } from '../DateField';
@@ -534,9 +540,11 @@ export function Form({
   success,
   button = t('Save'),
   busy = false,
-  reset = false
+  reset = false,
+  choices
 }: {
   children: ReactNode;
+  /** The form data includes the clicked button: `choice` = its `value` when `choices` is set. */
   submit: (form: FormData) => unknown;
   run: RunCommand;
   title?: string;
@@ -544,6 +552,8 @@ export function Form({
   button?: string;
   busy?: boolean;
   reset?: boolean;
+  /** Several submit buttons in place of `button`, the last one primary. */
+  choices?: { value: string; label: string }[];
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -554,11 +564,12 @@ export function Form({
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const data = new FormData(form, event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null);
     setSaving(true);
     setError('');
     setMessage('');
     try {
-      await run(retry.prepare(submit(new FormData(form))), success);
+      await run(retry.prepare(submit(data)), success);
       retry.complete();
       setMessage(success ?? t('Saved.'));
       if (reset) {
@@ -585,10 +596,12 @@ export function Form({
       <AlertDescription>{error}</AlertDescription>
     </Alert>}
     {message && <p role="status" className="m-0 text-[13px] text-muted-foreground">{message}</p>}
-    <div className="flex justify-end">
-      <Button disabled={busy || saving} type="submit">
+    <div className="flex justify-end gap-2">
+      {choices ? choices.map((choice, index) => <Button key={choice.value} disabled={busy || saving} type="submit" name="choice" value={choice.value} variant={index === choices.length - 1 ? 'default' : 'outline'}>
+        {choice.label}
+      </Button>) : <Button disabled={busy || saving} type="submit">
         {saving ? t('Saving…') : button}
-      </Button>
+      </Button>}
     </div>
   </form>;
 }
@@ -727,4 +740,43 @@ export function Dialog({
       </>}
     </DialogContent>
   </UiDialog>;
+}
+// Rewrite one query param on the current URL (list filters, recruiting tab).
+export const withParam = (key: string, value: string) => {
+  const url = new URL(window.location.href);
+  if (value) url.searchParams.set(key, value);else url.searchParams.delete(key);
+  return url.pathname + url.search + url.hash;
+};
+/** Search input for a list (people, board, talent pool). */
+export function SearchBox({
+  value,
+  change,
+  placeholder = t('Search people, skills or roles')
+}: {
+  value: string;
+  change: (value: string) => void;
+  placeholder?: string;
+}) {
+  return <InputGroup className="w-full sm:w-72">
+    <InputGroupAddon>
+      <Search aria-hidden="true" />
+    </InputGroupAddon>
+    <InputGroupInput type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={event => change(event.target.value)} />
+  </InputGroup>;
+}
+/** Underline tabs with an optional count; the panels render below, outside the list. */
+export function ViewTabs({ label: ariaLabel, value, onChange, items }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  items: { value: string; title: string; count?: number }[];
+}) {
+  return <Tabs value={value} onValueChange={next => onChange(String(next))} className="min-w-0">
+    <TabsList variant="line" aria-label={ariaLabel} className="h-10 w-full justify-start gap-5 overflow-x-auto border-b border-border">
+      {items.map(item => <TabsTrigger key={item.value} value={item.value} className="flex-none gap-1.5 group-data-horizontal/tabs:after:bottom-0">
+        {item.title}
+        {item.count !== undefined && <span className="num text-xs text-muted-foreground">{item.count}</span>}
+      </TabsTrigger>)}
+    </TabsList>
+  </Tabs>;
 }

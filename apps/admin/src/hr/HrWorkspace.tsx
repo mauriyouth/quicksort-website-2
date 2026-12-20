@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '@clerk/react';
-import { CalendarDays, Clock3, Plus, RefreshCw, Search, Users, MapPin, ArrowUpRight, ArrowLeft, BriefcaseBusiness } from 'lucide-react';
+import { CalendarDays, Plus, RefreshCw, Users, MapPin, ArrowUpRight, ArrowLeft } from 'lucide-react';
 import { db, errorMessage } from '@quicksort/hr-db';
 import { cn } from 'cn';
 import { formatDate, formatDateTime, formatMoney, formatNumber, t, tn } from '@quicksort/i18n';
@@ -12,9 +12,6 @@ import {
   Checkbox,
   Field as UiField,
   FieldLabel,
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
   NativeSelect,
   NativeSelectOption,
   Stat,
@@ -27,16 +24,12 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from '@quicksort-sas/ui';
-import { executeCommand, loadWorkspace, rankApplications } from './data';
-import type { Application, CommandResult, Employee, Opportunity, Person, Workspace } from './domain';
-import { AssignForm, PersonWorkspace, available, personName, stages, type PersonTab, type RecordContext } from './PersonWorkspace';
-import { Dialog, Empty, Field, Form, PersonLink, SearchMultiField, Section, Tag, avatarClass, checked, date, initials, label, nullable, text, today, type RunCommand } from './ui';
+import { executeCommand, loadWorkspace } from './data';
+import type { CommandResult, Employee, Person, Workspace } from './domain';
+import { AssignForm, PersonWorkspace, available, personName, type PersonTab } from './PersonWorkspace';
+import { Dialog, Empty, Field, Form, PersonLink, SearchBox, SearchMultiField, Section, Tag, ViewTabs, checked, date, initials, label, nullable, text, today, withParam, type RunCommand } from './ui';
 import { PageAlerts, PageHeading } from '../ui';
-import type { ApplicationStage } from './domain';
 import { DateField } from '../DateField';
 import { Intake } from './Intake';
 import { CraScreen } from '../cra/CraScreen';
@@ -48,17 +41,15 @@ import { DocumentAlertsQueue } from '../documents/DocumentAlerts';
 import { copyCv } from './recruitmentCv';
 import { PersonPhoto } from '../documents/PersonPhoto';
 import { PaidLeaveAdjust } from './PaidLeaveAdjust';
-import { HiringNeedPage, NEEDS_LIST, needRoute, needUrl } from './HiringNeed';
+import { ApplicationBoard, type OpenPerson, type PageContext } from './ApplicationBoard';
+import { PositionPage } from './Position';
+import { POSITIONS_LIST, legacyNeedRedirect, positionRoute, positionStatusLabel, positionUrl } from './positions';
 export type HrView = 'overview' | 'recruiting' | 'people' | 'journeys';
 const viewTitles: Record<HrView, string> = {
   overview: t('Overview||hr'),
   recruiting: t('Recruiting'),
   people: t('People||hr'),
   journeys: t('Journeys')
-};
-type OpenPerson = (personId: string, applicationId?: string, employeeId?: string) => void;
-type PageContext = RecordContext & {
-  open: OpenPerson;
 };
 const getParam = (key: string) => new URLSearchParams(window.location.search).get(key) ?? '';
 // Person records route as paths, not query params: /hr/people/<personId> with
@@ -105,23 +96,6 @@ const personUrl = (id: string, tab: PersonTab | null, params = new URLSearchPara
   const url = new URL(`/hr/people/${id}${segment ? `/${segment}` : ''}${record}`, window.location.origin);
   url.search = params.toString();
   return url.pathname + url.search;
-};
-// Rewrite one query param on the current URL (list filters, recruiting tab).
-const withParam = (key: string, value: string) => {
-  const url = new URL(window.location.href);
-  if (value) url.searchParams.set(key, value);else url.searchParams.delete(key);
-  return url.pathname + url.search + url.hash;
-};
-/** Card order inside each stage column of the recruiting board (?sort=). */
-type BoardSort = 'custom' | 'newest' | 'oldest' | 'stale' | 'moved' | 'name';
-const BOARD_SORTS: Record<BoardSort, { title: string; compare: (workspace: Workspace) => (a: Application, b: Application) => number }> = {
-  // Hand-set by dragging cards; cards never placed by hand follow, newest first.
-  custom: { title: t('Custom order'), compare: () => (a, b) => (a.board_rank ?? Infinity) - (b.board_rank ?? Infinity) || b.created_at.localeCompare(a.created_at) },
-  newest: { title: t('Newest applications'), compare: () => (a, b) => b.created_at.localeCompare(a.created_at) },
-  oldest: { title: t('Oldest applications'), compare: () => (a, b) => a.created_at.localeCompare(b.created_at) },
-  stale: { title: t('Longest in stage'), compare: () => (a, b) => a.stage_entered_at.localeCompare(b.stage_entered_at) },
-  moved: { title: t('Recently moved'), compare: () => (a, b) => b.stage_entered_at.localeCompare(a.stage_entered_at) },
-  name: { title: t('Name A–Z'), compare: workspace => (a, b) => personName(workspace, a.person_id).localeCompare(personName(workspace, b.person_id), undefined, { sensitivity: 'base' }) }
 };
 /** The tab a record opens on when the URL names none: employment for staff, applications for candidates. */
 function defaultPersonTab(workspace: Workspace, personId: string): PersonTab {
@@ -212,6 +186,11 @@ export function HrWorkspace({
     if (application) params.set('application', application);
     navigate(personUrl(legacy, tab, params, employment), { replace: true });
   }, []);
+  // Hiring-need links (bookmarks) open the matching position.
+  useEffect(() => {
+    const target = view === 'recruiting' ? legacyNeedRedirect(location.pathname) : null;
+    if (target) navigate(target + location.search, { replace: true });
+  }, [view, location.pathname]);
   // The open record follows the URL: react-router owns history, so header
   // tabs, back/forward and in-page links all land here.
   useEffect(() => {
@@ -260,7 +239,7 @@ export function HrWorkspace({
   const selectedAlumni = !selectedLive && selectedEmployees.length > 0;
   const selectedApplicationCount = workspace && selectedPerson ? workspace.applications.filter(application => application.person_id === selectedPerson.id).length : 0;
   const canRecruit = !!workspace?.capabilities.recruit;
-  const needId = view === 'recruiting' ? needRoute(location.pathname) : '';
+  const position = view === 'recruiting' ? positionRoute(location.pathname) : null;
   const canStaff = !!workspace?.capabilities.staff;
   const context = workspace ? {
     workspace,
@@ -272,7 +251,7 @@ export function HrWorkspace({
     openProject
   } : null;
   return <div className="flex min-w-0 flex-col gap-6" aria-busy={loading}>
-    {!(selectedPerson && canRecruit) && !(needId && canRecruit) && <PageHeading eyebrow={t('People operations')} title={viewTitles[view]} action={<div className="flex flex-wrap gap-2">
+    {!(selectedPerson && canRecruit) && !(position?.id && canRecruit) && <PageHeading eyebrow={t('People operations')} title={viewTitles[view]} action={<div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={loading || busy} onClick={() => {
           setLoading(true);
           setError('');
@@ -287,7 +266,7 @@ export function HrWorkspace({
       <span role="status">{t('Loading the HR workspace…')}</span>
     </Empty> : context && (canRecruit || canStaff) ? <>
       {view === 'overview' && !selectedPerson && <Overview context={context} />}
-      {view === 'recruiting' && !selectedPerson && (needId && canRecruit ? <HiringNeedPage needId={needId} context={context} /> : <Recruiting context={context} />)}
+      {view === 'recruiting' && !selectedPerson && (position?.id && canRecruit ? <PositionPage key={position.id} positionId={position.id} tab={position.tab} context={context} /> : <Recruiting context={context} />)}
       {view === 'people' && !selectedPerson && <People context={context} />}
       {view === 'journeys' && !selectedPerson && <Journeys context={context} />}
       {intake && canRecruit && <Dialog title={t('Add a person||hr')} close={() => setIntake(false)}>
@@ -570,38 +549,6 @@ function Detail({ children }: { children: ReactNode }) {
 function CheckMessage() {
   return <Users className="mx-auto mb-2.5 block size-5" aria-hidden="true" />;
 }
-function SearchField({
-  value,
-  change,
-  placeholder = t('Search people, skills or roles')
-}: {
-  value: string;
-  change: (value: string) => void;
-  placeholder?: string;
-}) {
-  return <InputGroup className="w-full sm:w-72">
-    <InputGroupAddon>
-      <Search aria-hidden="true" />
-    </InputGroupAddon>
-    <InputGroupInput type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={event => change(event.target.value)} />
-  </InputGroup>;
-}
-/** Underline tabs with an optional count; the panels render below, outside the list. */
-function ViewTabs({ label: ariaLabel, value, onChange, items }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  items: { value: string; title: string; count?: number }[];
-}) {
-  return <Tabs value={value} onValueChange={next => onChange(String(next))} className="min-w-0">
-    <TabsList variant="line" aria-label={ariaLabel} className="h-10 w-full justify-start gap-5 overflow-x-auto border-b border-border">
-      {items.map(item => <TabsTrigger key={item.value} value={item.value} className="flex-none gap-1.5 group-data-horizontal/tabs:after:bottom-0">
-        {item.title}
-        {item.count !== undefined && <span className="num text-xs text-muted-foreground">{item.count}</span>}
-      </TabsTrigger>)}
-    </TabsList>
-  </Tabs>;
-}
 function People({
   context
 }: {
@@ -687,7 +634,7 @@ function People({
       <Metric value={rolloffs.length} title={t('Missions ending in the next 30 days')} />
     </Metrics>
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <SearchField value={query} change={value => {
+      <SearchBox value={query} change={value => {
         setQuery(value);
         update('q', value);
       }} />
@@ -788,55 +735,15 @@ function Recruiting({
 }) {
   const {
     workspace,
-    run,
-    open,
-    reload
+    open
   } = context;
   const navigate = useNavigate();
   const location = useLocation();
-  // Hiring needs have their own path (/hr/recruiting/needs); other views use ?recruiting=.
-  const tab = /^\/hr\/recruiting\/needs\/?$/.test(location.pathname) ? 'needs' : new URLSearchParams(location.search).get('recruiting') || 'board';
-  const [query, setQuery] = useState('');
-  const [opportunityId, setOpportunityId] = useState('');
-  const [overStage, setOverStage] = useState<ApplicationStage | ''>('');
-  const [dragId, setDragId] = useState('');
-  // Card under the pointer while dragging, and which half: the drop lands above or below it.
-  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
-  // Ranks just set by a drop, shown until the reload brings them back from the database.
-  const [rankOverride, setRankOverride] = useState<Record<string, number>>({});
-  const [orderError, setOrderError] = useState('');
-  const openNeeds = workspace.opportunities.filter(opportunity => !opportunity.archived_at);
-  const sortParam = new URLSearchParams(location.search).get('sort') ?? '';
-  const sort: BoardSort = sortParam in BOARD_SORTS ? sortParam as BoardSort : 'custom';
-  const applications = workspace.applications.map(application => application.id in rankOverride ? { ...application, board_rank: rankOverride[application.id] } : application).filter(application => application.status === 'active' && (!opportunityId || application.opportunity_id === opportunityId) && `${personName(workspace, application.person_id)} ${workspace.people.find(person => person.id === application.person_id)?.skills ?? ''}`.toLowerCase().includes(query.toLowerCase())).sort(BOARD_SORTS[sort].compare(workspace));
-  /** Drops the dragged card above or below another one: moves stage first when needed, then saves the group's order. */
-  const place = async (applicationId: string, target: Application, after: boolean, group: Application[]) => {
-    const application = workspace.applications.find(item => item.id === applicationId);
-    if (!application || application.id === target.id) return;
-    setOrderError('');
-    const ordered = group.map(item => item.id).filter(id => id !== application.id);
-    ordered.splice(ordered.indexOf(target.id) + (after ? 1 : 0), 0, application.id);
-    setRankOverride(Object.fromEntries(ordered.map((id, index) => [id, index + 1])));
-    if (sort !== 'custom') navigate(withParam('sort', ''), { replace: true });
-    try {
-      if (application.stage !== target.stage) await run({
-        kind: 'move_application',
-        application_id: application.id,
-        expected_version: application.version,
-        to_stage: target.stage
-      }, t('{name} moved to {stage}.', { name: personName(workspace, application.person_id), stage: label(target.stage) }));
-      await rankApplications(ordered);
-      await reload();
-    } catch (failure) {
-      // A failed stage move already reports itself through run.
-      if (application.stage === target.stage) setOrderError(t('The new order could not be saved. {error}', { error: errorMessage(failure) }));
-    } finally {
-      setRankOverride({});
-    }
-  };
+  // Positions have their own path (/hr/recruiting/positions); other views use ?recruiting=.
+  const tab = location.pathname.replace(/\/+$/, '') === POSITIONS_LIST ? 'needs' : new URLSearchParams(location.search).get('recruiting') || 'board';
   return <>
     <ViewTabs label={t('Recruiting views')} value={tab} onChange={value => {
-      navigate(value === 'needs' ? NEEDS_LIST : value === 'board' ? '/hr/recruiting' : `/hr/recruiting?recruiting=${value}`, { replace: true });
+      navigate(value === 'needs' ? POSITIONS_LIST : value === 'board' ? '/hr/recruiting' : `/hr/recruiting?recruiting=${value}`, { replace: true });
     }} items={[{
       value: 'board',
       title: t('Applications'),
@@ -844,7 +751,7 @@ function Recruiting({
     }, {
       value: 'needs',
       title: t('Hiring needs'),
-      count: openNeeds.length
+      count: workspace.opportunities.filter(opportunity => !opportunity.archived_at).length
     }, {
       value: 'interviews',
       title: t('Interviews'),
@@ -858,140 +765,7 @@ function Recruiting({
       title: t('Talent pool'),
       count: talentPool(workspace).length
     }]} />
-    {tab === 'board' && <>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <SearchField value={query} change={setQuery} placeholder={t('Search applications by person or skill')} />
-        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <NativeSelect aria-label={t('Sort candidates')} className="w-full sm:w-52" value={sort} onChange={event => navigate(withParam('sort', event.target.value === 'custom' ? '' : event.target.value), { replace: true })}>
-            {(Object.keys(BOARD_SORTS) as BoardSort[]).map(key => <NativeSelectOption key={key} value={key}>
-              {BOARD_SORTS[key].title}
-            </NativeSelectOption>)}
-          </NativeSelect>
-          <NativeSelect aria-label={t('Hiring need')} className="w-full sm:w-64" value={opportunityId} onChange={event => setOpportunityId(event.target.value)}>
-            <NativeSelectOption value="">{t('All hiring needs')}</NativeSelectOption>
-            {openNeeds.map(opportunity => <NativeSelectOption key={opportunity.id} value={opportunity.id}>
-              {opportunity.title}
-            </NativeSelectOption>)}
-          </NativeSelect>
-        </div>
-      </div>
-      <div className="group/board flex items-stretch gap-2.5 overflow-x-auto pb-3" aria-label={t('Recruitment stage board')} data-dragging={dragId ? '' : undefined}>
-        {stages.map(stage => {
-          const stageApplications = applications.filter(application => application.stage === stage);
-          const empty = stageApplications.length === 0;
-          const slim = empty && !dragId;
-          const over = overStage === stage;
-          return <section key={stage} className={cn('flex min-h-[360px] flex-col gap-2.5 rounded-xl border border-border bg-muted/50 p-3 transition-[flex-basis,max-width,background-color,border-color] duration-300 ease-out motion-reduce:transition-none', slim ? 'max-w-[148px] flex-[0_0_148px]' : 'max-w-[340px] flex-[1_0_260px]', over && 'border-faint bg-accent')} onDragOver={event => {
-            if (event.dataTransfer.types.includes('text/plain')) {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = 'move';
-              setOverStage(stage);
-            }
-          }} onDragLeave={event => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOverStage(current => current === stage ? '' : current);
-          }} onDrop={event => {
-            event.preventDefault();
-            setOverStage('');
-            setDragId('');
-            setDropAt(null);
-            const applicationId = event.dataTransfer.getData('text/plain');
-            const application = workspace.applications.find(item => item.id === applicationId);
-            if (application && application.stage !== stage) void run({
-              kind: 'move_application',
-              application_id: application.id,
-              expected_version: application.version,
-              to_stage: stage
-            }, t('{name} moved to {stage}.', { name: personName(workspace, application.person_id), stage: label(stage) })).catch(() => {});
-          }}>
-            <h3 className="m-0 flex min-h-11 items-start justify-between gap-2 px-1 pt-1 text-[13px] leading-snug font-medium">
-              {label(stage)}
-              <span className="num text-xs font-normal text-muted-foreground">
-                {stageApplications.length}
-              </span>
-            </h3>
-            {(opportunityId ? [{ key: opportunityId, title: '', items: stageApplications }] : [...openNeeds.map(opportunity => ({ key: opportunity.id, title: opportunity.title, items: stageApplications.filter(application => application.opportunity_id === opportunity.id) })), {
-              key: '',
-              title: t('Hiring need'),
-              items: stageApplications.filter(application => !openNeeds.some(opportunity => opportunity.id === application.opportunity_id))
-            }]).filter(group => group.items.length).map(group => <div key={group.key} className="flex flex-col gap-2.5" role="group" aria-label={group.title || undefined}>
-              {group.title && <h4 className="m-0 flex items-baseline justify-between gap-2 px-1 pt-1 text-xs font-medium text-muted-foreground">
-                {group.key ? <button type="button" className="min-w-0 cursor-pointer truncate rounded-sm text-left underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={t('Open hiring need · {title}', { title: group.title })} onClick={() => navigate(needUrl(group.key))}>{group.title}</button> : <span className="truncate">{group.title}</span>}
-                <span className="num font-normal">{group.items.length}</span>
-              </h4>}
-              {group.items.map(application => {
-              const person = workspace.people.find(item => item.id === application.person_id);
-              const opportunity = workspace.opportunities.find(item => item.id === application.opportunity_id);
-              const age = Math.max(0, Math.floor((Date.now() - new Date(application.stage_entered_at).getTime()) / 86400000));
-              const openRecord = () => open(application.person_id, application.id);
-              return <div className="relative flex cursor-grab flex-col gap-3 rounded-lg border border-border bg-card p-3.5 text-card-foreground transition-[border-color,opacity] duration-150 outline-none before:pointer-events-none before:absolute before:inset-x-0 before:hidden before:h-0.5 before:rounded-full before:bg-ring before:content-[''] hover:border-faint focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing data-dragging:opacity-40 data-[drop=after]:before:-bottom-[6px] data-[drop=after]:before:block data-[drop=before]:before:-top-[6px] data-[drop=before]:before:block" key={application.id} tabIndex={0} data-dragging={dragId === application.id ? '' : undefined} data-drop={dropAt?.id === application.id && dragId !== application.id ? dropAt.after ? 'after' : 'before' : undefined} draggable onDragStart={event => {
-                event.dataTransfer.setData('text/plain', application.id);
-                event.dataTransfer.effectAllowed = 'move';
-                setDragId(application.id);
-              }} onDragEnd={() => {
-                setDragId('');
-                setOverStage('');
-                setDropAt(null);
-              }} onDragOver={event => {
-                if (!event.dataTransfer.types.includes('text/plain')) return;
-                const box = event.currentTarget.getBoundingClientRect();
-                const after = event.clientY > box.top + box.height / 2;
-                setDropAt(current => current?.id === application.id && current.after === after ? current : { id: application.id, after });
-              }} onDragLeave={event => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropAt(current => current?.id === application.id ? null : current);
-              }} onDrop={event => {
-                event.preventDefault();
-                event.stopPropagation();
-                const after = dropAt?.id === application.id ? dropAt.after : false;
-                setOverStage('');
-                setDragId('');
-                setDropAt(null);
-                void place(event.dataTransfer.getData('text/plain'), application, after, group.items);
-              }} onClick={openRecord} onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  openRecord();
-                }
-              }}>
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className={cn(avatarClass, 'size-8')} aria-hidden="true">
-                    {initials(person?.full_name ?? t('Unknown person'))}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <strong className="block truncate text-sm font-medium">
-                      {person?.full_name ?? t('Unknown person')}
-                    </strong>
-                    {opportunityId && <small className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      {opportunity?.title ?? t('Hiring need')}
-                    </small>}
-                  </span>
-                </div>
-                {(() => {
-                  // Current position from the CV (no end month), else the newest one.
-                  const position = person?.experience.find(item => !item.end) ?? [...(person?.experience ?? [])].sort((a, b) => b.start.localeCompare(a.start))[0];
-                  const role = position ? [position.title, position.company].filter(Boolean).join(' · ') : '';
-                  return role ? <p className="m-0 flex min-w-0 items-center gap-1.5 text-xs text-foreground/80" title={role}>
-                    <BriefcaseBusiness className="size-3 flex-none" aria-hidden="true" />
-                    <span className="truncate">{position?.end ? t('Previously {role}', { role }) : role}</span>
-                  </p> : null;
-                })()}
-                {person?.headline && <p className="m-0 line-clamp-2 text-xs leading-normal text-muted-foreground" title={person.headline}>
-                  {person.headline}
-                </p>}
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1"><Clock3 className="size-3" aria-hidden="true" />{tn(age, '{count} day in stage', '{count} days in stage')} · {label(application.source)}</span>
-                </div>
-              </div>;
-            })}
-            </div>)}
-            {empty && <div className={cn('flex min-h-14 items-center justify-center rounded-lg border border-dashed border-border px-2 py-3.5 text-center text-xs text-muted-foreground group-data-dragging/board:border-faint', slim ? 'flex-none' : 'flex-1', over && 'text-foreground')}>
-              {dragId ? over ? t('Release to move here') : t('Drop here') : slim ? t('Empty') : t('No candidates')}
-            </div>}
-          </section>;
-        })}
-      </div>
-      {orderError && <p className="m-0 text-xs text-destructive" role="alert">{orderError}</p>}
-      <p className="m-0 text-xs text-muted-foreground">{t('Drag a candidate above or below another to set their order, onto another stage to move them, or click a card to open the full record.')}</p>
-    </>}
+    {tab === 'board' && <ApplicationBoard context={context} applications={workspace.applications} showPositionFilter />}
     {tab === 'needs' && <Requisitions context={context} />}
     {tab === 'talent' && <TalentPool context={context} />}
     {tab === 'interviews' && <Section title={t('Interview schedule')} detail={t('Interview status and invitation status are separate facts.')}>
@@ -1096,7 +870,7 @@ function TalentPool({ context }: { context: PageContext }) {
   const people = talentPool(workspace).filter(person => !needle || `${person.full_name} ${person.headline} ${person.skills} ${person.location}`.toLowerCase().includes(needle)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const lastApplication = (person: Person) => workspace.applications.filter(application => application.person_id === person.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   return <Section title={t('Talent pool')} detail={t('People you know who have no open application and were never employed: added without a position, or rejected or withdrawn earlier.')}>
-    <SearchField value={query} change={value => {
+    <SearchBox value={query} change={value => {
       setQuery(value);
       navigate(withParam('tq', value), { replace: true });
     }} placeholder={t('Search by name, headline, skill or location')} />
@@ -1224,7 +998,7 @@ function Requisitions({
         <span className="text-[13px] text-muted-foreground">{archivedView ? t('{count} archived hiring needs · linked to job posts and clients', { count: listed.length }) : t('{count} open hiring needs · linked to job posts and clients', { count: listed.length })}</span>
         {(archivedCount > 0 || archivedView) && <Button variant="ghost" size="sm" onClick={() => setArchivedView(value => !value)}>{archivedView ? t('Show open needs') : t('Show archived ({count})', { count: archivedCount })}</Button>}
       </div>
-      <Button onClick={() => navigate(needUrl('new'))}><Plus aria-hidden="true" /> {t('Create hiring need')}</Button>
+      <Button onClick={() => navigate(positionUrl('new'))}><Plus aria-hidden="true" /> {t('New position')}</Button>
     </div>
     {!listed.length && <Empty>{archivedView ? t('No archived hiring needs.') : t('Hiring starts with an approved need linked to a mission or a justified profile hire.')}</Empty>}
     <div className="flex flex-col gap-3">
@@ -1233,7 +1007,7 @@ function Requisitions({
       const clients = workspace.clients.filter(client => opportunity.client_ids.includes(client.id));
       const applications = workspace.applications.filter(application => application.opportunity_id === opportunity.id);
       const active = applications.filter(application => application.status === 'active').length;
-      return <Link key={opportunity.id} to={needUrl(opportunity.id)} className="block rounded-xl text-inherit no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      return <Link key={opportunity.id} to={positionUrl(opportunity.id)} className="block rounded-xl text-inherit no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <Card size="sm" className="transition-colors hover:border-faint">
           <CardContent className="flex flex-col gap-2">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1243,8 +1017,8 @@ function Requisitions({
                 </h3>
                 <small className="text-xs text-muted-foreground">{opportunity.hiring_mode === 'sur_mission' ? t('Client mission') : t('Ahead of demand')} · {opportunity.owner_email || t('Unassigned')} · {tn(applications.length, '{active} active of {count} application', '{active} active of {count} applications', { active })}{job ? ` · ${t('Job post: {title}', { title: job.title })} (${job.published ? t('published') : t('draft')})` : ''}{clients.length ? ` · ${clients.length === 1 ? t('Client') : t('Clients')}: ${clients.map(client => client.name).join(', ')}` : ''}</small>
               </div>
-              {opportunity.archived_at ? <Tag tone="quiet">{t('Archived {date}', { date: date(opportunity.archived_at) })}</Tag> : <Tag tone={['approved', 'published'].includes(opportunity.status) ? 'good' : 'quiet'}>
-                {label(opportunity.status)}
+              {opportunity.archived_at ? <Tag tone="quiet">{t('Archived {date}', { date: date(opportunity.archived_at) })}</Tag> : <Tag tone={opportunity.status === 'open' ? 'good' : 'quiet'}>
+                {positionStatusLabel(opportunity.status)}
               </Tag>}
             </div>
             {opportunity.client_need && <p className="m-0 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
@@ -1283,7 +1057,7 @@ function Journeys({
       title: t('Closed periods')
     }]} />
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <SearchField value={query} change={setQuery} placeholder={t('Search employee journeys')} />
+      <SearchBox value={query} change={setQuery} placeholder={t('Search employee journeys')} />
       <span className="text-[13px] text-muted-foreground">{tn(people.length, '{count} employment period', '{count} employment periods')}</span>
     </div>
     {people.length ? <Card className="py-0">

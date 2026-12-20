@@ -38,7 +38,7 @@ export function positionStatusLabel(status: PositionStatus): string {
     case "draft": return t("Draft");
     case "open": return t("Open||position");
     case "filled": return t("Filled");
-    case "closed": return t("Closed");
+    case "closed": return t("Closed||position");
   }
 }
 

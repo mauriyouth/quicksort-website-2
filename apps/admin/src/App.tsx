@@ -6,7 +6,7 @@ import { SpotlightSearch, type SpotlightSalesContact } from "./SpotlightSearch";
 import { HrWorkspace } from "./hr/HrWorkspace";
 import { loadWorkspace } from "./hr/data";
 import type { Workspace } from "./hr/domain";
-import { NEEDS_LIST, needUrl } from "./hr/HiringNeed";
+import { POSITIONS_LIST, positionUrl } from "./hr/positions";
 import { Projects } from "./sales/Projects";
 import { Invoicing } from "./sales/invoicing/Invoicing";
 import { FreelancerInvoices } from "./sales/freelancer-invoices/FreelancerInvoices";
@@ -137,7 +137,7 @@ const nav = [
     children: [
       { id: "hr-overview", href: "/hr", label: t("Overview") },
       { id: "recruiting", href: "/hr/recruiting", label: t("Recruiting") },
-      { id: "hr-opportunities", href: NEEDS_LIST, label: t("Opportunities") },
+      { id: "hr-opportunities", href: POSITIONS_LIST, label: t("Opportunities") },
       { id: "hr-people", href: "/hr/people", label: t("People") },
       { id: "journeys", href: "/hr/journeys", label: t("Journeys") },
       { id: "hr-documents", href: "/hr/documents", label: t("Documents") },
@@ -517,7 +517,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     if (!route) return navigate(id);
     const url = new URL(route.href, window.location.origin);
     const { person, application, employment, need, ...rest } = params;
-    if (need) url.pathname = needUrl(need);
+    if (need) url.pathname = positionUrl(need);
     if (person) {
       // Person records route as paths, not query params:
       // /hr/people/<id>[/tab], /hr/people/<id>/employments/<employmentId>.
@@ -679,7 +679,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         <Route path="/sales/pipeline" element={<PipelineBoard />} />
         <Route path="/sales/clients/*" element={<Clients actorEmail={email} />} />
         <Route path="/sales/people" element={<People actorEmail={email} />} />
-        <Route path="/sales/opportunities" element={<Navigate to={NEEDS_LIST} replace />} />
+        <Route path="/sales/opportunities" element={<Navigate to={POSITIONS_LIST} replace />} />
         <Route path="/sales/projects" element={<Projects actorEmail={email} />} />
         <Route path="/sales/projects/:projectId" element={<Projects actorEmail={email} />} />
         <Route path="/sales/invoicing/*" element={<Invoicing />} />
@@ -852,7 +852,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
             <section className="panel">
               <div className="panel-head">
                 <h2>{t("Latest opportunities")}</h2>
-                <button className="link-button" onClick={() => routerNavigate(NEEDS_LIST)}>
+                <button className="link-button" onClick={() => routerNavigate(POSITIONS_LIST)}>
                   {t("View all")}
                 </button>
               </div>

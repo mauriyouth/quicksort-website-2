@@ -112,6 +112,12 @@ async function mock(page: Page, {
         const profile = z.object({ full_name: z.string(), email: z.string(), headline: z.string(), location: z.string(), phone: z.string(), skills: z.string(), notes: z.string(), source: z.string(), owner_email: z.string(), contact_allowed: z.boolean() }).parse(command);
         snapshot.people.push({ ...snapshot.people[0], ...profile, id: '00000000-0000-4000-8000-000000000071', version: 1 });
       }
+      if (command.kind === 'create_requisition') {
+        const input = z.object({ title: z.string(), status: z.enum(['draft', 'open']).optional() }).parse(command);
+        const id = '00000000-0000-4000-8000-000000000091';
+        snapshot.opportunities.push({ ...snapshot.opportunities[1], id, title: input.title, status: input.status ?? 'open', job_id: null, client_ids: [], version: 1 });
+        return reply(route, { request_id: command.request_id, opportunity_id: id });
+      }
       if (command.kind === 'complete_task') {
         if (failFirstTask && requests.filter((item) => item.kind === 'complete_task').length === 1) return reply(route, { message: 'Complete the prerequisite task first.' }, 409);
         const input = z.object({ task_id: z.uuid(), evidence: z.string() }).parse(command);
@@ -315,45 +321,134 @@ test('changed task evidence disables AI acceptance and task creation', async ({ 
   await expect(page.getByRole('button', { name: 'Add reviewed task', exact: true })).toHaveCount(0);
 });
 
-test('creating a hiring need takes the role from the linked job post and links clients picked from the search as labels', async ({ page }) => {
-  const { requests } = await mock(page);
-  const client = seed.clients[0];
-  const job = seed.jobs[0];
-  await page.goto(`${harness.url}?view=recruiting`);
-  await page.getByRole('tab', { name: 'Hiring needs' }).click();
-  await page.getByRole('button', { name: 'Create hiring need', exact: true }).click();
-  // Creating a hiring need is a page, not a popup.
-  await expect(page.getByRole('heading', { name: 'New hiring need', level: 1 })).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  // Without a job post the role is named manually.
-  await page.getByLabel('Role to hire').fill('Support Engineer');
-  // Linking a job post replaces the manual role: title and requirements come from the post.
-  await page.getByLabel('Linked job post').selectOption(job.id);
-  await expect(page.getByLabel('Role to hire')).toHaveCount(0);
-  await expect(page.getByText(`Role and requirements are taken from “${job.title}”.`, { exact: true })).toBeVisible();
-  await page.getByLabel('Search Linked clients').fill('Test');
-  await page.getByRole('button', { name: client.name, exact: true }).click();
-  await expect(page.getByText(client.name, { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Create hiring need', exact: true }).click();
-  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['create_requisition']);
-  expect(requests[0]).toMatchObject({ title: job.title, job_id: job.id, client_ids: [client.id] });
-});
+const PLATFORM = seed.opportunities.find((item) => item.title === 'Platform Engineer')!;
+const DATA_ENGINEER = seed.opportunities.find((item) => item.title === 'Data Engineer')!;
+const positionPage = (id: string, tab = '') => `${harness.url}hr/recruiting/positions/${id}${tab ? `/${tab}` : ''}?view=recruiting`;
 
-test('a hiring need opens as a page with its applications, and can be archived but not deleted once it has applications', async ({ page }, info) => {
+test('a position opens on its pipeline and edits its job post', async ({ page }) => {
   const { requests } = await mock(page);
-  const need = seed.opportunities.find((item) => item.title === 'Data Engineer')!;
   await page.goto(`${harness.url}?view=recruiting`);
   await page.getByRole('tab', { name: 'Hiring needs' }).click();
   await page.getByRole('link', { name: /Data Engineer/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/hr/recruiting/positions/${DATA_ENGINEER.id}(\\?|$)`));
   await expect(page.getByRole('heading', { name: 'Data Engineer', level: 1 })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Recruiting · Hiring needs' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Applications' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Recruiting · Positions' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Pipeline/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Job post' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Details' })).toBeVisible();
+  await expect(page.getByLabel('Recruitment stage board')).toBeVisible();
+  await page.getByRole('tab', { name: 'Job post' }).click();
+  await expect(page).toHaveURL(new RegExp(`/hr/recruiting/positions/${DATA_ENGINEER.id}/post(\\?|$)`));
+  await page.getByLabel('URL slug').fill('data-engineer-paris');
+  await page.getByLabel('Location').fill('Lyon, France');
+  await page.getByLabel('Job description').fill('Build the data platform.');
+  await page.getByLabel('LinkedIn application URL').fill('https://www.linkedin.com/jobs/view/42');
+  await page.getByRole('button', { name: 'Save job post' }).click();
+  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['save_position_post']);
+  expect(requests[0]).toMatchObject({
+    opportunity_id: DATA_ENGINEER.id, expected_version: DATA_ENGINEER.version, title: 'Data Engineer',
+    slug: 'data-engineer-paris', location: 'Lyon, France', description: 'Build the data platform.',
+    linkedin_url: 'https://www.linkedin.com/jobs/view/42', employment_type: 'Permanent (CDI)',
+  });
+});
+
+test('the website switch needs an open position with a post', async ({ page }) => {
+  const { snapshot, requests } = await mock(page);
+  snapshot.jobs[0].published = false;
+  await page.goto(positionPage(PLATFORM.id));
+  const website = page.getByRole('switch', { name: 'On the website' });
+  await expect(website).not.toBeChecked();
+  // The unstyled harness leaves the switch's transition running; use the keyboard as a person would.
+  await website.press('Space');
+  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['set_position_published']);
+  expect(requests[0]).toMatchObject({ opportunity_id: PLATFORM.id, expected_version: PLATFORM.version, published: true });
+  snapshot.opportunities.find((item) => item.id === DATA_ENGINEER.id)!.status = 'draft';
+  await page.goto(positionPage(DATA_ENGINEER.id));
+  await expect(page.getByRole('button', { name: 'Status: Draft' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'On the website' })).toBeDisabled();
+});
+
+test('closing a position from the status menu', async ({ page }) => {
+  const { requests } = await mock(page);
+  await page.goto(positionPage(DATA_ENGINEER.id));
+  await page.getByRole('button', { name: 'Status: Open' }).click();
+  // It has an application, so it cannot go back to draft.
+  await expect(page.getByRole('menuitemradio', { name: 'Draft' })).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('menuitemradio', { name: 'Closed' }).click();
+  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['set_position_status']);
+  expect(requests[0]).toMatchObject({ opportunity_id: DATA_ENGINEER.id, expected_version: DATA_ENGINEER.version, status: 'closed' });
+});
+
+test('creating a position as a draft', async ({ page }) => {
+  const { requests } = await mock(page);
+  const client = seed.clients[0];
+  await page.goto(`${harness.url}?view=recruiting`);
+  await page.getByRole('tab', { name: 'Hiring needs' }).click();
+  await page.getByRole('button', { name: 'New position' }).click();
+  // Creating a position is a page, not a popup.
+  await expect(page.getByRole('heading', { name: 'New position', level: 1 })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByLabel('Linked job post')).toHaveCount(0);
+  await page.getByLabel('Position title').fill('Support Engineer');
+  await page.getByLabel('Search Linked clients').fill('Test');
+  await page.getByRole('button', { name: client.name, exact: true }).click();
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['create_requisition']);
+  expect(requests[0]).toMatchObject({ status: 'draft', title: 'Support Engineer', client_ids: [client.id] });
+  expect(requests[0]).not.toHaveProperty('job_id');
+  await expect(page).toHaveURL(/\/hr\/recruiting\/positions\/[^/]+\/post(\?|$)/);
+  await expect(page.getByRole('heading', { name: 'Support Engineer', level: 1 })).toBeVisible();
+});
+
+test('the details form keeps every stored field and never links a post', async ({ page }) => {
+  const { requests } = await mock(page);
+  await page.goto(positionPage(PLATFORM.id, 'details'));
+  // The post names the position.
+  await expect(page.getByLabel('Position title')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['update_requisition']);
+  expect(requests[0]).toMatchObject({
+    opportunity_id: PLATFORM.id, expected_version: PLATFORM.version, title: 'Platform Engineer',
+    hiring_mode: PLATFORM.hiring_mode, client_ids: PLATFORM.client_ids, client_need: PLATFORM.client_need, target_tjm: null,
+  });
+  expect(requests[0]).not.toHaveProperty('job_id');
+});
+
+test('a filled position with active candidates asks to review them', async ({ page }) => {
+  const { snapshot } = await mock(page);
+  snapshot.opportunities.find((item) => item.id === PLATFORM.id)!.status = 'filled';
+  const application = snapshot.applications.find((item) => item.opportunity_id === PLATFORM.id)!;
+  Object.assign(application, { status: 'active', stage: 'offer' });
+  await page.goto(positionPage(PLATFORM.id, 'details'));
+  await expect(page.getByText('1 candidate is still in this pipeline')).toBeVisible();
+  await page.getByRole('link', { name: 'Review them' }).click();
+  await expect(page).toHaveURL(new RegExp(`/hr/recruiting/positions/${PLATFORM.id}(\\?|$)`));
+  await expect(page.getByRole('tab', { name: /^Pipeline/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a position with applications can be archived but not deleted', async ({ page }, info) => {
+  const { requests } = await mock(page);
+  await page.goto(positionPage(DATA_ENGINEER.id));
+  await expect(page.getByRole('heading', { name: 'Data Engineer', level: 1 })).toBeVisible();
   // Its only application is closed, so archiving is allowed; deleting would orphan it.
   await expect(page.getByRole('button', { name: 'Delete' })).toBeDisabled();
-  await page.screenshot({ path: info.outputPath('hiring-need.png'), fullPage: true });
+  await page.screenshot({ path: info.outputPath('position.png'), fullPage: true });
   await page.getByRole('button', { name: 'Archive' }).click();
   await expect.poll(() => requests.map((request) => request.kind)).toEqual(['archive_requisition']);
-  expect(requests[0]).toMatchObject({ opportunity_id: need.id, expected_version: need.version });
+  expect(requests[0]).toMatchObject({ opportunity_id: DATA_ENGINEER.id, expected_version: DATA_ENGINEER.version });
+});
+
+test('deleting a position without applications says its job post goes too', async ({ page }) => {
+  const { snapshot, requests } = await mock(page);
+  snapshot.applications = snapshot.applications.filter((item) => item.opportunity_id !== PLATFORM.id);
+  await page.goto(positionPage(PLATFORM.id));
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('The position and its job post are deleted for good.');
+  // Without the admin styles the dialog backdrop covers its own buttons; confirm with the keyboard.
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).press('Enter');
+  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['delete_requisition']);
+  expect(requests[0]).toMatchObject({ opportunity_id: PLATFORM.id, expected_version: PLATFORM.version });
+  await expect(page).toHaveURL(/\/hr\/recruiting\/positions(\?|$)/);
 });
 
 async function openSamEmployment(page: Page) {

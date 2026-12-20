@@ -179,6 +179,7 @@ export function Field({
   max,
   step,
   rows = 3,
+  maxLength = 5000,
   onChange
 }: {
   name: string;
@@ -195,6 +196,8 @@ export function Field({
   max?: number | string;
   step?: string;
   rows?: number;
+  /** Textarea character limit. */
+  maxLength?: number;
   onChange?: (value: string) => void;
 }) {
   const id = useId();
@@ -212,7 +215,7 @@ export function Field({
       {options.map(option => <NativeSelectOption key={option.value} value={option.value}>
         {option.label}
       </NativeSelectOption>)}
-    </NativeSelect> : type === 'textarea' ? <Textarea id={id} name={name} required={required} defaultValue={value ?? ''} rows={rows} maxLength={5000} aria-describedby={hintId} className={cn('resize-y', TEXTAREA_MIN[rows] ?? 'min-h-40')} /> : type === 'date' ? <DateField name={name} defaultValue={value == null ? '' : String(value)} required={required} min={typeof min === 'string' ? min : undefined} max={typeof max === 'string' ? max : undefined} aria-label={title} /> : <Input id={id} name={name} type={type} required={required} defaultValue={value ?? ''} min={min} max={max} step={step} maxLength={type === 'text' ? 300 : undefined} aria-describedby={hintId} />}
+    </NativeSelect> : type === 'textarea' ? <Textarea id={id} name={name} required={required} defaultValue={value ?? ''} rows={rows} maxLength={maxLength} aria-describedby={hintId} className={cn('resize-y', TEXTAREA_MIN[rows] ?? 'min-h-40')} /> : type === 'date' ? <DateField name={name} defaultValue={value == null ? '' : String(value)} required={required} min={typeof min === 'string' ? min : undefined} max={typeof max === 'string' ? max : undefined} aria-label={title} /> : <Input id={id} name={name} type={type} required={required} defaultValue={value ?? ''} min={min} max={max} step={step} maxLength={type === 'text' ? 300 : undefined} aria-describedby={hintId} />}
     {hint && <FieldDescription id={hintId} className="text-xs">
       {hint}
     </FieldDescription>}

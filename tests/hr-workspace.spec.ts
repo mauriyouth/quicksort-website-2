@@ -341,6 +341,8 @@ test('a position opens on its pipeline and edits its job post', async ({ page })
   await expect(page).toHaveURL(new RegExp(`/hr/recruiting/positions/${DATA_ENGINEER.id}/post(\\?|$)`));
   await page.getByLabel('URL slug').fill('data-engineer-paris');
   await page.getByLabel('Location').fill('Lyon, France');
+  // Long posts fit: the description takes as much as the old Job posts screen did.
+  await expect(page.getByLabel('Job description')).toHaveAttribute('maxlength', '20000');
   await page.getByLabel('Job description').fill('Build the data platform.');
   await page.getByLabel('LinkedIn application URL').fill('https://www.linkedin.com/jobs/view/42');
   await page.getByRole('button', { name: 'Save job post' }).click();

@@ -117,7 +117,7 @@ function JobPostForm({ opportunity, job, context: { run, busy } }: { opportunity
     <Field name="location" label={t('Location')} value={job?.location ?? 'Paris, France'} required />
     <Field name="employment_type" label={t('Contract type')} value={job?.employment_type ?? 'Permanent (CDI)'} options={CONTRACT_TYPES} required />
     <Field name="linkedin_url" label={t('LinkedIn application URL')} type="url" value={job?.linkedin_url} required />
-    <Field name="description" label={t('Job description')} type="textarea" rows={8} value={job?.description} required />
+    <Field name="description" label={t('Job description')} type="textarea" rows={8} maxLength={20000} value={job?.description} required />
   </Form>;
 }
 

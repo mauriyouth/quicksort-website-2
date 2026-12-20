@@ -336,7 +336,8 @@ test('a position opens on its pipeline and edits its job post', async ({ page })
   await expect(page.getByRole('tab', { name: /^Pipeline/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tab', { name: 'Job post' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Details' })).toBeVisible();
-  await expect(page.getByLabel('Recruitment stage board')).toBeVisible();
+  // Its only application is closed: the empty pipeline points to Add candidate.
+  await expect(page.getByText(/No candidates in this pipeline yet\. Use “Add candidate”/)).toBeVisible();
   await page.getByRole('tab', { name: 'Job post' }).click();
   await expect(page).toHaveURL(new RegExp(`/hr/recruiting/positions/${DATA_ENGINEER.id}/post(\\?|$)`));
   await page.getByLabel('URL slug').fill('data-engineer-paris');
@@ -451,6 +452,60 @@ test('deleting a position without applications says its job post goes too', asyn
   await expect.poll(() => requests.map((request) => request.kind)).toEqual(['delete_requisition']);
   expect(requests[0]).toMatchObject({ opportunity_id: PLATFORM.id, expected_version: PLATFORM.version });
   await expect(page).toHaveURL(/\/hr\/recruiting\/positions(\?|$)/);
+});
+
+const IDEMPOTENT = '318930f1-e4e3-4068-b41f-f71679d7a920';
+/** Puts the never-employed person in Data Engineer's pipeline. */
+function inDataEngineer(snapshot: Awaited<ReturnType<typeof mock>>['snapshot']) {
+  snapshot.applications.push({ ...snapshot.applications[0], id: '00000000-0000-4000-8000-000000000081', person_id: IDEMPOTENT, opportunity_id: DATA_ENGINEER.id, status: 'active', stage: 'screening', version: 1 });
+}
+async function openAddCandidate(page: Page, positionId: string) {
+  await page.goto(positionPage(positionId));
+  await page.getByRole('button', { name: 'Add candidate' }).click();
+  return page.getByRole('dialog');
+}
+
+test('adding a candidate from a position', async ({ page }) => {
+  const { requests } = await mock(page);
+  const dialog = await openAddCandidate(page, PLATFORM.id);
+  // Current employees are not candidates.
+  await expect(dialog.getByRole('radio', { name: /Sam Rivera/ })).toHaveCount(0);
+  await dialog.getByLabel('Search by name, headline, skill or location').fill('idempotent');
+  await expect(dialog.getByRole('radio')).toHaveCount(1);
+  // Without the admin styles the dialog backdrop covers its content; use the keyboard.
+  await dialog.getByRole('radio', { name: /Idempotent Person/ }).press('Space');
+  await expect(dialog.getByRole('radio', { name: /Idempotent Person/ })).toBeChecked();
+  await dialog.getByLabel('Source').selectOption('referral');
+  await dialog.getByRole('button', { name: 'Add to the pipeline' }).press('Enter');
+  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['create_application']);
+  expect(requests[0]).toMatchObject({ person_id: IDEMPOTENT, opportunity_id: PLATFORM.id, source: 'referral' });
+});
+
+test('a person already in this pipeline cannot be added twice', async ({ page }) => {
+  const { snapshot } = await mock(page);
+  inDataEngineer(snapshot);
+  let dialog = await openAddCandidate(page, DATA_ENGINEER.id);
+  await expect(dialog.getByRole('radio', { name: /Idempotent Person/ })).toBeDisabled();
+  await expect(dialog.getByText('Already in this pipeline')).toBeVisible();
+  // Another position takes them, and says where they already are.
+  dialog = await openAddCandidate(page, PLATFORM.id);
+  await expect(dialog.getByRole('radio', { name: /Idempotent Person/ })).toBeEnabled();
+  await expect(dialog.getByText('In process: Data Engineer')).toBeVisible();
+});
+
+test('the talent pool can show people in another process', async ({ page }) => {
+  const { snapshot } = await mock(page);
+  inDataEngineer(snapshot);
+  await page.goto(`${harness.url}?view=recruiting`);
+  await page.getByRole('tab', { name: /Talent pool/ }).click();
+  const filter = page.getByRole('checkbox', { name: 'Not in a process' });
+  await expect(filter).toBeChecked();
+  await expect(page.getByRole('button', { name: /Idempotent Person/ })).toHaveCount(0);
+  await filter.click();
+  await expect(page.getByRole('button', { name: /Idempotent Person/ })).toBeVisible();
+  // Adding them offers the open positions they are not in yet.
+  await page.getByRole('button', { name: 'Add to a position' }).click();
+  await expect(page.getByRole('dialog').getByLabel('Position').locator('option')).toHaveText(['Platform Engineer']);
 });
 
 async function openSamEmployment(page: Page) {

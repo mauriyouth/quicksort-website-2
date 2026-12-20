@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,10 +34,11 @@ import {
 import { slugify } from '@quicksort/hr-db/validation';
 import { t, tn } from '@quicksort/i18n';
 import { cn } from 'cn';
+import { AddCandidate } from './AddCandidate';
 import { ApplicationBoard, type PageContext } from './ApplicationBoard';
 import type { CommandResult, JobPost, Opportunity, PositionStatus } from './domain';
 import { personName } from './PersonWorkspace';
-import { CONTRACT_TYPES, POSITIONS_LIST, positionStatusLabel, positionUrl, type PositionTab } from './positions';
+import { CONTRACT_TYPES, POSITIONS_LIST, canAddCandidates, positionStatusLabel, positionUrl, type PositionTab } from './positions';
 import { Empty, Field, Form, PersonLink, SearchMultiField, Section, Tag, ViewTabs, date, label, nullable, text } from './ui';
 
 /** The position page tabs, in order. A new tab is one more entry (and its panel below). */
@@ -138,6 +139,7 @@ export function PositionPage({
 }) {
   const navigate = useNavigate();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [adding, setAdding] = useState(false);
   const { workspace, run, busy, open } = context;
   if (positionId === 'new') return <div className="flex min-w-0 flex-col gap-6">
     <header className="flex flex-col gap-4 border-b border-border pb-5">
@@ -176,6 +178,9 @@ export function PositionPage({
   const published = !!job?.published;
   // Why the post cannot go on the website (taking it off is always allowed).
   const offReason = archived ? t('Restore the position first.') : opportunity.status !== 'open' ? t('Only an open position can be on the website.') : !job ? t('Write the job post first.') : '';
+  // Why no candidate can be added (the database takes applications on open positions only).
+  const addReason = archived ? t('Restore the position first.') : !canAddCandidates(opportunity) ? t('Only an open position takes new candidates.') : '';
+  const addButton = <Button variant="pivot" disabled={busy || !!addReason} onClick={() => setAdding(true)}><Plus aria-hidden="true" /> {t('Add candidate')}</Button>;
   const website = <span className="inline-flex items-center gap-2 text-[13px]">
     <Switch size="sm" aria-label={t('On the website')} checked={published} disabled={busy || (!published && !!offReason)} onCheckedChange={value => setPublished(value === true)} />
     <span aria-hidden="true" className={cn(!published && 'text-muted-foreground')}>{t('On the website')}</span>
@@ -218,6 +223,10 @@ export function PositionPage({
         </div>
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex flex-wrap gap-2">
+            {addReason ? <Tooltip>
+              <TooltipTrigger render={<span tabIndex={0} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" />}>{addButton}</TooltipTrigger>
+              <TooltipContent>{addReason}</TooltipContent>
+            </Tooltip> : addButton}
             {archived ? <Button variant="outline" disabled={busy} onClick={restore}><ArchiveRestore aria-hidden="true" /> {t('Restore')}</Button> : <Button variant="outline" disabled={busy || archiveBlocked} onClick={archive}><Archive aria-hidden="true" /> {t('Archive')}</Button>}
             <Button variant="destructive" disabled={busy || deleteBlocked} onClick={() => setConfirmDelete(true)}><Trash2 aria-hidden="true" /> {t('Delete')}</Button>
           </div>
@@ -243,6 +252,7 @@ export function PositionPage({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+    {adding && <AddCandidate context={context} positionId={opportunity.id} close={() => setAdding(false)} />}
     {archived && <p className="m-0 rounded-lg border border-border bg-muted/50 px-4 py-3 text-[13px] text-muted-foreground">{t('Archived on {date}. It is hidden from the recruiting board, off the website and takes no new candidates. Restore it to edit it.', { date: date(opportunity.archived_at) })}</p>}
     {opportunity.status === 'filled' && active.length > 0 && <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted/50 px-4 py-3 text-[13px]">
       {tn(active.length, '{count} candidate is still in this pipeline', '{count} candidates are still in this pipeline')}
@@ -250,7 +260,9 @@ export function PositionPage({
     </p>}
     <ViewTabs label={t('Position views')} value={tab} onChange={value => navigate(positionUrl(opportunity.id, value as PositionTab))} items={POSITION_TABS.map(item => item.value === 'pipeline' ? { ...item, count: active.length } : item)} />
     {tab === 'pipeline' && <>
-      <ApplicationBoard context={context} applications={applications} showPositionFilter={false} />
+      {active.length ? <ApplicationBoard context={context} applications={applications} showPositionFilter={false} /> : <Empty>
+        {addReason ? `${t('No candidates in this pipeline.')} ${addReason}` : t('No candidates in this pipeline yet. Use “Add candidate” to add someone you know or a new CV.')}
+      </Empty>}
       {past.length > 0 && <Section title={t('Past candidates')}>
         <Card className="py-0">
           <Table>

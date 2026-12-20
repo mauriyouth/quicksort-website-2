@@ -754,13 +754,15 @@ export const withParam = (key: string, value: string) => {
 export function SearchBox({
   value,
   change,
-  placeholder = t('Search people, skills or roles')
+  placeholder = t('Search people, skills or roles'),
+  className
 }: {
   value: string;
   change: (value: string) => void;
   placeholder?: string;
+  className?: string;
 }) {
-  return <InputGroup className="w-full sm:w-72">
+  return <InputGroup className={cn('w-full sm:w-72', className)}>
     <InputGroupAddon>
       <Search aria-hidden="true" />
     </InputGroupAddon>

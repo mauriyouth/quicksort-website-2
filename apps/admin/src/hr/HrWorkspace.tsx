@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useSession } from '@clerk/react';
 import { CalendarDays, Plus, RefreshCw, Users, MapPin, ArrowUpRight, ArrowLeft } from 'lucide-react';
 import { db, errorMessage } from '@quicksort/hr-db';
 import { cn } from 'cn';
@@ -32,13 +31,13 @@ import { Dialog, Empty, Field, Form, PersonLink, SearchBox, SearchMultiField, Se
 import { PageAlerts, PageHeading } from '../ui';
 import { DateField } from '../DateField';
 import { Intake } from './Intake';
+import { AddCandidate } from './AddCandidate';
 import { CraScreen } from '../cra/CraScreen';
 import { loadMonth } from '../cra/data';
 import { balanceFor, fmtDays, useLeaveBalances } from '../cra/balances';
 import { accruesLeave, monthDays } from '../cra/domain';
 import './workspace.css';
 import { DocumentAlertsQueue } from '../documents/DocumentAlerts';
-import { copyCv } from './recruitmentCv';
 import { PersonPhoto } from '../documents/PersonPhoto';
 import { PaidLeaveAdjust } from './PaidLeaveAdjust';
 import { ApplicationBoard, type OpenPerson, type PageContext } from './ApplicationBoard';
@@ -852,28 +851,35 @@ function Recruiting({
   </>;
 }
 /**
- * People Quicksort knows but who are neither candidates nor staff: added
- * without an application, or whose applications were all rejected or
- * withdrawn. Never employed — alumni stay under People.
+ * People Quicksort knows who were never employed: candidates in a process,
+ * people added without an application, and those whose applications were all
+ * rejected or withdrawn. Alumni stay under People.
  */
 function talentPool(workspace: Workspace) {
   const employed = new Set(workspace.employees.map(employee => employee.person_id));
-  const applying = new Set(workspace.applications.filter(application => application.status === 'active').map(application => application.person_id));
-  return workspace.people.filter(person => !employed.has(person.id) && !applying.has(person.id));
+  return workspace.people.filter(person => !employed.has(person.id));
 }
 function TalentPool({ context }: { context: PageContext }) {
   const { workspace, open } = context;
   const [query, setQuery] = useState(() => getParam('tq'));
+  const [idleOnly, setIdleOnly] = useState(true);
   const [adding, setAdding] = useState<Person | null>(null);
   const navigate = useNavigate();
   const needle = query.trim().toLowerCase();
-  const people = talentPool(workspace).filter(person => !needle || `${person.full_name} ${person.headline} ${person.skills} ${person.location}`.toLowerCase().includes(needle)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const applying = new Set(workspace.applications.filter(application => application.status === 'active').map(application => application.person_id));
+  const people = talentPool(workspace).filter(person => (!idleOnly || !applying.has(person.id)) && (!needle || `${person.full_name} ${person.headline} ${person.skills} ${person.location}`.toLowerCase().includes(needle))).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const lastApplication = (person: Person) => workspace.applications.filter(application => application.person_id === person.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  return <Section title={t('Talent pool')} detail={t('People you know who have no open application and were never employed: added without a position, or rejected or withdrawn earlier.')}>
-    <SearchBox value={query} change={value => {
-      setQuery(value);
-      navigate(withParam('tq', value), { replace: true });
-    }} placeholder={t('Search by name, headline, skill or location')} />
+  return <Section title={t('Talent pool')} detail={t('Everyone you know who was never employed: people added without a position, candidates in a process, and those rejected or withdrawn earlier.')}>
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+      <SearchBox value={query} change={value => {
+        setQuery(value);
+        navigate(withParam('tq', value), { replace: true });
+      }} placeholder={t('Search by name, headline, skill or location')} />
+      <UiField orientation="horizontal" className="w-auto gap-2">
+        <Checkbox id="talent-idle" checked={idleOnly} onCheckedChange={value => setIdleOnly(value === true)} />
+        <FieldLabel htmlFor="talent-idle" className="font-normal">{t('Not in a process')}</FieldLabel>
+      </UiField>
+    </div>
     {people.length ? <Card className="py-0">
       <Table>
         <TableHeader>
@@ -904,83 +910,15 @@ function TalentPool({ context }: { context: PageContext }) {
               </TableCell>
               <TableCell className="num text-[13px] text-muted-foreground">{date(person.updated_at)}</TableCell>
               <TableCell className="text-right">
-                <Button variant="outline" size="sm" onClick={() => setAdding(person)}>{t('Add to a hiring need')}</Button>
+                <Button variant="outline" size="sm" onClick={() => setAdding(person)}>{t('Add to a position')}</Button>
               </TableCell>
             </TableRow>;
           })}
         </TableBody>
       </Table>
-    </Card> : <Empty>{needle ? t('Nobody in the talent pool matches this search.') : t('The talent pool is empty. People added without a position, and candidates who were rejected or withdrew, appear here.')}</Empty>}
-    {adding && <AddToHiringNeed person={adding} context={context} close={() => setAdding(null)} />}
+    </Card> : <Empty>{needle ? t('Nobody in the talent pool matches this search.') : idleOnly ? t('Nobody in the talent pool is free right now. Untick “Not in a process” to see candidates in a process.') : t('The talent pool is empty. People added without a position, and candidates who were rejected or withdrew, appear here.')}</Empty>}
+    {adding && <AddCandidate personId={adding.id} context={context} close={() => setAdding(null)} />}
   </Section>;
-}
-function AddToHiringNeed({ person, context, close }: { person: Person; context: PageContext; close: () => void }) {
-  const { workspace, run, busy, open } = context;
-  const { session } = useSession();
-  // A person can't hold two active applications for the same need.
-  const taken = new Set(workspace.applications.filter(application => application.person_id === person.id && application.status === 'active').map(application => application.opportunity_id));
-  const needs = workspace.opportunities.filter(opportunity => ['approved', 'published'].includes(opportunity.status) && !opportunity.archived_at && !taken.has(opportunity.id));
-  const [needId, setNeedId] = useState(needs[0]?.id ?? '');
-  const [source, setSource] = useState('rediscovery');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [warning, setWarning] = useState<{ applicationId: string; text: string } | null>(null);
-  async function add() {
-    const need = needs.find(opportunity => opportunity.id === needId);
-    if (!need) return;
-    setSaving(true);
-    setError('');
-    try {
-      const result = await run({ kind: 'create_application', person_id: person.id, opportunity_id: need.id, source }, t('{name} added to "{title}".', { name: person.full_name, title: need.title }));
-      const applicationId = result?.application_id ?? '';
-      // Best-effort: copy the person's filed CV into <year>/<position> on Drive.
-      const copied = await copyCv(() => session?.getToken({ template: 'supabase' }) ?? Promise.resolve(null), { personId: person.id, personName: person.full_name, position: { title: need.title, openedAt: need.created_at } });
-      if (copied) setWarning({ applicationId, text: copied });
-      else {
-        close();
-        open(person.id, applicationId || undefined);
-      }
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setSaving(false);
-    }
-  }
-  return <Dialog title={t('Add {name} to a hiring need', { name: person.full_name })} close={close}>
-    <div className="flex flex-col gap-4 p-5 sm:p-6">
-      {warning ? <>
-        <p role="status" className="m-0 text-sm">{t('The application was created. {warning}', { warning: warning.text })}</p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={close}>{t('Close')}</Button>
-          <Button onClick={() => {
-            close();
-            open(person.id, warning.applicationId || undefined);
-          }}>{t('Open the application')}</Button>
-        </div>
-      </> : needs.length ? <>
-        <UiField className="gap-1.5">
-          <FieldLabel htmlFor="talent-need">{t('Hiring need')}</FieldLabel>
-          <NativeSelect id="talent-need" className="w-full" value={needId} onChange={event => setNeedId(event.target.value)}>
-            {needs.map(opportunity => <NativeSelectOption key={opportunity.id} value={opportunity.id}>{opportunity.title}</NativeSelectOption>)}
-          </NativeSelect>
-        </UiField>
-        <UiField className="gap-1.5">
-          <FieldLabel htmlFor="talent-source">{t('Source')}</FieldLabel>
-          <NativeSelect id="talent-source" className="w-full" value={source} onChange={event => setSource(event.target.value)}>
-            {['rediscovery', 'referral', 'linkedin', 'career_site', 'job_board', 'spontaneous', 'other'].map(value => <NativeSelectOption key={value} value={value}>{label(value)}</NativeSelectOption>)}
-          </NativeSelect>
-        </UiField>
-        {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" disabled={saving} onClick={close}>{t('Cancel')}</Button>
-          <Button disabled={saving || busy || !needId} onClick={() => void add()}>{saving ? t('Adding…') : t('Create application')}</Button>
-        </div>
-      </> : <>
-        <Empty>{t('No approved or published hiring need is open for this person. Create one under Hiring needs first.')}</Empty>
-        <div className="flex justify-end"><Button variant="outline" onClick={close}>{t('Close')}</Button></div>
-      </>}
-    </div>
-  </Dialog>;
 }
 function Requisitions({
   context

@@ -48,7 +48,12 @@ export function AddCandidate({
   const [error, setError] = useState('');
   const [warning, setWarning] = useState<{ personId: string; applicationId: string; text: string } | null>(null);
 
-  const person = fixedPerson ?? workspace.people.find(item => item.id === pickedPerson);
+  const needle = query.trim().toLowerCase();
+  const people = workspace.people
+    .filter(item => !employed.has(item.id) && (!needle || `${item.full_name} ${item.headline} ${item.skills} ${item.location}`.toLowerCase().includes(needle)))
+    .sort((a, b) => a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' }));
+  // Only a pick the search still shows can be added.
+  const person = fixedPerson ?? people.find(item => item.id === pickedPerson);
   const target = position ?? positions.find(item => item.id === pickedPosition);
   async function add(person: Person, target: Opportunity) {
     setSaving(true);
@@ -121,10 +126,6 @@ export function AddCandidate({
     </>}
   </Dialog>;
 
-  const needle = query.trim().toLowerCase();
-  const people = workspace.people
-    .filter(item => !employed.has(item.id) && (!needle || `${item.full_name} ${item.headline} ${item.skills} ${item.location}`.toLowerCase().includes(needle)))
-    .sort((a, b) => a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' }));
   return <Dialog title={title} close={close}>
     <div className="flex flex-col gap-3">
       <SearchBox className="sm:w-full" value={query} change={setQuery} placeholder={t('Search by name, headline, skill or location')} />

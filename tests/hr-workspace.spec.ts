@@ -362,6 +362,7 @@ test('a position opens on its pipeline and edits its job post', async ({ page })
   await expect(page.getByText(/No candidates in this pipeline yet\. Use “Add candidate”/)).toBeVisible();
   await page.getByRole('tab', { name: 'Job post' }).click();
   await expect(page).toHaveURL(new RegExp(`/hr/recruiting/positions/${DATA_ENGINEER.id}/post(\\?|$)`));
+  await expect(page.getByLabel('Job title')).toHaveAttribute('maxlength', '200');
   await page.getByLabel('URL slug').fill('data-engineer-paris');
   await page.getByLabel('Location').fill('Lyon, France');
   // Long posts fit: the description takes as much as the old Job posts screen did.
@@ -391,6 +392,36 @@ test('the website switch needs an open position with a post', async ({ page }) =
   await page.goto(positionPage(DATA_ENGINEER.id));
   await expect(page.getByRole('button', { name: 'Status: Draft' })).toBeVisible();
   await expect(page.getByRole('switch', { name: 'On the website' })).toBeDisabled();
+});
+
+test('unsaved job post edits lock the website switch and the status until saved', async ({ page }) => {
+  const { requests } = await mock(page);
+  await page.goto(positionPage(PLATFORM.id, 'post'));
+  const website = page.getByRole('switch', { name: 'On the website' });
+  const status = page.getByRole('button', { name: 'Status: Open' });
+  await expect(website).toBeEnabled();
+  await expect(status).toBeEnabled();
+  // A reload after a status or website change would replace the text being written.
+  await page.getByLabel('Job description').fill('Run the platform the whole team builds on.');
+  await expect(website).toBeDisabled();
+  await expect(status).toBeDisabled();
+  await page.getByLabel('LinkedIn application URL').fill('https://www.linkedin.com/jobs/view/7');
+  await page.getByRole('button', { name: 'Save job post' }).click();
+  await expect.poll(() => requests.map((request) => request.kind)).toEqual(['save_position_post']);
+  await expect(website).toBeEnabled();
+  await expect(status).toBeEnabled();
+});
+
+test('discarding unsaved details unlocks the website switch', async ({ page }) => {
+  const { requests } = await mock(page);
+  await page.goto(positionPage(PLATFORM.id, 'details'));
+  const website = page.getByRole('switch', { name: 'On the website' });
+  await page.getByLabel('Client need').fill('Something else');
+  await expect(website).toBeDisabled();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByLabel('Client need')).toHaveValue(PLATFORM.client_need);
+  await expect(website).toBeEnabled();
+  expect(requests).toEqual([]);
 });
 
 test('closing a position from the status menu', async ({ page }) => {
@@ -439,6 +470,15 @@ test('the details form keeps every stored field and never links a post', async (
   expect(requests[0]).not.toHaveProperty('job_id');
 });
 
+test('closing a position with active candidates asks to review them', async ({ page }) => {
+  const { snapshot } = await mock(page);
+  snapshot.opportunities.find((item) => item.id === PLATFORM.id)!.status = 'closed';
+  const application = snapshot.applications.find((item) => item.opportunity_id === PLATFORM.id)!;
+  Object.assign(application, { status: 'active', stage: 'offer' });
+  await page.goto(positionPage(PLATFORM.id, 'post'));
+  await expect(page.getByText('1 candidate is still in this pipeline')).toBeVisible();
+});
+
 test('a filled position with active candidates asks to review them', async ({ page }) => {
   const { snapshot } = await mock(page);
   snapshot.opportunities.find((item) => item.id === PLATFORM.id)!.status = 'filled';
@@ -481,6 +521,11 @@ const IDEMPOTENT = '318930f1-e4e3-4068-b41f-f71679d7a920';
 function inDataEngineer(snapshot: Awaited<ReturnType<typeof mock>>['snapshot']) {
   snapshot.applications.push({ ...snapshot.applications[0], id: '00000000-0000-4000-8000-000000000081', person_id: IDEMPOTENT, opportunity_id: DATA_ENGINEER.id, status: 'active', stage: 'screening', version: 1 });
 }
+/** Adds a second never-employed person, Alex Martin. */
+function withAlex(snapshot: Awaited<ReturnType<typeof mock>>['snapshot']) {
+  const idempotent = snapshot.people.find((item) => item.id === IDEMPOTENT)!;
+  snapshot.people.push({ ...idempotent, id: '00000000-0000-4000-8000-000000000082', full_name: 'Alex Martin', email: 'alex.martin@example.invalid', headline: 'Site reliability engineer' });
+}
 async function openAddCandidate(page: Page, positionId: string) {
   await page.goto(positionPage(positionId));
   await page.getByRole('button', { name: 'Add candidate' }).click();
@@ -503,6 +548,25 @@ test('adding a candidate from a position', async ({ page }) => {
   expect(requests[0]).toMatchObject({ person_id: IDEMPOTENT, opportunity_id: PLATFORM.id, source: 'referral' });
 });
 
+test('a picked person hidden by the search cannot be added', async ({ page }) => {
+  const { snapshot, requests } = await mock(page);
+  withAlex(snapshot);
+  const dialog = await openAddCandidate(page, PLATFORM.id);
+  const add = dialog.getByRole('button', { name: 'Add to the pipeline' });
+  await dialog.getByLabel('Search by name, headline, skill or location').fill('idempotent');
+  await dialog.getByRole('radio', { name: /Idempotent Person/ }).press('Space');
+  await expect(add).toBeEnabled();
+  // Searching someone else hides the pick: adding must not take the hidden person.
+  await dialog.getByLabel('Search by name, headline, skill or location').fill('alex');
+  await expect(dialog.getByRole('radio', { name: /Alex Martin/ })).toHaveCount(1);
+  await expect(dialog.getByRole('radio', { name: /Idempotent Person/ })).toHaveCount(0);
+  await expect(add).toBeDisabled();
+  // Clearing the search shows the pick again.
+  await dialog.getByLabel('Search by name, headline, skill or location').fill('');
+  await expect(add).toBeEnabled();
+  expect(requests).toEqual([]);
+});
+
 test('a person already in this pipeline cannot be added twice', async ({ page }) => {
   const { snapshot } = await mock(page);
   inDataEngineer(snapshot);
@@ -518,15 +582,22 @@ test('a person already in this pipeline cannot be added twice', async ({ page })
 test('the talent pool can show people in another process', async ({ page }) => {
   const { snapshot } = await mock(page);
   inDataEngineer(snapshot);
+  withAlex(snapshot);
   await page.goto(`${harness.url}?view=recruiting`);
   await page.getByRole('tab', { name: /Talent pool/ }).click();
   const filter = page.getByRole('checkbox', { name: 'Not in a process' });
   await expect(filter).toBeChecked();
+  // The tab counts what its default view lists.
+  const employed = new Set(snapshot.employees.map((item) => item.person_id));
+  const applying = new Set(snapshot.applications.filter((item) => item.status === 'active').map((item) => item.person_id));
+  const idle = snapshot.people.filter((item) => !employed.has(item.id) && !applying.has(item.id)).length;
+  expect(idle).toBe(1);
+  await expect(page.getByRole('tab', { name: /Talent pool/ }).locator('.num')).toHaveText(String(idle));
   await expect(page.getByRole('button', { name: /Idempotent Person/ })).toHaveCount(0);
   await filter.click();
   await expect(page.getByRole('button', { name: /Idempotent Person/ })).toBeVisible();
   // Adding them offers the open positions they are not in yet.
-  await page.getByRole('button', { name: 'Add to a position' }).click();
+  await page.getByRole('row', { name: /Idempotent Person/ }).getByRole('button', { name: 'Add to a position' }).click();
   await expect(page.getByRole('dialog').getByLabel('Position').locator('option')).toHaveText(['Platform Engineer']);
 });
 

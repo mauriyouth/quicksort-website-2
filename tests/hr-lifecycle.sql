@@ -347,27 +347,29 @@ begin
  perform pg_temp.assert_true((select o.status='filled' and not j.published from public.opportunities o join public.jobs j on j.id=o.job_id where o.id=draft_req),'Marking a position filled takes its post off the website');
  perform pg_temp.must_fail(jsonb_build_object('kind','save_position_post','opportunity_id',req,'expected_version',7)||post||'{"title":null}','needs a title');
  perform pg_temp.must_fail(jsonb_build_object('kind','save_position_post','opportunity_id',req,'expected_version',7)||post||'{"linkedin_url":null}','HTTPS linkedin.com');
- perform pg_temp.must_fail(jsonb_build_object('kind','update_requisition','opportunity_id',draft_req,'expected_version',7,'title','Future Engineer','hiring_mode','sur_mission','job_id',job),'already belongs to another position');
- perform pg_temp.must_fail(jsonb_build_object('kind','create_requisition','title','Copycat','hiring_mode','sur_mission','job_id',job),'already belongs to another position');
+ perform pg_temp.must_fail(jsonb_build_object('kind','save_position_post','opportunity_id',req,'expected_version',7)||post||jsonb_build_object('title',repeat('x',201)),'job title can be at most 200 characters');
+ perform pg_temp.must_fail(jsonb_build_object('kind','save_position_post','opportunity_id',req,'expected_version',7)||post||'{"slug":"Backend Engineer!"}','lowercase letters, numbers and hyphens');
+ perform pg_temp.must_fail(jsonb_build_object('kind','save_position_post','opportunity_id',req,'expected_version',7)||post||'{"slug":"backend--engineer"}','lowercase letters, numbers and hyphens');
+ -- Posts link only through save_position_post: the details commands take no job_id.
+ perform pg_temp.must_fail(jsonb_build_object('kind','update_requisition','opportunity_id',draft_req,'expected_version',7,'title','Future Engineer','hiring_mode','sur_mission','job_id',job),'Unexpected fields');
+ perform pg_temp.must_fail(jsonb_build_object('kind','create_requisition','title','Copycat','hiring_mode','sur_mission','job_id',job),'Unexpected fields');
  perform pg_temp.must_fail(jsonb_build_object('kind','publish_requisition','opportunity_id',req,'expected_version',7,'job_id',job),'Unknown HR command');
 end;
 $$;
 
--- A hiring need links to a job post and to one or several clients.
+-- A hiring need links to one or several clients.
 select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
 do $$
-declare first_client uuid; second_client uuid; job uuid; result jsonb; req uuid; req_version integer;
+declare first_client uuid; second_client uuid; result jsonb; req uuid; req_version integer;
 begin
  insert into public.sales_clients(name) values('Hiring client A') returning id into first_client;
  insert into public.sales_clients(name) values('Hiring client B') returning id into second_client;
- insert into public.jobs(slug,title,location,description,linkedin_url) values('qa-engineer','QA Engineer','Lyon','Automate quality gates.','https://www.linkedin.com/jobs/view/456') returning id into job;
- result:=pg_temp.command(jsonb_build_object('kind','create_requisition','title','QA Engineer','hiring_mode','sur_mission','job_id',job,'client_ids',jsonb_build_array(first_client,second_client)));
+ result:=pg_temp.command(jsonb_build_object('kind','create_requisition','title','QA Engineer','hiring_mode','sur_mission','client_ids',jsonb_build_array(first_client,second_client)));
  req:=(result->>'opportunity_id')::uuid;
  perform pg_temp.must_fail('{"kind":"create_requisition","title":"Bench Hire","hiring_mode":"sur_profil"}','Profile hiring justification');
  perform pg_temp.must_fail(jsonb_build_object('kind','approve_requisition','opportunity_id',req,'expected_version',1,'rationale','Legacy approval step'),'Unknown HR command');
  perform pg_temp.assert_true((select status from public.opportunities where id=req)='open','A position is open at creation');
  perform pg_temp.assert_true((select client_ids from public.opportunities where id=req)=array(select v from unnest(array[first_client,second_client]) u(v) order by v),'Creating a hiring need links several clients');
- perform pg_temp.assert_true((select job_id from public.opportunities where id=req)=job,'Creating a hiring need links its job post');
  req_version:=(select version from public.opportunities where id=req);
  perform pg_temp.must_fail(jsonb_build_object('kind','update_requisition','opportunity_id',req,'expected_version',req_version,'title','QA Engineer','hiring_mode','sur_mission','client_ids',jsonb_build_array(gen_random_uuid())),'Unknown client');
  perform pg_temp.command(jsonb_build_object('kind','update_requisition','opportunity_id',req,'expected_version',req_version,'title','QA Engineer','hiring_mode','sur_mission','client_ids',jsonb_build_array(second_client)));

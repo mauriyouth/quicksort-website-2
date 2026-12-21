@@ -770,7 +770,8 @@ function Recruiting({
     }, {
       value: 'talent',
       title: t('Talent pool'),
-      count: talentPool(workspace).length
+      // Matches the default view, which shows people not in a process.
+      count: idleTalent(workspace).length
     }]} />
     {tab === 'board' && <ApplicationBoard context={context} applications={workspace.applications} showPositionFilter />}
     {tab === 'positions' && <Positions context={context} />}
@@ -867,6 +868,11 @@ function talentPool(workspace: Workspace) {
   const employed = new Set(workspace.employees.map(employee => employee.person_id));
   return workspace.people.filter(person => !employed.has(person.id));
 }
+/** The talent pool's default view: people not in a process (no active application). */
+function idleTalent(workspace: Workspace) {
+  const applying = new Set(workspace.applications.filter(application => application.status === 'active').map(application => application.person_id));
+  return talentPool(workspace).filter(person => !applying.has(person.id));
+}
 function TalentPool({ context }: { context: PageContext }) {
   const { workspace, open } = context;
   const [query, setQuery] = useState(() => getParam('tq'));
@@ -874,8 +880,7 @@ function TalentPool({ context }: { context: PageContext }) {
   const [adding, setAdding] = useState<Person | null>(null);
   const navigate = useNavigate();
   const needle = query.trim().toLowerCase();
-  const applying = new Set(workspace.applications.filter(application => application.status === 'active').map(application => application.person_id));
-  const people = talentPool(workspace).filter(person => (!idleOnly || !applying.has(person.id)) && (!needle || `${person.full_name} ${person.headline} ${person.skills} ${person.location}`.toLowerCase().includes(needle))).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const people = (idleOnly ? idleTalent(workspace) : talentPool(workspace)).filter(person => (!needle || `${person.full_name} ${person.headline} ${person.skills} ${person.location}`.toLowerCase().includes(needle))).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const lastApplication = (person: Person) => workspace.applications.filter(application => application.person_id === person.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   return <Section title={t('Talent pool')} detail={t('Everyone you know who was never employed: people added without a position, candidates in a process, and those rejected or withdrawn earlier.')}>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-3">

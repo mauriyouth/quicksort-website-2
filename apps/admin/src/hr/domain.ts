@@ -30,7 +30,7 @@ export type Requirement = { key: string; label: string; done: boolean };
 export type ProfileInput = Pick<Person, 'full_name'> & Partial<Pick<Person, 'email' | 'phone' | 'headline' | 'location' | 'skills' | 'languages' | 'degrees' | 'certifications' | 'notes' | 'source' | 'owner_email' | 'contact_allowed' | 'linkedin_url' | 'summary' | 'experience' | 'skill_families'>>;
 type Versioned = { expected_version: number };
 type PersonTarget = { person_id: string; application_id?: string; employee_id?: string };
-type RequisitionInput = Pick<Opportunity, 'title' | 'hiring_mode'> & Partial<Pick<Opportunity, 'job_id' | 'project_id' | 'client_ids' | 'client_need' | 'skill_family' | 'owner_email' | 'target_tjm' | 'justification'>>;
+type RequisitionInput = Pick<Opportunity, 'title' | 'hiring_mode'> & Partial<Pick<Opportunity, 'project_id' | 'client_ids' | 'client_need' | 'skill_family' | 'owner_email' | 'target_tjm' | 'justification'>>;
 export type CommandIntent =
  | ({ kind: 'create_person' } & ProfileInput)
  | ({ kind: 'update_person'; person_id: string } & Versioned & ProfileInput)

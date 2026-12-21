@@ -597,6 +597,8 @@ export default {
   "Restore the position first.": "Restaurez d’abord le poste.",
   "Only an open position can be on the website.": "Seul un poste ouvert peut être sur le site.",
   "Write the job post first.": "Rédigez d’abord l’annonce.",
+  "Save or discard your changes first.": "Enregistrez ou annulez d’abord vos modifications.",
+  "Discard changes": "Annuler les modifications",
   "On the website": "Sur le site",
   "Status: {status}": "Statut : {status}",
   "Position status": "Statut du poste",

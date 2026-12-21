@@ -179,7 +179,7 @@ export function Field({
   max,
   step,
   rows = 3,
-  maxLength = 5000,
+  maxLength,
   onChange
 }: {
   name: string;
@@ -196,7 +196,7 @@ export function Field({
   max?: number | string;
   step?: string;
   rows?: number;
-  /** Textarea character limit. */
+  /** Character limit of a textarea (default 5000) or text input (default 300). */
   maxLength?: number;
   onChange?: (value: string) => void;
 }) {
@@ -215,7 +215,7 @@ export function Field({
       {options.map(option => <NativeSelectOption key={option.value} value={option.value}>
         {option.label}
       </NativeSelectOption>)}
-    </NativeSelect> : type === 'textarea' ? <Textarea id={id} name={name} required={required} defaultValue={value ?? ''} rows={rows} maxLength={maxLength} aria-describedby={hintId} className={cn('resize-y', TEXTAREA_MIN[rows] ?? 'min-h-40')} /> : type === 'date' ? <DateField name={name} defaultValue={value == null ? '' : String(value)} required={required} min={typeof min === 'string' ? min : undefined} max={typeof max === 'string' ? max : undefined} aria-label={title} /> : <Input id={id} name={name} type={type} required={required} defaultValue={value ?? ''} min={min} max={max} step={step} maxLength={type === 'text' ? 300 : undefined} aria-describedby={hintId} />}
+    </NativeSelect> : type === 'textarea' ? <Textarea id={id} name={name} required={required} defaultValue={value ?? ''} rows={rows} maxLength={maxLength ?? 5000} aria-describedby={hintId} className={cn('resize-y', TEXTAREA_MIN[rows] ?? 'min-h-40')} /> : type === 'date' ? <DateField name={name} defaultValue={value == null ? '' : String(value)} required={required} min={typeof min === 'string' ? min : undefined} max={typeof max === 'string' ? max : undefined} aria-label={title} /> : <Input id={id} name={name} type={type} required={required} defaultValue={value ?? ''} min={min} max={max} step={step} maxLength={type === 'text' ? maxLength ?? 300 : undefined} aria-describedby={hintId} />}
     {hint && <FieldDescription id={hintId} className="text-xs">
       {hint}
     </FieldDescription>}
@@ -544,7 +544,8 @@ export function Form({
   button = t('Save'),
   busy = false,
   reset = false,
-  choices
+  choices,
+  onDirtyChange
 }: {
   children: ReactNode;
   /** The form data includes the clicked button: `choice` = its `value` when `choices` is set. */
@@ -557,13 +558,38 @@ export function Form({
   reset?: boolean;
   /** Several submit buttons in place of `button`, the last one primary. */
   choices?: { value: string; label: string }[];
+  /** Told when the fields first change and when they are saved or discarded
+      (a “Discard changes” button shows while they differ). False on unmount. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [fieldsKey, setFieldsKey] = useState(0);
+  const [dirty, setDirtyState] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const dirtyRef = useRef(false);
+  const onDirtyRef = useRef(onDirtyChange);
+  onDirtyRef.current = onDirtyChange;
   const retry = useRetryCommand();
+  const setDirty = (value: boolean) => {
+    if (!onDirtyRef.current || dirtyRef.current === value) return;
+    dirtyRef.current = value;
+    setDirtyState(value);
+    onDirtyRef.current(value);
+  };
+  useEffect(() => () => {
+    if (dirtyRef.current) onDirtyRef.current?.(false);
+  }, []);
+  function discard() {
+    formRef.current?.reset();
+    // State-driven fields (search pickers, dates) ignore form.reset(); remount them.
+    setFieldsKey(key => key + 1);
+    setError('');
+    setMessage('');
+    setDirty(false);
+  }
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -574,6 +600,7 @@ export function Form({
     try {
       await run(retry.prepare(submit(data)), success);
       retry.complete();
+      setDirty(false);
       setMessage(success ?? t('Saved.'));
       if (reset) {
         form.reset();
@@ -588,11 +615,14 @@ export function Form({
       setSaving(false);
     }
   }
-  return <form className="@container flex min-w-0 flex-col gap-4" onSubmit={event => void onSubmit(event)}>
+  return <form ref={formRef} className="@container flex min-w-0 flex-col gap-4" onSubmit={event => void onSubmit(event)} onInput={() => setDirty(true)} onChange={() => setDirty(true)} onClick={event => {
+    // Pickers change their value with plain buttons (add or remove a linked record).
+    if (event.target instanceof Element && event.target.closest('[data-form-fields] button[type="button"]')) setDirty(true);
+  }}>
     {title && <h3 className="m-0 text-[15px] font-medium">
       {title}
     </h3>}
-    <div className="grid gap-4 @md:grid-cols-2" key={fieldsKey}>
+    <div className="grid gap-4 @md:grid-cols-2" key={fieldsKey} data-form-fields="">
       {children}
     </div>
     {error && <Alert ref={errorRef} tabIndex={-1} variant="destructive" className="outline-none">
@@ -600,6 +630,9 @@ export function Form({
     </Alert>}
     {message && <p role="status" className="m-0 text-[13px] text-muted-foreground">{message}</p>}
     <div className="flex justify-end gap-2">
+      {dirty && <Button type="button" variant="ghost" disabled={saving} onClick={discard}>
+        {t('Discard changes')}
+      </Button>}
       {choices ? choices.map((choice, index) => <Button key={choice.value} disabled={busy || saving} type="submit" name="choice" value={choice.value} variant={index === choices.length - 1 ? 'default' : 'outline'}>
         {choice.label}
       </Button>) : <Button disabled={busy || saving} type="submit">

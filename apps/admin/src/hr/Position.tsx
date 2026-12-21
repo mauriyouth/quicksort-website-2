@@ -53,10 +53,12 @@ const STATUSES: PositionStatus[] = ['draft', 'open', 'filled', 'closed'];
 export function RequisitionForm({
   opportunity,
   onSaved,
+  onDirtyChange,
   context: { workspace, run, busy, actorEmail }
 }: {
   opportunity?: Opportunity;
   onSaved?: (result: CommandResult | void) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   context: PageContext;
 }) {
   const job = workspace.jobs.find(item => item.id === opportunity?.job_id);
@@ -65,7 +67,7 @@ export function RequisitionForm({
     onSaved?.(result);
     return result;
   };
-  return <Form run={save} busy={busy} button={t('Save details')} choices={opportunity ? undefined : [
+  return <Form run={save} busy={busy} onDirtyChange={onDirtyChange} button={t('Save details')} choices={opportunity ? undefined : [
     { value: 'draft', label: t('Save as draft') },
     { value: 'open', label: t('Create and open') },
   ]} success={opportunity ? t('Position updated.') : t('Position created.')} submit={data => ({
@@ -99,8 +101,8 @@ export function RequisitionForm({
 }
 
 /** The public job post of a position. Saving never publishes: the website switch does. */
-function JobPostForm({ opportunity, job, context: { run, busy } }: { opportunity: Opportunity; job?: JobPost; context: PageContext }) {
-  return <Form run={run} busy={busy} button={t('Save job post')} success={job ? t('Job post saved.') : t('Job post saved. Turn on “On the website” to publish it.')} submit={data => ({
+function JobPostForm({ opportunity, job, onDirtyChange, context: { run, busy } }: { opportunity: Opportunity; job?: JobPost; onDirtyChange: (dirty: boolean) => void; context: PageContext }) {
+  return <Form run={run} busy={busy} onDirtyChange={onDirtyChange} button={t('Save job post')} success={job ? t('Job post saved.') : t('Job post saved. Turn on “On the website” to publish it.')} submit={data => ({
     kind: 'save_position_post',
     opportunity_id: opportunity.id,
     expected_version: opportunity.version,
@@ -112,7 +114,7 @@ function JobPostForm({ opportunity, job, context: { run, busy } }: { opportunity
     description: text(data, 'description'),
     linkedin_url: text(data, 'linkedin_url')
   })}>
-    <Field name="title" label={t('Job title')} value={job?.title ?? opportunity.title} required />
+    <Field name="title" label={t('Job title')} value={job?.title ?? opportunity.title} maxLength={200} required />
     <Field name="slug" label={t('URL slug')} value={job?.slug ?? slugify(opportunity.title)} required hint={t('Lowercase words joined by hyphens, e.g. senior-ai-engineer.')} />
     <Field name="department" label={t('Department')} value={job?.department ?? 'Engineering'} required />
     <Field name="location" label={t('Location')} value={job?.location ?? 'Paris, France'} required />
@@ -140,6 +142,9 @@ export function PositionPage({
   const navigate = useNavigate();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [adding, setAdding] = useState(false);
+  // Unsaved edits on the post or details tab. A status or website change reloads
+  // the position and remounts its forms, so those controls wait for a save.
+  const [dirty, setDirty] = useState(false);
   const { workspace, run, busy, open } = context;
   if (positionId === 'new') return <div className="flex min-w-0 flex-col gap-6">
     <header className="flex flex-col gap-4 border-b border-border pb-5">
@@ -180,9 +185,27 @@ export function PositionPage({
   const offReason = archived ? t('Restore the position first.') : opportunity.status !== 'open' ? t('Only an open position can be on the website.') : !job ? t('Write the job post first.') : '';
   // Why no candidate can be added (the database takes applications on open positions only).
   const addReason = archived ? t('Restore the position first.') : !canAddCandidates(opportunity) ? t('Only an open position takes new candidates.') : '';
+  const dirtyReason = dirty ? t('Save or discard your changes first.') : '';
+  const websiteReason = dirtyReason || (!published ? offReason : '');
   const addButton = <Button variant="pivot" disabled={busy || !!addReason} onClick={() => setAdding(true)}><Plus aria-hidden="true" /> {t('Add candidate')}</Button>;
+  const statusMenu = <DropdownMenu>
+    <DropdownMenuTrigger render={<Button variant="outline" size="sm" disabled={busy || dirty} aria-label={t('Status: {status}', { status: positionStatusLabel(opportunity.status) })} />}>
+      <span aria-hidden="true" className={cn('size-2 rounded-full', opportunity.status === 'open' ? 'bg-success' : 'bg-muted-foreground/50')} />
+      {positionStatusLabel(opportunity.status)}
+      <ChevronDown aria-hidden="true" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="start" className="w-48">
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>{t('Position status')}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={opportunity.status} onValueChange={value => setStatus(value as PositionStatus)}>
+          {/* A position that had candidates cannot go back to draft. */}
+          {STATUSES.map(status => <DropdownMenuRadioItem key={status} value={status} disabled={status === 'draft' && applications.length > 0}>{positionStatusLabel(status)}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuGroup>
+    </DropdownMenuContent>
+  </DropdownMenu>;
   const website = <span className="inline-flex items-center gap-2 text-[13px]">
-    <Switch size="sm" aria-label={t('On the website')} checked={published} disabled={busy || (!published && !!offReason)} onCheckedChange={value => setPublished(value === true)} />
+    <Switch size="sm" aria-label={t('On the website')} checked={published} disabled={busy || !!websiteReason} onCheckedChange={value => setPublished(value === true)} />
     <span aria-hidden="true" className={cn(!published && 'text-muted-foreground')}>{t('On the website')}</span>
   </span>;
   return <div className="flex min-w-0 flex-col gap-6">
@@ -192,25 +215,13 @@ export function PositionPage({
         <div className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <h1 className={heading}>{opportunity.title}</h1>
-            {archived ? <Tag tone="quiet">{t('Archived||hr need')}</Tag> : <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="outline" size="sm" disabled={busy} aria-label={t('Status: {status}', { status: positionStatusLabel(opportunity.status) })} />}>
-                <span aria-hidden="true" className={cn('size-2 rounded-full', opportunity.status === 'open' ? 'bg-success' : 'bg-muted-foreground/50')} />
-                {positionStatusLabel(opportunity.status)}
-                <ChevronDown aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-48">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>{t('Position status')}</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup value={opportunity.status} onValueChange={value => setStatus(value as PositionStatus)}>
-                    {/* A position that had candidates cannot go back to draft. */}
-                    {STATUSES.map(status => <DropdownMenuRadioItem key={status} value={status} disabled={status === 'draft' && applications.length > 0}>{positionStatusLabel(status)}</DropdownMenuRadioItem>)}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>}
-            {!published && offReason ? <Tooltip>
+            {archived ? <Tag tone="quiet">{t('Archived||hr need')}</Tag> : dirtyReason ? <Tooltip>
+              <TooltipTrigger render={<span tabIndex={0} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" />}>{statusMenu}</TooltipTrigger>
+              <TooltipContent>{dirtyReason}</TooltipContent>
+            </Tooltip> : statusMenu}
+            {websiteReason ? <Tooltip>
               <TooltipTrigger render={<span tabIndex={0} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />}>{website}</TooltipTrigger>
-              <TooltipContent>{offReason}</TooltipContent>
+              <TooltipContent>{websiteReason}</TooltipContent>
             </Tooltip> : website}
           </div>
           <p className="m-0 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
@@ -254,7 +265,7 @@ export function PositionPage({
     </AlertDialog>
     {adding && <AddCandidate context={context} positionId={opportunity.id} close={() => setAdding(false)} />}
     {archived && <p className="m-0 rounded-lg border border-border bg-muted/50 px-4 py-3 text-[13px] text-muted-foreground">{t('Archived on {date}. It is hidden from the recruiting board, off the website and takes no new candidates. Restore it to edit it.', { date: date(opportunity.archived_at) })}</p>}
-    {opportunity.status === 'filled' && active.length > 0 && <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted/50 px-4 py-3 text-[13px]">
+    {(opportunity.status === 'filled' || opportunity.status === 'closed') && active.length > 0 && <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted/50 px-4 py-3 text-[13px]">
       {tn(active.length, '{count} candidate is still in this pipeline', '{count} candidates are still in this pipeline')}
       <Link to={positionUrl(opportunity.id)} className="font-medium text-foreground underline underline-offset-4">{t('Review them')}</Link>
     </p>}
@@ -290,12 +301,12 @@ export function PositionPage({
     </>}
     {tab === 'post' && <Card size="sm">
       <CardContent>
-        {archived ? <Empty>{t('Restore the position to edit its job post.')}</Empty> : <JobPostForm key={opportunity.version} opportunity={opportunity} job={job} context={context} />}
+        {archived ? <Empty>{t('Restore the position to edit its job post.')}</Empty> : <JobPostForm key={opportunity.version} opportunity={opportunity} job={job} onDirtyChange={setDirty} context={context} />}
       </CardContent>
     </Card>}
     {tab === 'details' && <Card size="sm">
       <CardContent>
-        {archived ? <Empty>{t('Restore the position to edit its details.')}</Empty> : <RequisitionForm key={opportunity.version} opportunity={opportunity} context={context} />}
+        {archived ? <Empty>{t('Restore the position to edit its details.')}</Empty> : <RequisitionForm key={opportunity.version} opportunity={opportunity} onDirtyChange={setDirty} context={context} />}
       </CardContent>
     </Card>}
   </div>;

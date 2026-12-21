@@ -294,7 +294,7 @@ const date = z.iso.date();
 const nullableDate = date.nullable().optional();
 const version = { expected_version: z.number().int().positive() };
 const personFields = { full_name: text.trim().min(1).max(200), email: text.max(200).optional(), phone:text.max(40).optional(), headline:text.optional(),location:text.optional(),skills:text.optional(),languages:text.optional(),degrees:text.optional(),certifications:text.optional(),notes:text.optional(),source:text.optional(),owner_email:text.optional(),contact_allowed:z.boolean().optional(),linkedin_url:text.max(300).optional(),summary:text.max(5000).optional(),experience:z.array(experienceItemSchema).max(MAX_EXPERIENCE_ITEMS).optional(),skill_families:z.record(z.string().max(80),z.string().max(40)).optional() };
-const requisitionFields = {title:text.trim().min(1),hiring_mode:z.enum(['sur_mission','sur_profil']),job_id:uuid.nullable().optional(),project_id:uuid.nullable().optional(),client_ids:z.array(uuid).optional(),client_need:text.optional(),skill_family:text.optional(),owner_email:text.optional(),target_tjm:z.number().nonnegative().nullable().optional(),justification:text.optional()};
+const requisitionFields = {title:text.trim().min(1),hiring_mode:z.enum(['sur_mission','sur_profil']),project_id:uuid.nullable().optional(),client_ids:z.array(uuid).optional(),client_need:text.optional(),skill_family:text.optional(),owner_email:text.optional(),target_tjm:z.number().nonnegative().nullable().optional(),justification:text.optional()};
 const commandSchemas = {
  create_person:z.object({kind:z.literal('create_person'),...personFields}),
  update_person:z.object({kind:z.literal('update_person'),person_id:uuid,...version,...personFields}),

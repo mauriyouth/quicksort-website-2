@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, Plus, RefreshCw, Users, MapPin, ArrowUpRight, ArrowLeft } from 'lucide-react';
 import { db, errorMessage } from '@quicksort/hr-db';
 import { cn } from 'cn';
@@ -25,7 +25,7 @@ import {
   TableRow,
 } from '@quicksort-sas/ui';
 import { executeCommand, loadWorkspace } from './data';
-import type { CommandResult, Employee, Person, Workspace } from './domain';
+import type { CommandResult, Employee, Person, PositionStatus, Workspace } from './domain';
 import { AssignForm, PersonWorkspace, available, personName, type PersonTab } from './PersonWorkspace';
 import { Dialog, Empty, Field, Form, PersonLink, SearchBox, SearchMultiField, Section, Tag, ViewTabs, checked, date, initials, label, nullable, text, today, withParam, type RunCommand } from './ui';
 import { PageAlerts, PageHeading } from '../ui';
@@ -114,6 +114,7 @@ const CONTRACT_KIND: Record<string, { title: string; group: string; list: string
  * staff (by contract) and alumni live under People, candidates and the
  * talent pool under Recruiting.
  */
+const BOARD_URL = '/hr/recruiting?recruiting=board';
 export function personKind(workspace: Workspace, personId: string) {
   const employees = workspace.employees.filter(employee => employee.person_id === personId);
   const live = employees.find(employee => employee.status !== 'ended');
@@ -125,11 +126,23 @@ export function personKind(workspace: Workspace, personId: string) {
   const active = workspace.applications.filter(application => application.person_id === personId && application.status === 'active');
   if (active.length) {
     const need = active.length === 1 ? workspace.opportunities.find(opportunity => opportunity.id === active[0].opportunity_id)?.title : '';
-    return { title: active.length > 1 ? t('Candidate · {count} applications', { count: active.length }) : need ? t('Candidate · {need}', { need }) : t('Candidate'), live: false, back: { href: '/hr/recruiting', label: t('Recruiting · Applications') } };
+    return { title: active.length > 1 ? t('Candidate · {count} applications', { count: active.length }) : need ? t('Candidate · {need}', { need }) : t('Candidate'), live: false, back: { href: BOARD_URL, label: t('Recruiting · Board') } };
   }
   return { title: t('Talent pool'), live: false, back: { href: '/hr/recruiting?recruiting=talent', label: t('Recruiting · Talent pool') } };
 }
-export function HrWorkspace({
+/** Old hiring-need URLs redirect before anything renders, so no board flashes. */
+export function HrWorkspace(props: HrWorkspaceProps) {
+  const location = useLocation();
+  const target = props.view === 'recruiting' ? legacyNeedRedirect(location.pathname) : null;
+  return target ? <Navigate to={target + location.search} replace /> : <HrWorkspaceContent {...props} />;
+}
+type HrWorkspaceProps = {
+  view: HrView;
+  actorEmail: string;
+  role: string;
+  openProject?: (projectId: string) => void;
+};
+function HrWorkspaceContent({
   view,
   actorEmail,
   role,
@@ -185,11 +198,6 @@ export function HrWorkspace({
     if (application) params.set('application', application);
     navigate(personUrl(legacy, tab, params, employment), { replace: true });
   }, []);
-  // Hiring-need links (bookmarks) open the matching position.
-  useEffect(() => {
-    const target = view === 'recruiting' ? legacyNeedRedirect(location.pathname) : null;
-    if (target) navigate(target + location.search, { replace: true });
-  }, [view, location.pathname]);
   // The open record follows the URL: react-router owns history, so header
   // tabs, back/forward and in-page links all land here.
   useEffect(() => {
@@ -490,7 +498,7 @@ function Overview({
   const exits = workspace.exits.filter(exit => exit.status === 'open');
   return <>
     <Metrics>
-      <Metric value={active.length} title={t('Active applications')} to="/hr/recruiting" />
+      <Metric value={active.length} title={t('Active applications')} to={BOARD_URL} />
       <Metric value={arrivals.length} title={t('Arrivals in the next 30 days')} />
       <Metric value={overdue.length} title={t('Overdue journey tasks')} urgent={overdue.length > 0} />
       <Metric value={exits.length} title={t('Open departures')} />
@@ -739,18 +747,18 @@ function Recruiting({
   const navigate = useNavigate();
   const location = useLocation();
   // Positions have their own path (/hr/recruiting/positions); other views use ?recruiting=.
-  const tab = location.pathname.replace(/\/+$/, '') === POSITIONS_LIST ? 'needs' : new URLSearchParams(location.search).get('recruiting') || 'board';
+  const tab = location.pathname.replace(/\/+$/, '') === POSITIONS_LIST ? 'positions' : new URLSearchParams(location.search).get('recruiting') || 'positions';
   return <>
     <ViewTabs label={t('Recruiting views')} value={tab} onChange={value => {
-      navigate(value === 'needs' ? POSITIONS_LIST : value === 'board' ? '/hr/recruiting' : `/hr/recruiting?recruiting=${value}`, { replace: true });
+      navigate(value === 'positions' ? POSITIONS_LIST : `/hr/recruiting?recruiting=${value}`, { replace: true });
     }} items={[{
-      value: 'board',
-      title: t('Applications'),
-      count: workspace.applications.filter(item => item.status === 'active').length
+      value: 'positions',
+      title: t('Positions'),
+      count: workspace.opportunities.filter(opportunity => !opportunity.archived_at && opportunity.status === 'open').length
     }, {
-      value: 'needs',
-      title: t('Hiring needs'),
-      count: workspace.opportunities.filter(opportunity => !opportunity.archived_at).length
+      value: 'board',
+      title: t('Board'),
+      count: workspace.applications.filter(item => item.status === 'active').length
     }, {
       value: 'interviews',
       title: t('Interviews'),
@@ -765,7 +773,7 @@ function Recruiting({
       count: talentPool(workspace).length
     }]} />
     {tab === 'board' && <ApplicationBoard context={context} applications={workspace.applications} showPositionFilter />}
-    {tab === 'needs' && <Requisitions context={context} />}
+    {tab === 'positions' && <Positions context={context} />}
     {tab === 'talent' && <TalentPool context={context} />}
     {tab === 'interviews' && <Section title={t('Interview schedule')} detail={t('Interview status and invitation status are separate facts.')}>
       {workspace.interviews.length ? <Card className="py-0">
@@ -920,31 +928,38 @@ function TalentPool({ context }: { context: PageContext }) {
     {adding && <AddCandidate personId={adding.id} context={context} close={() => setAdding(null)} />}
   </Section>;
 }
-function Requisitions({
+type PositionFilter = 'open' | 'draft' | 'closed';
+const FILTER_STATUSES: Record<PositionFilter, PositionStatus[]> = { open: ['open'], draft: ['draft'], closed: ['filled', 'closed'] };
+function Positions({
   context
 }: {
   context: PageContext;
 }) {
   const { workspace } = context;
   const navigate = useNavigate();
+  const [filter, setFilter] = useState<PositionFilter>('open');
   const [archivedView, setArchivedView] = useState(false);
-  const archivedCount = workspace.opportunities.filter(opportunity => opportunity.archived_at).length;
-  const listed = workspace.opportunities.filter(opportunity => !!opportunity.archived_at === archivedView);
+  const live = workspace.opportunities.filter(opportunity => !opportunity.archived_at);
+  const archivedCount = workspace.opportunities.length - live.length;
+  const counts = Object.fromEntries((Object.keys(FILTER_STATUSES) as PositionFilter[]).map(key => [key, live.filter(opportunity => FILTER_STATUSES[key].includes(opportunity.status)).length])) as Record<PositionFilter, number>;
+  const listed = archivedView ? workspace.opportunities.filter(opportunity => opportunity.archived_at) : live.filter(opportunity => FILTER_STATUSES[filter].includes(opportunity.status));
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[13px] text-muted-foreground">{archivedView ? t('{count} archived hiring needs · linked to job posts and clients', { count: listed.length }) : t('{count} open hiring needs · linked to job posts and clients', { count: listed.length })}</span>
-        {(archivedCount > 0 || archivedView) && <Button variant="ghost" size="sm" onClick={() => setArchivedView(value => !value)}>{archivedView ? t('Show open needs') : t('Show archived ({count})', { count: archivedCount })}</Button>}
+      <div className="flex flex-wrap items-center gap-2">
+        {!archivedView && (Object.keys(FILTER_STATUSES) as PositionFilter[]).map(key => <Button key={key} size="sm" variant={filter === key ? 'secondary' : 'ghost'} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+          {positionStatusLabel(FILTER_STATUSES[key][FILTER_STATUSES[key].length - 1])} · {counts[key]}
+        </Button>)}
+        {archivedView && <span className="text-[13px] text-muted-foreground">{t('{count} archived positions', { count: listed.length })}</span>}
+        {(archivedCount > 0 || archivedView) && <Button variant="ghost" size="sm" onClick={() => setArchivedView(value => !value)}>{archivedView ? t('Back to positions') : t('Show archived ({count})', { count: archivedCount })}</Button>}
       </div>
       <Button onClick={() => navigate(positionUrl('new'))}><Plus aria-hidden="true" /> {t('New position')}</Button>
     </div>
-    {!listed.length && <Empty>{archivedView ? t('No archived hiring needs.') : t('Hiring starts with an approved need linked to a mission or a justified profile hire.')}</Empty>}
+    {!listed.length && <Empty>{archivedView ? t('No archived positions.') : filter === 'open' && !counts.open ? t('No open positions. Create one to start recruiting.') : t('No positions here.')}</Empty>}
     <div className="flex flex-col gap-3">
     {listed.map(opportunity => {
       const job = workspace.jobs.find(item => item.id === opportunity.job_id);
       const clients = workspace.clients.filter(client => opportunity.client_ids.includes(client.id));
-      const applications = workspace.applications.filter(application => application.opportunity_id === opportunity.id);
-      const active = applications.filter(application => application.status === 'active').length;
+      const active = workspace.applications.filter(application => application.opportunity_id === opportunity.id && application.status === 'active').length;
       return <Link key={opportunity.id} to={positionUrl(opportunity.id)} className="block rounded-xl text-inherit no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <Card size="sm" className="transition-colors hover:border-faint">
           <CardContent className="flex flex-col gap-2">
@@ -953,11 +968,14 @@ function Requisitions({
                 <h3 className="m-0 text-[15px] font-medium">
                   {opportunity.title}
                 </h3>
-                <small className="text-xs text-muted-foreground">{opportunity.hiring_mode === 'sur_mission' ? t('Client mission') : t('Ahead of demand')} · {opportunity.owner_email || t('Unassigned')} · {tn(applications.length, '{active} active of {count} application', '{active} active of {count} applications', { active })}{job ? ` · ${t('Job post: {title}', { title: job.title })} (${job.published ? t('published') : t('draft')})` : ''}{clients.length ? ` · ${clients.length === 1 ? t('Client') : t('Clients')}: ${clients.map(client => client.name).join(', ')}` : ''}</small>
+                <small className="text-xs text-muted-foreground">{tn(active, '{count} active candidate', '{count} active candidates', { count: active })} · {opportunity.owner_email || t('Unassigned')}{clients.length ? ` · ${clients.map(client => client.name).join(', ')}` : ''}</small>
               </div>
-              {opportunity.archived_at ? <Tag tone="quiet">{t('Archived {date}', { date: date(opportunity.archived_at) })}</Tag> : <Tag tone={opportunity.status === 'open' ? 'good' : 'quiet'}>
-                {positionStatusLabel(opportunity.status)}
-              </Tag>}
+              <div className="flex items-center gap-2">
+                {job?.published && <Tag tone="good">{t('On the website')}</Tag>}
+                {opportunity.archived_at ? <Tag tone="quiet">{t('Archived {date}', { date: date(opportunity.archived_at) })}</Tag> : <Tag tone={opportunity.status === 'open' ? 'good' : 'quiet'}>
+                  {positionStatusLabel(opportunity.status)}
+                </Tag>}
+              </div>
             </div>
             {opportunity.client_need && <p className="m-0 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
               {opportunity.client_need}

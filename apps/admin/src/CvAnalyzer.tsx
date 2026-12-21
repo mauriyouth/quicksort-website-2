@@ -71,7 +71,11 @@ const CONFIDENCE_LABELS: Record<Evaluation["confidence"], string> = {
  */
 const MAX_PARALLEL_CVS = 5;
 type Item = { id: string; requestId?: string; name: string; file?: File; cv?: AnalysisRequest["cv"]; status: "queued" | "analyzing" | "done" | "failed"; error?: string };
-export function CvAnalyzer({ jobs, documents, people }: { jobs: Job[]; documents: Row<"candidate_documents">[]; people: Row<"profiles">[] }) {
+/** Only jobs that belong to a position are offered, labelled with the position title. */
+type PositionRef = { title: string; job_id: string | null };
+export function CvAnalyzer({ jobs: allJobs, positions, documents, people }: { jobs: Job[]; positions: PositionRef[]; documents: Row<"candidate_documents">[]; people: Row<"profiles">[] }) {
+  const titles = new Map(positions.flatMap(p => p.job_id ? [[p.job_id, p.title] as const] : []));
+  const jobs = allJobs.filter(j => titles.has(j.id));
   const { session } = useSession();
   const [mode, setMode] = useState<"bulk" | "single">("bulk");
   const [runMode, setRunMode] = useState<"bulk" | "single">("bulk");
@@ -208,9 +212,9 @@ export function CvAnalyzer({ jobs, documents, people }: { jobs: Job[]; documents
               <FieldLabel htmlFor="cv-job">{t("Job to evaluate against")}</FieldLabel>
               <NativeSelect id="cv-job" className="w-full" value={jobId} onChange={e => setJobId(e.target.value)}>
                 <NativeSelectOption value="">{t("Select a job")}</NativeSelectOption>
-                {jobs.map(j => <NativeSelectOption key={j.id} value={j.id}>{j.title}{j.published ? "" : ` · ${t("unpublished")}`}</NativeSelectOption>)}
+                {jobs.map(j => <NativeSelectOption key={j.id} value={j.id}>{titles.get(j.id)}{j.published ? "" : ` · ${t("unpublished")}`}</NativeSelectOption>)}
               </NativeSelect>
-              {!jobs.length && <FieldDescription>{t("Create a job post to get started.")}</FieldDescription>}
+              {!jobs.length && <FieldDescription>{t("Create a position with a job post to get started.")}</FieldDescription>}
             </Field>
             {mode === "single" && <Field>
               <FieldLabel htmlFor="cv-source">{t("Candidate CV")}</FieldLabel>

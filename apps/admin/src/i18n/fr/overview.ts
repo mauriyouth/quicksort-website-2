@@ -302,7 +302,6 @@ export default {
   "Job to evaluate against": "Poste de référence",
   "Select a job": "Sélectionnez un poste",
   "unpublished": "non publié",
-  "Create a job post to get started.": "Créez une fiche de poste pour commencer.",
   "Upload PDF": "Importer un PDF",
   "Paste CV text": "Coller le texte du CV",
   "Existing candidate document": "Document candidat existant",

@@ -325,10 +325,32 @@ const PLATFORM = seed.opportunities.find((item) => item.title === 'Platform Engi
 const DATA_ENGINEER = seed.opportunities.find((item) => item.title === 'Data Engineer')!;
 const positionPage = (id: string, tab = '') => `${harness.url}hr/recruiting/positions/${id}${tab ? `/${tab}` : ''}?view=recruiting`;
 
+test('old hiring need links open the position', async ({ page }) => {
+  await mock(page);
+  await page.goto(`${harness.url}hr/recruiting/needs/${PLATFORM.id}?view=recruiting`);
+  await expect(page).toHaveURL(new RegExp(`/hr/recruiting/positions/${PLATFORM.id}(\\?|$)`));
+  await expect(page.getByRole('heading', { name: 'Platform Engineer', level: 1 })).toBeVisible();
+  await page.goto(`${harness.url}hr/recruiting/needs?view=recruiting`);
+  await expect(page).toHaveURL(/\/hr\/recruiting\/positions(\?|$)/);
+});
+
+test('recruiting opens on positions', async ({ page }) => {
+  await mock(page);
+  await page.goto(`${harness.url}?view=recruiting`);
+  await expect(page.getByRole('tab', { name: /^Positions/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /^Hiring needs/ })).toHaveCount(0);
+  const platform = page.getByRole('link', { name: /Platform Engineer/ });
+  await expect(platform).toContainText('Open');
+  await expect(platform).toContainText('On the website');
+  await expect(page.getByRole('link', { name: /Data Engineer/ })).not.toContainText('On the website');
+  await page.getByRole('button', { name: 'Closed' }).click();
+  await expect(page.getByRole('link', { name: /Platform Engineer/ })).toHaveCount(0);
+});
+
 test('a position opens on its pipeline and edits its job post', async ({ page }) => {
   const { requests } = await mock(page);
   await page.goto(`${harness.url}?view=recruiting`);
-  await page.getByRole('tab', { name: 'Hiring needs' }).click();
+  await page.getByRole('tab', { name: /^Positions/ }).click();
   await page.getByRole('link', { name: /Data Engineer/ }).click();
   await expect(page).toHaveURL(new RegExp(`/hr/recruiting/positions/${DATA_ENGINEER.id}(\\?|$)`));
   await expect(page.getByRole('heading', { name: 'Data Engineer', level: 1 })).toBeVisible();
@@ -386,7 +408,7 @@ test('creating a position as a draft', async ({ page }) => {
   const { requests } = await mock(page);
   const client = seed.clients[0];
   await page.goto(`${harness.url}?view=recruiting`);
-  await page.getByRole('tab', { name: 'Hiring needs' }).click();
+  await page.getByRole('tab', { name: /^Positions/ }).click();
   await page.getByRole('button', { name: 'New position' }).click();
   // Creating a position is a page, not a popup.
   await expect(page.getByRole('heading', { name: 'New position', level: 1 })).toBeVisible();

@@ -31,7 +31,8 @@ function ok<T>({ data, error }: { data: T; error: { message: string } | null }):
 
 const id = z.string().uuid();
 const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("watch"), clientId: id, domain: z.string().max(300), watched: z.boolean() }),
+  // secondDomain: left out keeps the saved one, "" removes it.
+  z.object({ action: z.literal("watch"), clientId: id, domain: z.string().max(300), secondDomain: z.string().max(300).optional(), watched: z.boolean() }),
   z.object({ action: z.literal("refresh"), clientId: id }),
   z.object({ action: z.literal("link"), personId: id, contactId: id.nullable() }),
   z.object({ action: z.literal("add_contact"), personId: id }),
@@ -42,7 +43,7 @@ const actionSchema = z.discriminatedUnion("action", [
 type Action = z.infer<typeof actionSchema>;
 type Input<A extends Action["action"]> = Extract<Action, { action: A }>;
 
-const ACCOUNT = "client_id, domain, watched, last_synced_at, last_attempt_at, last_error, truncated, locked_until";
+const ACCOUNT = "client_id, domain, second_domain, watched, last_synced_at, last_attempt_at, last_error, truncated, locked_until";
 const PERSON = "id, name, title, linkedin_url, role_family, role_group, level, start_month, end_month, status, review_reason, review_ok, manual_group, contact_id, last_seen_at";
 
 async function account({ client, now }: Ctx, clientId: string) {
@@ -74,16 +75,20 @@ async function update(client: SupabaseClient, personId: string, values: Record<s
 }
 
 const actions: { [A in Action["action"]]: (ctx: Ctx, input: Input<A>) => Promise<object> } = {
-  async watch({ client, now }, { clientId, domain: typed, watched }) {
+  async watch({ client, now }, { clientId, domain: typed, secondDomain: typedSecond, watched }) {
     const domain = normalizeDomain(typed);
     if (!domain) throw new MarketError(400, "bad_domain", "Enter a web domain, such as example.com.");
-    const current = ok(await client.from("market_accounts").select("domain").eq("client_id", clientId).maybeSingle());
+    let second: string | null | undefined = typedSecond === undefined ? undefined : typedSecond.trim() ? normalizeDomain(typedSecond) : null;
+    if (second === null && typedSecond?.trim()) throw new MarketError(400, "bad_domain", "Enter a web domain, such as example.com.");
+    if (second === domain) second = null;
+    const current = ok(await client.from("market_accounts").select("domain, second_domain").eq("client_id", clientId).maybeSingle());
     if (!current) {
-      ok(await client.from("market_accounts").insert({ client_id: clientId, domain, watched }));
+      ok(await client.from("market_accounts").insert({ client_id: clientId, domain, second_domain: second ?? null, watched }));
       return { saved: true };
     }
+    // The second domain only widens the search for the same company: the map stays.
     if (current.domain === domain) {
-      ok(await client.from("market_accounts").update({ watched }).eq("client_id", clientId));
+      ok(await client.from("market_accounts").update({ watched, ...(second !== undefined ? { second_domain: second } : {}) }).eq("client_id", clientId));
       return { saved: true };
     }
     // Hold the refresh lock, so no refresh can write the old company's people meanwhile.
@@ -93,7 +98,7 @@ const actions: { [A in Action["action"]]: (ctx: Ctx, input: Input<A>) => Promise
     if (!held?.length) throw new MarketError(409, "refreshing", "A refresh is running.");
     // Another domain is another company: its people do not belong to this map.
     ok(await client.from("market_people").delete().eq("client_id", clientId));
-    ok(await client.from("market_accounts").update({ domain, watched, last_synced_at: null, last_attempt_at: null, last_error: null, truncated: false, locked_until: null }).eq("client_id", clientId));
+    ok(await client.from("market_accounts").update({ domain, second_domain: second ?? null, watched, last_synced_at: null, last_attempt_at: null, last_error: null, truncated: false, locked_until: null }).eq("client_id", clientId));
     return { saved: true };
   },
   async refresh({ client, deps }, { clientId }) {

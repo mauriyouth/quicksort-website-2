@@ -60,10 +60,10 @@ const day = (month: string | null) => (month ? `${month}-01` : null);
 const GROUP_RANK: Record<RoleGroup, number> = { decider: 2, buyer: 1, none: 0 };
 
 /** The experience that says most about the person: their leading post, then the latest one. */
-function mainPost(person: ClayPerson, domain: string, current: boolean): { post: ClayExperience; role: ReturnType<typeof classifyTitle> } | null {
+function mainPost(person: ClayPerson, domains: string[], current: boolean): { post: ClayExperience; role: ReturnType<typeof classifyTitle> } | null {
   const date = (e: ClayExperience) => (current ? e.start : e.end) ?? "";
   const posts = person.experiences
-    .filter((e) => e.current === current && e.domain === domain && e.title)
+    .filter((e) => e.current === current && domains.includes(e.domain) && e.title)
     .map((post) => ({ post, role: classifyTitle(post.title) }))
     .sort((a, b) => {
       const rank = GROUP_RANK[b.role.group] - GROUP_RANK[a.role.group];
@@ -77,7 +77,7 @@ function mainPost(person: ClayPerson, domain: string, current: boolean): { post:
  * Turns three searches into rows to write. Pure, so every rule is testable.
  * Only called when all three searches answered.
  */
-export function planSync({ domain, fetched, stored, now }: { domain: string; fetched: Fetched; stored: StoredPerson[]; now: Date }): SyncPlan {
+export function planSync({ domains, fetched, stored, now }: { domains: string[]; fetched: Fetched; stored: StoredPerson[]; now: Date }): SyncPlan {
   const seen = now.toISOString();
   const since = monthsAgo(now, 12);
   const byId = new Map(stored.map((p) => [p.clay_profile_id, p]));
@@ -90,7 +90,7 @@ export function planSync({ domain, fetched, stored, now }: { domain: string; fet
   const matched = new Set<string>();
 
   const add = (person: ClayPerson, status: PersonStatus): PersonRow | null => {
-    const main = mainPost(person, domain, status === "current");
+    const main = mainPost(person, domains, status === "current");
     if (!main || rows.has(person.profileId)) return null;
     const { post, role } = main;
     if (status === "left" && (!post.end || `${post.end}-01` < since)) return null;
@@ -167,7 +167,7 @@ export function planSync({ domain, fetched, stored, now }: { domain: string; fet
 
 export type SyncErrorCode = "quota" | "auth" | "unavailable" | "failed";
 export interface MarketStore {
-  tryLock(clientId: string, untilIso: string, nowIso: string): Promise<{ domain: string } | null>;
+  tryLock(clientId: string, untilIso: string, nowIso: string): Promise<{ domains: string[] } | null>;
   people(clientId: string): Promise<StoredPerson[]>;
   apply(clientId: string, plan: SyncPlan): Promise<void>;
   purge(now: Date, clientId?: string): Promise<void>;
@@ -185,11 +185,11 @@ export async function syncAccount(clientId: string, { store, search, now }: Sync
   let outcome: Parameters<MarketStore["release"]>[1] = { error: "failed" };
   try {
     const signal = AbortSignal.timeout(ACCOUNT_BUDGET_MS);
-    const queries = queriesFor(account.domain);
+    const queries = queriesFor(account.domains);
     const current = await search(queries.current, MAX_RESULTS, signal);
     const departures = await search(queries.departures, MAX_RESULTS, signal);
     const arrivals = await search(queries.arrivals, MAX_RESULTS, signal);
-    const plan = planSync({ domain: account.domain, fetched: { current, departures, arrivals }, stored: await store.people(clientId), now: startedAt });
+    const plan = planSync({ domains: account.domains, fetched: { current, departures, arrivals }, stored: await store.people(clientId), now: startedAt });
     await store.apply(clientId, plan);
     await store.purge(startedAt, clientId);
     outcome = { syncedAt: startedAt.toISOString(), truncated: plan.truncated, error: null };

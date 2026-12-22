@@ -84,4 +84,13 @@ test("domains are cleaned, and anything that could break out of the query is ref
   assert.match(q.departures, /not experiences\.any\(is_current = true and company\.domain = "cea\.fr"\)/);
   assert.match(q.arrivals, /not experiences\.any\(is_current = false and company\.domain = "cea\.fr"\)/);
   assert.throws(() => queriesFor('x") or'));
+  assert.throws(() => queriesFor(["cea.fr", 'x") or']));
+  assert.throws(() => queriesFor(["a.fr", "b.fr", "c.fr"]));
+});
+
+test("two domains search people at either one", () => {
+  const q = queriesFor(["cms.law", "cms-fl.com"]);
+  assert.match(q.current, /filter_to_companies\(\("cms\.law", "cms-fl\.com"\)\)/);
+  assert.match(q.current, /\(company\.domain = "cms\.law" or company\.domain = "cms-fl\.com"\)/);
+  assert.match(q.departures, /not experiences\.any\(is_current = true and \(company\.domain = "cms\.law" or company\.domain = "cms-fl\.com"\)\)/);
 });

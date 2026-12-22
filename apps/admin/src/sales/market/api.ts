@@ -26,6 +26,7 @@ export type MarketPerson = {
 export type MarketMove = { id: string; person_id: string; kind: "arrival" | "departure" | "role_change"; title: string; month: string };
 export type MarketAccount = {
   domain: string;
+  second_domain: string | null;
   watched: boolean;
   last_synced_at: string | null;
   last_error: string | null;

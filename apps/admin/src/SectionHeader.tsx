@@ -22,12 +22,10 @@ export const SALES_TABS: SectionTab[] = [
 export const HR_TABS: SectionTab[] = [
   { id: "hr-overview", href: "/hr", label: t("Overview") },
   { id: "recruiting", href: "/hr/recruiting", label: t("Recruiting") },
-  { id: "hr-opportunities", href: "/hr/recruiting/needs", label: t("Opportunities") },
   { id: "hr-people", href: "/hr/people", label: t("People") },
   { id: "journeys", href: "/hr/journeys", label: t("Journeys") },
   { id: "hr-documents", href: "/hr/documents", label: t("Documents") },
   { id: "hr-payslips", href: "/hr/payslips", label: t("Payslips") },
-  { id: "jobs", href: "/hr/jobs", label: t("Job posts") },
 ];
 
 export const OPS_TABS: SectionTab[] = [

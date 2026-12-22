@@ -6,7 +6,7 @@ import { SpotlightSearch, type SpotlightSalesContact } from "./SpotlightSearch";
 import { HrWorkspace } from "./hr/HrWorkspace";
 import { loadWorkspace } from "./hr/data";
 import type { Workspace } from "./hr/domain";
-import { NEEDS_LIST, needUrl } from "./hr/HiringNeed";
+import { POSITIONS_LIST, positionUrl } from "./hr/positions";
 import { Projects } from "./sales/Projects";
 import { Invoicing } from "./sales/invoicing/Invoicing";
 import { FreelancerInvoices } from "./sales/freelancer-invoices/FreelancerInvoices";
@@ -88,7 +88,6 @@ import {
   type Row,
 } from "@quicksort/hr-db";
 import { setSessionToken as setCandidateSessionToken } from "@quicksort/candidate-db";
-import { isLinkedInUrl, slugify } from "@quicksort/hr-db/validation";
 import { useAuth } from "@quicksort/hr-db/auth";
 import {
   resolvePortalRoute,
@@ -137,12 +136,10 @@ const nav = [
     children: [
       { id: "hr-overview", href: "/hr", label: t("Overview") },
       { id: "recruiting", href: "/hr/recruiting", label: t("Recruiting") },
-      { id: "hr-opportunities", href: NEEDS_LIST, label: t("Opportunities") },
       { id: "hr-people", href: "/hr/people", label: t("People") },
       { id: "journeys", href: "/hr/journeys", label: t("Journeys") },
       { id: "hr-documents", href: "/hr/documents", label: t("Documents") },
       { id: "hr-payslips", href: "/hr/payslips", label: t("Payslips") },
-      { id: "jobs", href: "/hr/jobs", label: t("Job posts") },
     ],
   },
   { id: "events", href: "/events", label: t("Events"), icon: CalendarDays },
@@ -179,14 +176,6 @@ const REQUEST_KIND_LABELS: Record<string, string> = {
   portability: t("portability||request"),
   viewpoint: t("viewpoint||request"),
 };
-// Job post contract types: the stored value stays English.
-const CONTRACT_TYPES: { value: string; label: string }[] = [
-  { value: "Permanent (CDI)", label: t("Permanent (CDI)") },
-  { value: "Fixed-term (CDD)", label: t("Fixed-term (CDD)") },
-  { value: "Contract", label: t("Contract||job") },
-  { value: "Internship", label: t("Internship") },
-  { value: "Apprenticeship", label: t("Apprenticeship") },
-];
 const ADMIN_ONLY_SETTINGS = new Set(["signatures", "settings-administration", "settings-accounts"]);
 /** Settings tabs a role sees: HR keeps its own account, AI and Drive;
  *  admins add the workspace tabs; Admin access is the owner's alone. */
@@ -292,7 +281,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     { id: "journeys", href: "/hr/onboarding" },
     { id: "journeys", href: "/hr/offboarding" },
     // Opportunities moved to HR as hiring needs.
-    { id: "hr-opportunities", href: "/sales/opportunities" },
+    { id: "recruiting", href: "/sales/opportunities" },
+    { id: "recruiting", href: "/hr/jobs" },
     // Administration, Accounts and Admin access moved under Settings.
     ...(role === "admin" ? [
       { id: "account", href: "/administration" },
@@ -326,8 +316,6 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
-    [editing, setEditing] = useState<Job | null | undefined>(undefined),
-    [search, setSearch] = useState(""),
     [person, setPerson] = useState(""),
     [accountQuery, setAccountQuery] = useState(""),
     [rightsFilter, setRightsFilter] = useState(""),
@@ -475,10 +463,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     };
   }, [onOverview, turnover]);
   useEffect(() => {
-    setEditing(undefined);
     setError("");
     setMessage("");
-    setSearch("");
     setAccountQuery("");
     setRightsFilter("");
     // The accounts page can be deep-linked: /settings/accounts?account=<id>.
@@ -498,10 +484,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       settingsTabs.find((s) => s.id === id);
     if (!route) return;
     routerNavigate(route.href);
-    setEditing(undefined);
     setError("");
     setMessage("");
-    setSearch("");
     window.scrollTo(0, 0);
   }
   // Settings sub-screens live under /settings/*; the active section is
@@ -516,8 +500,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     const route = [...allRoutes, ...settingsTabs].find((item) => item.id === id);
     if (!route) return navigate(id);
     const url = new URL(route.href, window.location.origin);
-    const { person, application, employment, need, ...rest } = params;
-    if (need) url.pathname = needUrl(need);
+    const { person, application, employment, need, tab: positionTab, ...rest } = params;
+    if (need) url.pathname = positionUrl(need, positionTab === "post" || positionTab === "details" ? positionTab : undefined);
     if (person) {
       // Person records route as paths, not query params:
       // /hr/people/<id>[/tab], /hr/people/<id>/employments/<employmentId>.
@@ -529,52 +513,16 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       url.searchParams.set(key, value);
     const target = url.pathname + url.search + url.hash;
     routerNavigate(target);
-    setEditing(undefined);
     setError("");
     setMessage("");
-    setSearch("");
     window.scrollTo(0, 0);
   }
   // HR person records link to the Sales project behind an assignment.
   function openProject(projectId: string) {
     routerNavigate(`/sales/projects/${encodeURIComponent(projectId)}`);
-    setEditing(undefined);
     setError("");
     setMessage("");
-    setSearch("");
     window.scrollTo(0, 0);
-  }
-  async function saveJob(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const linkedin_url = String(f.get("linkedin_url")).trim();
-    if (!isLinkedInUrl(linkedin_url)) {
-      setError(t("Enter an HTTPS linkedin.com application link."));
-      return;
-    }
-    const values = {
-      title: String(f.get("title")).trim(),
-      slug: slugify(String(f.get("slug"))),
-      department: String(f.get("department")).trim(),
-      location: String(f.get("location")).trim(),
-      employment_type: String(f.get("employment_type")),
-      description: String(f.get("description")).trim(),
-      linkedin_url,
-      published: f.get("published") === "on",
-      updated_at: new Date().toISOString(),
-    };
-    await action(async () => {
-      const result = editing
-        ? await db()
-            .from("jobs")
-            .update(values)
-            .eq("id", editing.id)
-            .select("id")
-            .single()
-        : await db().from("jobs").insert(values).select("id").single();
-      if (result.error) throw result.error;
-      setEditing(undefined);
-    }, t("Job saved. Published jobs are available on the website."));
   }
   const salesTabIds = [
     "sales",
@@ -589,8 +537,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
   const isSales = salesTabIds.includes(tab);
   const hrTabIds = [
     "hr",
-    "hr-overview", "recruiting", "hr-opportunities", "hr-people", "journeys",
-    "hr-documents", "hr-payslips", "jobs",
+    "hr-overview", "recruiting", "hr-people", "journeys",
+    "hr-documents", "hr-payslips",
   ];
   const isHr = hrTabIds.includes(tab);
   const isOps = tab === "operations" || tab === "ops-business-plan" || tab === "ops-checks" || tab === "ops-admin";
@@ -679,7 +627,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         <Route path="/sales/pipeline" element={<PipelineBoard />} />
         <Route path="/sales/clients/*" element={<Clients actorEmail={email} />} />
         <Route path="/sales/people" element={<People actorEmail={email} />} />
-        <Route path="/sales/opportunities" element={<Navigate to={NEEDS_LIST} replace />} />
+        <Route path="/sales/opportunities" element={<Navigate to={POSITIONS_LIST} replace />} />
         <Route path="/sales/projects" element={<Projects actorEmail={email} />} />
         <Route path="/sales/projects/:projectId" element={<Projects actorEmail={email} />} />
         <Route path="/sales/invoicing/*" element={<Invoicing />} />
@@ -704,12 +652,11 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
             <button
               className="btn"
               onClick={() => {
-                navigate("jobs");
-                setEditing(null);
+                routerNavigate(positionUrl("new"));
               }}
             >
               <Plus size={16} />
-              {t("Create a job")}
+              {t("New position")}
             </button>
           </div>
           <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
@@ -828,7 +775,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
             />
             <Stat
               label={t("Open opportunities")}
-              value={opportunities.filter((r) => ["pending_approval", "approved", "published"].includes(r.status)).length}
+              value={opportunities.filter((r) => r.status === "open" && !r.archived_at).length}
               detail={t("Hiring demand being worked")}
               icon={Target}
             />
@@ -852,7 +799,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
             <section className="panel">
               <div className="panel-head">
                 <h2>{t("Latest opportunities")}</h2>
-                <button className="link-button" onClick={() => routerNavigate(NEEDS_LIST)}>
+                <button className="link-button" onClick={() => routerNavigate(POSITIONS_LIST)}>
                   {t("View all")}
                 </button>
               </div>
@@ -895,217 +842,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
           </div>
         </>
         )} />
-        <Route path="/hr/jobs" element={(
-          <>
-          {editing !== undefined && (
-            <section className="panel">
-              <h2>{editing ? t("Edit job post") : t("Create a job post")}</h2>
-              <form
-                className="form"
-                key={editing?.id || "new"}
-                onSubmit={saveJob}
-              >
-                <div className="form-columns">
-                  <label>
-                    {t("Job title")}
-                    <input
-                      name="title"
-                      defaultValue={editing?.title}
-                      required
-                      maxLength={200}
-                    />
-                  </label>
-                  <label>
-                    {t("URL slug")}
-                    <input
-                      name="slug"
-                      defaultValue={editing?.slug}
-                      required
-                      pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                      placeholder="senior-ai-engineer"
-                    />
-                  </label>
-                  <label>
-                    {t("Department")}
-                    <input
-                      name="department"
-                      defaultValue={editing?.department || "Engineering"}
-                      required
-                    />
-                  </label>
-                  <label>
-                    {t("Location")}
-                    <input
-                      name="location"
-                      defaultValue={editing?.location || "Paris, France"}
-                      required
-                    />
-                  </label>
-                </div>
-                <label>
-                  {t("Contract type")}
-                  <select
-                    name="employment_type"
-                    defaultValue={editing?.employment_type || "Permanent (CDI)"}
-                  >
-                    {CONTRACT_TYPES.map((v) => (
-                      <option key={v.value} value={v.value}>{v.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t("Job description")}
-                  <textarea
-                    name="description"
-                    defaultValue={editing?.description}
-                    rows={8}
-                    maxLength={20000}
-                    required
-                    placeholder={t("The role, responsibilities and what you're looking for…")}
-                  />
-                </label>
-                <label>
-                  {t("LinkedIn application URL")}
-                  <input
-                    type="url"
-                    name="linkedin_url"
-                    defaultValue={editing?.linkedin_url}
-                    placeholder="https://www.linkedin.com/jobs/view/…"
-                    required
-                  />
-                </label>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    name="published"
-                    defaultChecked={editing?.published}
-                  />
-                  {t("Publish on the website")}
-                </label>
-                <div className="actions">
-                  <button className="btn" disabled={busy}>
-                    {t("Save job")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => setEditing(undefined)}
-                  >
-                    {t("Cancel")}
-                  </button>
-                </div>
-              </form>
-            </section>
-          )}
-          <section className="panel">
-            <div className="toolbar">
-              <Search size={18} />
-              <input
-                aria-label={t("Search jobs")}
-                placeholder={t("Search job posts…")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <button
-                className="btn secondary small"
-                disabled={loading}
-                onClick={() => void load()}
-              >
-                <RefreshCw size={14} />
-                {t("Refresh")}
-              </button>
-              <div className="toolbar-right">
-                <button className="btn" onClick={() => setEditing(null)}>
-                  <Plus size={16} />
-                  {t("Create a job")}
-                </button>
-              </div>
-            </div>
-            {!jobs.length && !loading && (
-              <Empty title={t("No job posts yet")}>
-                {t("Your published opportunities will appear on the careers page.")}
-              </Empty>
-            )}
-            {jobs
-              .filter((j) =>
-                j.title.toLowerCase().includes(search.toLowerCase()),
-              )
-              .map((j) => (
-                <div className="list-row" key={j.id}>
-                  <div>
-                    <h3>{j.title}</h3>
-                    <p className="muted">
-                      {j.department} · {j.location}
-                    </p>
-                    <Pill status={j.published ? "published" : "draft"} />
-                  </div>
-                  <div className="actions">
-                    <a
-                      className="btn secondary small"
-                      href={j.linkedin_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      LinkedIn
-                      <ArrowUpRight size={14} />
-                    </a>
-                    <button
-                      className="btn secondary small"
-                      onClick={() => setEditing(j)}
-                    >
-                      {t("Edit")}
-                    </button>
-                    <button
-                      className="btn secondary small"
-                      disabled={busy}
-                      onClick={() =>
-                        void action(
-                          async () => {
-                            const r = await db()
-                              .from("jobs")
-                              .update({
-                                published: !j.published,
-                                updated_at: new Date().toISOString(),
-                              })
-                              .eq("id", j.id)
-                              .select("id")
-                              .single();
-                            if (r.error) throw r.error;
-                          },
-                          j.published ? t("Job unpublished.") : t("Job published."),
-                        )
-                      }
-                    >
-                      {j.published ? t("Unpublish") : t("Publish")}
-                    </button>
-                    <button
-                      className="btn danger small"
-                      disabled={busy}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            t("Delete \"{title}\"? This removes it from the website.", { title: j.title }),
-                          )
-                        )
-                          void action(async () => {
-                            const r = await db()
-                              .from("jobs")
-                              .delete()
-                              .eq("id", j.id)
-                              .select("id")
-                              .single();
-                            if (r.error) throw r.error;
-                          }, t("Job deleted."));
-                      }}
-                    >
-                      {t("Delete")}
-                    </button>
-                  </div>
-                </div>
-              ))}
-          </section>
-        </>
-        )} />
+        <Route path="/hr/jobs" element={<PreserveSearchRedirect to={POSITIONS_LIST} />} />
         {role === "admin" && <Route path="/settings/accounts" element={(
           <>
           {role === "admin" && <CreateAccountPanel onCreated={load} />}

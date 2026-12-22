@@ -38,12 +38,14 @@ const KEYWORDS = [
   "achats", "achat", "acheteur", "acheteuse", "purchasing", "procurement", "buyer",
 ];
 
-export function queriesFor(domain: string): { current: string; departures: string; arrivals: string } {
-  if (normalizeDomain(domain) !== domain) throw new Error("Invalid company domain.");
-  const company = `company.domain = "${domain}"`;
+/** One or two domains of the same company: people at either one count. */
+export function queriesFor(domains: string | string[]): { current: string; departures: string; arrivals: string } {
+  const list = [domains].flat();
+  if (!list.length || list.length > 2 || list.some((d) => normalizeDomain(d) !== d)) throw new Error("Invalid company domain.");
+  const company = list.length === 1 ? `company.domain = "${list[0]}"` : `(${list.map((d) => `company.domain = "${d}"`).join(" or ")})`;
   const roles = `job_title contains (${KEYWORDS.map((k) => `"${k}"`).join(", ")})`;
   const year = "today() - interval 12 months";
-  const here = `clay.filter_to_companies(("${domain}"))`;
+  const here = `clay.filter_to_companies((${list.map((d) => `"${d}"`).join(", ")}))`;
   return {
     current: `select from people where ${here} and experiences.any(is_current = true and ${company} and ${roles})`,
     // Left the company, not just a post inside it.

@@ -61,6 +61,7 @@ const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" | "succ
   owner: "default",
   admin: "outline",
   // Opportunities (requisitions)
+  open: "success",
   submitted: "warning",
   filled: "default",
   cancelled: "destructive",

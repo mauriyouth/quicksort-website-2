@@ -3,7 +3,14 @@
   {
    "id": "9f1c2f3e-7a4b-4c5d-9e6f-2a3b4c5d6e7f",
    "title": "Platform Engineer",
-   "published": true
+   "published": true,
+   "slug": "platform-engineer",
+   "department": "Engineering",
+   "location": "Paris",
+   "employment_type": "Permanent (CDI)",
+   "description": "Join the platform team.",
+   "linkedin_url": "",
+   "updated_at": "2026-12-01T09:00:00Z"
   }
  ],
  "exits": [
@@ -706,7 +713,7 @@
    "id": "f54c02f1-0533-4abb-9c89-a7154185484a",
    "title": "Platform Engineer",
    "job_id": "9f1c2f3e-7a4b-4c5d-9e6f-2a3b4c5d6e7f",
-   "status": "approved",
+   "status": "open",
    "version": 2,
    "created_at": "2026-10-04T10:07:43.083311+00:00",
    "decided_at": "2026-10-04T10:07:43.083311+00:00",
@@ -728,7 +735,7 @@
    "id": "3c6fa228-5e0a-4b24-8ef4-0ce99f42dbf9",
    "title": "Data Engineer",
    "job_id": null,
-   "status": "approved",
+   "status": "open",
    "version": 2,
    "created_at": "2026-10-04T10:07:43.083311+00:00",
    "decided_at": "2026-10-04T10:07:43.083311+00:00",

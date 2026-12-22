@@ -85,6 +85,7 @@ const salarySchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
 });
+const jobPostSchema = z.object({id:z.string(),title:z.string(),slug:z.string(),department:z.string(),location:z.string(),employment_type:z.string(),description:z.string(),linkedin_url:z.string(),published:z.boolean(),updated_at:z.string()});
 const opportunitySchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -96,7 +97,7 @@ const opportunitySchema = z.object({
   skill_family: z.string(),
   owner_email: z.string(),
   target_tjm: z.number().nullable(),
-  status: z.string(),
+  status: z.enum(["draft","open","filled","closed"]),
   justification: z.string(),
   decided_by: z.string(),
   decided_at: z.string().nullable(),
@@ -285,7 +286,7 @@ const workspaceSchema = z.object({
  projects: z.array(staffingProjectSchema),
  clients: z.array(staffingClientSchema),
  accounts: z.array(accountSchema),
- capabilities: capabilitiesSchema, jobs: z.array(z.object({id:z.string(),title:z.string(),published:z.boolean()})),
+ capabilities: capabilitiesSchema, jobs: z.array(jobPostSchema),
 });
 const uuid = z.string().uuid();
 const text = z.string();
@@ -293,7 +294,7 @@ const date = z.iso.date();
 const nullableDate = date.nullable().optional();
 const version = { expected_version: z.number().int().positive() };
 const personFields = { full_name: text.trim().min(1).max(200), email: text.max(200).optional(), phone:text.max(40).optional(), headline:text.optional(),location:text.optional(),skills:text.optional(),languages:text.optional(),degrees:text.optional(),certifications:text.optional(),notes:text.optional(),source:text.optional(),owner_email:text.optional(),contact_allowed:z.boolean().optional(),linkedin_url:text.max(300).optional(),summary:text.max(5000).optional(),experience:z.array(experienceItemSchema).max(MAX_EXPERIENCE_ITEMS).optional(),skill_families:z.record(z.string().max(80),z.string().max(40)).optional() };
-const requisitionFields = {title:text.trim().min(1),hiring_mode:z.enum(['sur_mission','sur_profil']),job_id:uuid.nullable().optional(),project_id:uuid.nullable().optional(),client_ids:z.array(uuid).optional(),client_need:text.optional(),skill_family:text.optional(),owner_email:text.optional(),target_tjm:z.number().nonnegative().nullable().optional(),justification:text.optional()};
+const requisitionFields = {title:text.trim().min(1),hiring_mode:z.enum(['sur_mission','sur_profil']),project_id:uuid.nullable().optional(),client_ids:z.array(uuid).optional(),client_need:text.optional(),skill_family:text.optional(),owner_email:text.optional(),target_tjm:z.number().nonnegative().nullable().optional(),justification:text.optional()};
 const commandSchemas = {
  create_person:z.object({kind:z.literal('create_person'),...personFields}),
  update_person:z.object({kind:z.literal('update_person'),person_id:uuid,...version,...personFields}),
@@ -329,9 +330,11 @@ const commandSchemas = {
  assign_project:z.object({kind:z.literal('assign_project'),employee_id:uuid,project_id:uuid,position:text,pricing_line:text.optional(),allocation_pct:z.number().int().min(1).max(100),start_date:date,end_date:nullableDate,status:z.enum(['proposed','reserved','confirmed','active'])}),
  update_assignment:z.object({kind:z.literal('update_assignment'),assignment_id:uuid,...version,position:text,pricing_line:text.optional(),allocation_pct:z.number().int().min(1).max(100),start_date:date,end_date:nullableDate,status:z.enum(['proposed','reserved','confirmed','active']),rationale:text.trim().min(1)}),
  end_assignment:z.object({kind:z.literal('end_assignment'),assignment_id:uuid,...version,end_date:date,rationale:text.trim().min(1),cancel:z.boolean().optional()}),
- create_requisition:z.object({kind:z.literal('create_requisition'),...requisitionFields}),
+ create_requisition:z.object({kind:z.literal('create_requisition'),status:z.enum(['draft','open']).optional(),...requisitionFields}),
  update_requisition:z.object({kind:z.literal('update_requisition'),opportunity_id:uuid,...version,...requisitionFields}),
- publish_requisition:z.object({kind:z.literal('publish_requisition'),opportunity_id:uuid,...version,job_id:uuid}),
+ set_position_status:z.object({kind:z.literal('set_position_status'),opportunity_id:uuid,...version,status:z.enum(['draft','open','filled','closed'])}),
+ save_position_post:z.object({kind:z.literal('save_position_post'),opportunity_id:uuid,...version,title:text.trim().min(1),slug:text,department:text,location:text,employment_type:text,description:text,linkedin_url:text}),
+ set_position_published:z.object({kind:z.literal('set_position_published'),opportunity_id:uuid,...version,published:z.boolean()}),
  archive_requisition:z.object({kind:z.literal('archive_requisition'),opportunity_id:uuid,...version}),
  restore_requisition:z.object({kind:z.literal('restore_requisition'),opportunity_id:uuid,...version}),
  delete_requisition:z.object({kind:z.literal('delete_requisition'),opportunity_id:uuid,...version}),
@@ -340,7 +343,7 @@ const commandSchemas = {
  import_person:z.object({kind:z.literal('import_person'),...personFields,external_source:text.trim().min(1),external_id:text.trim().min(1),rationale:text.trim().min(1),employment:z.object({role:text,start_date:date,end_date:nullableDate}).optional()}),
 };
 const commandSchema = z.discriminatedUnion('kind',[commandSchemas.create_person.extend({request_id:uuid.optional()}),...Object.values(commandSchemas).filter(schema=>schema!==commandSchemas.create_person).map(schema=>schema.extend({request_id:uuid.optional()}))]);
-const resultSchema = z.object({request_id:uuid,created:z.boolean().optional(),person_id:uuid.optional(),application_id:uuid.optional(),employee_id:uuid.optional(),opportunity_id:uuid.optional(),interview_id:uuid.optional(),offer_id:uuid.optional(),task_id:uuid.optional(),salary_id:uuid.optional(),review_id:uuid.optional(),exit_id:uuid.optional(),item_id:uuid.optional(),assignment_id:uuid.optional(),suggestion_id:uuid.optional(),version:z.number().int().positive().optional()});
+const resultSchema = z.object({request_id:uuid,created:z.boolean().optional(),person_id:uuid.optional(),application_id:uuid.optional(),employee_id:uuid.optional(),opportunity_id:uuid.optional(),job_id:uuid.optional(),interview_id:uuid.optional(),offer_id:uuid.optional(),task_id:uuid.optional(),salary_id:uuid.optional(),review_id:uuid.optional(),exit_id:uuid.optional(),item_id:uuid.optional(),assignment_id:uuid.optional(),suggestion_id:uuid.optional(),version:z.number().int().positive().optional()});
 const requirementsSchema = z.array(z.object({key:text,label:text,done:z.boolean()}));
 
 export async function loadWorkspace(): Promise<Workspace> {

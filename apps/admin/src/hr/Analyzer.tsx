@@ -19,10 +19,12 @@ const VIEWS: { key: AnalyzerView; label: string }[] = [
  */
 export function Analyzer({
   jobs,
+  positions,
   documents,
   people,
 }: {
   jobs: Job[];
+  positions: { title: string; job_id: string | null }[];
   documents: Row<"candidate_documents">[];
   people: Row<"profiles">[];
 }) {
@@ -39,7 +41,7 @@ export function Analyzer({
         </TabsList>
       </Tabs>
       <div hidden={view !== "analyze"}>
-        <CvAnalyzer jobs={jobs} documents={documents} people={people} />
+        <CvAnalyzer jobs={jobs} positions={positions} documents={documents} people={people} />
       </div>
       {view === "history" && <AnalysisHistory />}
     </>

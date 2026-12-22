@@ -136,8 +136,10 @@ export function AccountMap({ client, contacts, onContactsChanged }: { client: Sa
 
   async function watch(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const domain = String(new FormData(e.currentTarget).get("domain"));
-    if (!await act("watch", { action: "watch", clientId: client.id, domain, watched: true }, t("{client} is now watched.", { client: client.name }))) return;
+    const form = new FormData(e.currentTarget);
+    const domain = String(form.get("domain"));
+    const secondDomain = String(form.get("second_domain") ?? "");
+    if (!await act("watch", { action: "watch", clientId: client.id, domain, secondDomain, watched: true }, t("{client} is now watched.", { client: client.name }))) return;
     setChangingDomain(false);
     if (data?.configured) await refresh();
   }
@@ -171,6 +173,11 @@ export function AccountMap({ client, contacts, onContactsChanged }: { client: Sa
                   {t("People are found by the company this domain belongs to.")}
                   {account && ` ${t("A different domain clears this map and starts a new one.")}`}
                 </FieldDescription>
+              </Field>
+              <Field className="max-w-sm">
+                <FieldLabel htmlFor="market-second-domain">{t("Second domain (optional)")}</FieldLabel>
+                <Input id="market-second-domain" name="second_domain" maxLength={300} defaultValue={account?.second_domain ?? ""} placeholder="example-group.com" />
+                <FieldDescription>{t("Also searches people listed under this domain, such as the group's site or the email domain. Changing it keeps the map.")}</FieldDescription>
               </Field>
               <div className="flex gap-2">
                 <Button type="submit" disabled={!!busy}>{busy ? t("Searching…") : t("Watch this account")}</Button>
@@ -210,7 +217,7 @@ export function AccountMap({ client, contacts, onContactsChanged }: { client: Sa
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 text-sm text-muted-foreground">
           {account.watched ? t("Watched") : t("Not watched")}
-          {` · ${account.domain} · `}
+          {` · ${account.domain}${account.second_domain ? ` + ${account.second_domain}` : ""} · `}
           {account.last_synced_at ? t("updated {date}", { date: formatDate(account.last_synced_at, { day: "numeric", month: "short", year: "numeric" }) }) : t("never updated")}
         </p>
         <div className="flex flex-wrap gap-2">

@@ -149,7 +149,7 @@ insert into public.hr_people(id,full_name,email) values
 create function pg_temp.hireable_application(id uuid, person uuid, title text) returns uuid language plpgsql as $$
 declare opp uuid;
 begin
- insert into public.opportunities(title,hiring_mode,status) values(title,'sur_mission','approved') returning opportunities.id into opp;
+ insert into public.opportunities(title,hiring_mode,status) values(title,'sur_mission','open') returning opportunities.id into opp;
  insert into public.hr_applications(id,person_id,opportunity_id,stage) values(id,person,opp,'contract');
  insert into public.interviews(application_id,kind,scheduled_at,status,scorecard) values
   (id,'hr',now()-interval '2 days','completed','[{"competency":"Experience","rating":4,"evidence":"Held"}]'),

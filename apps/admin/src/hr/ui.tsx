@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { X, ArrowUpRight } from 'lucide-react';
+import { X, ArrowUpRight, Search } from 'lucide-react';
 import { errorMessage } from '@quicksort/hr-db';
 import { formatDate, t } from '@quicksort/i18n';
 import { z } from 'zod';
@@ -24,8 +24,14 @@ import {
   FieldDescription,
   FieldLabel,
   Input,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
   NativeSelect,
   NativeSelectOption,
+  Tabs,
+  TabsList,
+  TabsTrigger,
   Textarea,
 } from '@quicksort-sas/ui';
 import { DateField } from '../DateField';
@@ -173,6 +179,7 @@ export function Field({
   max,
   step,
   rows = 3,
+  maxLength,
   onChange
 }: {
   name: string;
@@ -189,6 +196,8 @@ export function Field({
   max?: number | string;
   step?: string;
   rows?: number;
+  /** Character limit of a textarea (default 5000) or text input (default 300). */
+  maxLength?: number;
   onChange?: (value: string) => void;
 }) {
   const id = useId();
@@ -206,7 +215,7 @@ export function Field({
       {options.map(option => <NativeSelectOption key={option.value} value={option.value}>
         {option.label}
       </NativeSelectOption>)}
-    </NativeSelect> : type === 'textarea' ? <Textarea id={id} name={name} required={required} defaultValue={value ?? ''} rows={rows} maxLength={5000} aria-describedby={hintId} className={cn('resize-y', TEXTAREA_MIN[rows] ?? 'min-h-40')} /> : type === 'date' ? <DateField name={name} defaultValue={value == null ? '' : String(value)} required={required} min={typeof min === 'string' ? min : undefined} max={typeof max === 'string' ? max : undefined} aria-label={title} /> : <Input id={id} name={name} type={type} required={required} defaultValue={value ?? ''} min={min} max={max} step={step} maxLength={type === 'text' ? 300 : undefined} aria-describedby={hintId} />}
+    </NativeSelect> : type === 'textarea' ? <Textarea id={id} name={name} required={required} defaultValue={value ?? ''} rows={rows} maxLength={maxLength ?? 5000} aria-describedby={hintId} className={cn('resize-y', TEXTAREA_MIN[rows] ?? 'min-h-40')} /> : type === 'date' ? <DateField name={name} defaultValue={value == null ? '' : String(value)} required={required} min={typeof min === 'string' ? min : undefined} max={typeof max === 'string' ? max : undefined} aria-label={title} /> : <Input id={id} name={name} type={type} required={required} defaultValue={value ?? ''} min={min} max={max} step={step} maxLength={type === 'text' ? maxLength ?? 300 : undefined} aria-describedby={hintId} />}
     {hint && <FieldDescription id={hintId} className="text-xs">
       {hint}
     </FieldDescription>}
@@ -534,9 +543,12 @@ export function Form({
   success,
   button = t('Save'),
   busy = false,
-  reset = false
+  reset = false,
+  choices,
+  onDirtyChange
 }: {
   children: ReactNode;
+  /** The form data includes the clicked button: `choice` = its `value` when `choices` is set. */
   submit: (form: FormData) => unknown;
   run: RunCommand;
   title?: string;
@@ -544,22 +556,51 @@ export function Form({
   button?: string;
   busy?: boolean;
   reset?: boolean;
+  /** Several submit buttons in place of `button`, the last one primary. */
+  choices?: { value: string; label: string }[];
+  /** Told when the fields first change and when they are saved or discarded
+      (a “Discard changes” button shows while they differ). False on unmount. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [fieldsKey, setFieldsKey] = useState(0);
+  const [dirty, setDirtyState] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const dirtyRef = useRef(false);
+  const onDirtyRef = useRef(onDirtyChange);
+  onDirtyRef.current = onDirtyChange;
   const retry = useRetryCommand();
+  const setDirty = (value: boolean) => {
+    if (!onDirtyRef.current || dirtyRef.current === value) return;
+    dirtyRef.current = value;
+    setDirtyState(value);
+    onDirtyRef.current(value);
+  };
+  useEffect(() => () => {
+    if (dirtyRef.current) onDirtyRef.current?.(false);
+  }, []);
+  function discard() {
+    formRef.current?.reset();
+    // State-driven fields (search pickers, dates) ignore form.reset(); remount them.
+    setFieldsKey(key => key + 1);
+    setError('');
+    setMessage('');
+    setDirty(false);
+  }
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const data = new FormData(form, event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null);
     setSaving(true);
     setError('');
     setMessage('');
     try {
-      await run(retry.prepare(submit(new FormData(form))), success);
+      await run(retry.prepare(submit(data)), success);
       retry.complete();
+      setDirty(false);
       setMessage(success ?? t('Saved.'));
       if (reset) {
         form.reset();
@@ -574,21 +615,29 @@ export function Form({
       setSaving(false);
     }
   }
-  return <form className="@container flex min-w-0 flex-col gap-4" onSubmit={event => void onSubmit(event)}>
+  return <form ref={formRef} className="@container flex min-w-0 flex-col gap-4" onSubmit={event => void onSubmit(event)} onInput={() => setDirty(true)} onChange={() => setDirty(true)} onClick={event => {
+    // Pickers change their value with plain buttons (add or remove a linked record).
+    if (event.target instanceof Element && event.target.closest('[data-form-fields] button[type="button"]')) setDirty(true);
+  }}>
     {title && <h3 className="m-0 text-[15px] font-medium">
       {title}
     </h3>}
-    <div className="grid gap-4 @md:grid-cols-2" key={fieldsKey}>
+    <div className="grid gap-4 @md:grid-cols-2" key={fieldsKey} data-form-fields="">
       {children}
     </div>
     {error && <Alert ref={errorRef} tabIndex={-1} variant="destructive" className="outline-none">
       <AlertDescription>{error}</AlertDescription>
     </Alert>}
     {message && <p role="status" className="m-0 text-[13px] text-muted-foreground">{message}</p>}
-    <div className="flex justify-end">
-      <Button disabled={busy || saving} type="submit">
+    <div className="flex justify-end gap-2">
+      {dirty && <Button type="button" variant="ghost" disabled={saving} onClick={discard}>
+        {t('Discard changes')}
+      </Button>}
+      {choices ? choices.map((choice, index) => <Button key={choice.value} disabled={busy || saving} type="submit" name="choice" value={choice.value} variant={index === choices.length - 1 ? 'default' : 'outline'}>
+        {choice.label}
+      </Button>) : <Button disabled={busy || saving} type="submit">
         {saving ? t('Saving…') : button}
-      </Button>
+      </Button>}
     </div>
   </form>;
 }
@@ -727,4 +776,45 @@ export function Dialog({
       </>}
     </DialogContent>
   </UiDialog>;
+}
+// Rewrite one query param on the current URL (list filters, recruiting tab).
+export const withParam = (key: string, value: string) => {
+  const url = new URL(window.location.href);
+  if (value) url.searchParams.set(key, value);else url.searchParams.delete(key);
+  return url.pathname + url.search + url.hash;
+};
+/** Search input for a list (people, board, talent pool). */
+export function SearchBox({
+  value,
+  change,
+  placeholder = t('Search people, skills or roles'),
+  className
+}: {
+  value: string;
+  change: (value: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
+  return <InputGroup className={cn('w-full sm:w-72', className)}>
+    <InputGroupAddon>
+      <Search aria-hidden="true" />
+    </InputGroupAddon>
+    <InputGroupInput type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={event => change(event.target.value)} />
+  </InputGroup>;
+}
+/** Underline tabs with an optional count; the panels render below, outside the list. */
+export function ViewTabs({ label: ariaLabel, value, onChange, items }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  items: { value: string; title: string; count?: number }[];
+}) {
+  return <Tabs value={value} onValueChange={next => onChange(String(next))} className="min-w-0">
+    <TabsList variant="line" aria-label={ariaLabel} className="h-10 w-full justify-start gap-5 overflow-x-auto border-b border-border">
+      {items.map(item => <TabsTrigger key={item.value} value={item.value} className="flex-none gap-1.5 group-data-horizontal/tabs:after:bottom-0">
+        {item.title}
+        {item.count !== undefined && <span className="num text-xs text-muted-foreground">{item.count}</span>}
+      </TabsTrigger>)}
+    </TabsList>
+  </Tabs>;
 }

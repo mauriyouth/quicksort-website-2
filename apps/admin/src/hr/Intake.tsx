@@ -9,20 +9,22 @@ import { Button, Card, CardContent, Checkbox, Field as UiField, FieldLabel } fro
 import { CredentialListField, Field, Form, Tag, checked, label, text, type RunCommand } from './ui';
 import type { Opportunity } from './domain';
 import { fileCv } from './recruitmentCv';
-/** Positions a new candidate can be filed against (closed ones are hidden). */
-const CLOSED_POSITION = new Set(['filled', 'closed', 'cancelled', 'rejected']);
+import { canAddCandidates } from './positions';
 const removeTransferCopy = (path: string) => void db().storage.from('candidate-documents').remove([path]).catch(() => {});
 export function Intake({
   actorEmail,
   run,
   busy,
   positions,
+  positionId,
   onAdded
 }: {
   actorEmail: string;
   run: RunCommand;
   busy: boolean;
   positions: Opportunity[];
+  /** Preselects this position (adding a candidate from a position page). */
+  positionId?: string;
   /** Called once the person is saved; a warning means a follow-up step (application, Drive filing) failed. */
   onAdded: (warning?: string) => void;
 }) {
@@ -42,7 +44,8 @@ export function Intake({
   useEffect(() => () => {
     if (storagePath.current) removeTransferCopy(storagePath.current);
   }, []);
-  const openPositions = positions.filter(position => !CLOSED_POSITION.has(position.status));
+  // Only open positions take applications.
+  const openPositions = positions.filter(canAddCandidates);
   async function parse(file: File | undefined) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.pdf') || !file.size || file.size > MAX_INTAKE_PDF_BYTES) {
@@ -182,7 +185,7 @@ export function Intake({
         contact_allowed: checked(data, 'contact_allowed'),
         position_id: text(data, 'position_id')
       })}>
-        <Field name="position_id" label={t('Position')} options={openPositions.map(position => ({
+        <Field name="position_id" label={t('Position')} value={positionId} options={openPositions.map(position => ({
           value: position.id,
           label: position.title
         }))} hint={profile ? t('The CV is filed on Google Drive under <year>/<position>, or "Candidatures spontanées" when no position is set.') : t('Creates the application to this position.')} />

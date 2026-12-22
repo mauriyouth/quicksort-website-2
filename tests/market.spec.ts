@@ -122,10 +122,12 @@ test('a new account is watched from its website, then refreshed', async ({ page 
   const posts = await mock(page, state, (body, s) => { s.account ??= { ...account, last_synced_at: null }; if (body.action === 'refresh') Object.assign(s, full()); });
   await open(page);
   await expect(page.getByLabel('Company web domain')).toHaveValue('acme.example');
+  await page.getByLabel('Second domain (optional)').fill('acme-group.example');
   await page.screenshot({ path: 'test-results/market-start.png', fullPage: true });
   await page.getByRole('button', { name: 'Watch this account' }).click();
   await expect(page.getByRole('table')).toContainText('Robin Vale');
   expect(posts.map((p) => p.action)).toEqual(['watch', 'refresh']);
+  expect(posts[0].secondDomain).toBe('acme-group.example');
   await page.getByRole('button', { name: 'Change domain' }).click();
   await expect(page.getByText('A different domain clears this map')).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();

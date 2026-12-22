@@ -97,6 +97,23 @@ test("watching cleans the domain, and a new domain starts an empty map", async (
   assert.deepEqual([f.tables.market_people.length, f.tables.market_accounts[0].last_synced_at], [0, null]);
 });
 
+test("a second domain widens the search without clearing the map", async () => {
+  const f = fixture();
+  assert.equal((await f.post({ action: "watch", clientId: C1, domain: "cea.fr", secondDomain: "https://www.CEA-Group.com/", watched: true })).code, 200);
+  assert.deepEqual([f.tables.market_accounts[0].second_domain, f.tables.market_people.length], ["cea-group.com", 1]);
+  assert.equal((await f.get()).body.account.second_domain, "cea-group.com");
+  await f.post({ action: "watch", clientId: C1, domain: "cea.fr", watched: false });
+  assert.equal(f.tables.market_accounts[0].second_domain, "cea-group.com");
+  assert.equal((await f.post({ action: "watch", clientId: C1, domain: "cea.fr", secondDomain: "not a domain", watched: true })).body.code, "bad_domain");
+  await f.post({ action: "watch", clientId: C1, domain: "cea.fr", secondDomain: "CEA.fr", watched: true });
+  assert.equal(f.tables.market_accounts[0].second_domain, null);
+  await f.post({ action: "watch", clientId: C1, domain: "cea.fr", secondDomain: "cea-group.com", watched: true });
+  await f.post({ action: "watch", clientId: C1, domain: "acme.fr", watched: true });
+  assert.deepEqual([f.tables.market_accounts[0].second_domain, f.tables.market_people.length], [null, 0]);
+  await f.post({ action: "watch", clientId: C2, domain: "cms.law", secondDomain: "cms-fl.com", watched: true });
+  assert.equal(f.tables.market_accounts[1].second_domain, "cms-fl.com");
+});
+
 test("a contact from another client cannot be linked", async () => {
   const f = fixture();
   assert.equal((await f.post({ action: "link", personId: P1, contactId: K2 })).code, 404);

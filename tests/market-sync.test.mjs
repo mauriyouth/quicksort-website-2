@@ -9,7 +9,7 @@ const post = (title, { current = true, start = "2020-01", end = null, domain = "
 const person = (profileId, name, ...experiences) => ({ profileId, name, linkedinUrl: url(`p-${profileId}`), experiences });
 const list = (people = [], complete = true) => ({ people, complete });
 const plan = ({ current = list(), departures = list(), arrivals = list(), stored = [] }) =>
-  planSync({ domain: "cea.fr", fetched: { current, departures, arrivals }, stored, now });
+  planSync({ domains: ["cea.fr"], fetched: { current, departures, arrivals }, stored, now });
 const store = (p, over = {}) => ({ ...plan({ current: list([p]) }).people[0], id: `row-${p.profileId}`, ...over });
 const dsi = person(1, "Ada One", post("DSI"));
 
@@ -19,6 +19,12 @@ test("keeps deciders and buyers of this company only", () => {
     person(4, "Di Four", post("DSI", { domain: "other.fr" })), person(5, "Ed Five", post("Ingénieur"), post("Head of Data", { start: "2019-01" })),
   ]) });
   assert.deepEqual(got.people.map((p) => [p.clay_profile_id, p.role_group, p.title]), [[1, "decider", "DSI"], [2, "buyer", "Acheteur"], [5, "decider", "Head of Data"]]);
+});
+
+test("with a second domain, posts at either domain count", () => {
+  const people = [dsi, person(2, "Bo Two", post("Head of Data", { domain: "cea-group.com" })), person(3, "Cy Three", post("DSI", { domain: "other.fr" }))];
+  const got = planSync({ domains: ["cea.fr", "cea-group.com"], fetched: { current: list(people), departures: list(), arrivals: list() }, stored: [], now });
+  assert.deepEqual(got.people.map((p) => p.clay_profile_id), [1, 2]);
 });
 
 test("arrivals and internal moves are told apart, old starts are neither", () => {
@@ -90,7 +96,7 @@ function memoryStore({ locked = false, due = [] } = {}) {
   const log = [];
   return {
     log,
-    tryLock: async (id) => { log.push(["lock", id]); return locked ? null : { domain: "cea.fr" }; },
+    tryLock: async (id) => { log.push(["lock", id]); return locked ? null : { domains: ["cea.fr"] }; },
     people: async () => [],
     apply: async (id, p) => { log.push(["apply", id, p.people.length]); },
     purge: async (_now, id) => { log.push(["purge", id]); },

@@ -63,6 +63,7 @@ export type SpotlightOpportunity = {
   title: string;
   client_need: string;
   status: string;
+  job_id?: string | null;
 };
 export type SpotlightJob = {
   id: string;
@@ -277,7 +278,10 @@ export function SpotlightSearch({
         target: "sales-projects",
       }),
     );
-    jobs.forEach((j) =>
+    // A job post lives on its position: the hit opens that position's job post.
+    jobs.forEach((j) => {
+      const position = opportunities.find((o) => o.job_id === j.id);
+      if (!position) return;
       out.push({
         key: `job:${j.id}`,
         group: "Job posts",
@@ -285,9 +289,10 @@ export function SpotlightSearch({
         sub: [j.department, j.location].filter(Boolean).join(" · "),
         haystack: `${j.title} ${j.department} ${j.location}`,
         icon: Briefcase,
-        target: "jobs",
-      }),
-    );
+        target: "recruiting",
+        params: { need: position.id, tab: "post" },
+      });
+    });
     requests.forEach((r) =>
       out.push({
         key: `request:${r.id}`,

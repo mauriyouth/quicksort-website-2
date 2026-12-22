@@ -86,8 +86,15 @@ try {
       }
       psql("delete from public.opportunities where title='Unmapped legacy journey';", upgradeDatabase);
     }
+    // Hiring needs with legacy statuses and shared or orphan posts, as they stood before positions.
+    if (file === '20270111090000_positions_data.sql') psql(readFileSync(resolve(root, 'tests/positions-upgrade-fixture.sql'), 'utf8'), upgradeDatabase);
     psql(`begin;\n${readFileSync(resolve(root, 'supabase/migrations', file), 'utf8')}\ncommit;`, upgradeDatabase);
+    if (file === '20270111090000_positions_data.sql') {
+      psql(readFileSync(resolve(root, 'tests/positions-upgrade-assertions.sql'), 'utf8'), upgradeDatabase);
+      console.log('Positions upgrade passed: legacy statuses mapped, one post per position, orphan posts got positions.');
+    }
   }
+  if (!files.includes('20270111090000_positions_data.sql')) throw new Error('The positions data migration is missing.');
   psql(readFileSync(resolve(root, 'tests/hr-upgrade-assertions.sql'), 'utf8'), upgradeDatabase);
   console.log('Legacy upgrade passed: preserved identities, dates, notes, audit archives, candidate requests and sales records; actual HR RPC works.');
 } finally {

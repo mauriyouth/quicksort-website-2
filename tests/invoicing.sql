@@ -86,4 +86,47 @@ insert into public.invoicing_product_links(project_id,pricing_line,provider,prov
  ('35000000-0000-4000-8000-000000000001','default','qonto','qp-1','Dev',null),
  ('35000000-0000-4000-8000-000000000001','default','pennylane','pp-1','Dev','FR_200');
 select pg_temp.assert_true((select vat_code='FR_200' from public.invoicing_product_links where provider='pennylane'),'product link keeps its VAT code');
+
+-- CRA validation (October, no invoice): admin/HR sign off, consultants are then locked out.
+create function pg_temp.save_oct(version integer) returns jsonb language sql as $$
+ select public.cra_save_month('33000000-0000-4000-8000-000000000001','2026-10-01',version,'[{"day":"2026-10-01","status":"internal","project_id":null}]');
+$$;
+select set_config('request.jwt.claims','{"sub":"31000000-0000-4000-8000-000000000002","role":"authenticated"}',true);
+select pg_temp.assert_true((pg_temp.save_oct(0)->>'version')::integer=1,'Employee saves an open month');
+do $$ begin
+ begin
+  perform public.cra_validate_month('33000000-0000-4000-8000-000000000001','2026-10-01',1);
+  raise exception 'FAILED: Employee validated a CRA';
+ exception when others then if sqlerrm not like '%Only admins and HR%' then raise; end if; end;
+ begin
+  perform public.cra_team_month('2026-10-01');
+  raise exception 'FAILED: Employee read the team CRAs';
+ exception when others then if sqlerrm not like '%Only admins and HR%' then raise; end if; end;
+end; $$;
+select set_config('request.jwt.claims','{"sub":"31000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
+do $$ begin
+ begin
+  perform public.cra_validate_month('33000000-0000-4000-8000-000000000001','2026-10-01',0);
+  raise exception 'FAILED: Validated a stale version';
+ exception when others then if sqlerrm not like '%changed by another person%' then raise; end if; end;
+ begin
+  perform public.cra_validate_month('33000000-0000-4000-8000-000000000001','2026-09-01',0);
+  raise exception 'FAILED: Validated a month without a CRA';
+ exception when others then if sqlerrm not like '%no entries yet%' then raise; end if; end;
+end; $$;
+select pg_temp.assert_true((public.cra_validate_month('33000000-0000-4000-8000-000000000001','2026-10-01',1)->>'validated_by')='inv-hr@example.invalid','HR validates and the snapshot names them');
+select pg_temp.assert_true((select (row->>'validated_at') is not null and (row->>'version')::integer=1 and jsonb_array_length(row->'entries')=1
+ from jsonb_array_elements(public.cra_team_month('2026-10-01')) row where row->>'employee_id'='33000000-0000-4000-8000-000000000001'),'Team read shows the validated CRA');
+select set_config('request.jwt.claims','{"sub":"31000000-0000-4000-8000-000000000002","role":"authenticated"}',true);
+do $$ begin
+ begin
+  perform pg_temp.save_oct(1);
+  raise exception 'FAILED: Employee saved a validated month';
+ exception when others then if sqlerrm not like '%validated and is locked%' then raise; end if; end;
+end; $$;
+select set_config('request.jwt.claims','{"sub":"31000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
+select pg_temp.assert_true((pg_temp.save_oct(1)->>'validated_at') is not null,'Admin saves a validated month and it stays validated');
+select pg_temp.assert_true((public.cra_unvalidate_month('33000000-0000-4000-8000-000000000001','2026-10-01')->>'validated_at') is null,'Admin reopens a CRA');
+select set_config('request.jwt.claims','{"sub":"31000000-0000-4000-8000-000000000002","role":"authenticated"}',true);
+select pg_temp.assert_true((pg_temp.save_oct(2)->>'version')::integer=3,'Employee saves a reopened month');
 rollback;

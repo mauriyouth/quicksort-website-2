@@ -33,6 +33,7 @@ import { DateField } from '../DateField';
 import { Intake } from './Intake';
 import { AddCandidate } from './AddCandidate';
 import { CraScreen } from '../cra/CraScreen';
+import { CraOverviewPanel } from '../cra/TeamCra';
 import { loadMonth } from '../cra/data';
 import { balanceFor, fmtDays, useLeaveBalances } from '../cra/balances';
 import { accruesLeave, monthDays } from '../cra/domain';
@@ -272,7 +273,7 @@ function HrWorkspaceContent({
     {loading && !workspace ? <Empty>
       <span role="status">{t('Loading the HR workspace…')}</span>
     </Empty> : context && (canRecruit || canStaff) ? <>
-      {view === 'overview' && !selectedPerson && <Overview context={context} />}
+      {view === 'overview' && !selectedPerson && <Overview context={context} role={role} />}
       {view === 'recruiting' && !selectedPerson && (position?.id && canRecruit ? <PositionPage key={position.id} positionId={position.id} tab={position.tab} context={context} /> : <Recruiting context={context} />)}
       {view === 'people' && !selectedPerson && <People context={context} />}
       {view === 'journeys' && !selectedPerson && <Journeys context={context} />}
@@ -482,9 +483,11 @@ function Overview({
     workspace,
     open,
     actorEmail
-  }
+  },
+  role
 }: {
   context: PageContext;
+  role: string;
 }) {
   const day = today();
   const in30days = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
@@ -496,6 +499,8 @@ function Overview({
   const offers = workspace.offers.filter(offer => ['draft', 'pending_approval', 'pending_direction'].includes(offer.status));
   const reviews = workspace.reviews.filter(review => review.status === 'scheduled').sort((a, b) => a.due_date.localeCompare(b.due_date));
   const exits = workspace.exits.filter(exit => exit.status === 'open');
+  // Team CRAs are admin/HR only (the RPC refuses anyone else).
+  const canSeeCra = role === 'admin' || role === 'hr';
   return <>
     <Metrics>
       <Metric value={active.length} title={t('Active applications')} to={BOARD_URL} />
@@ -523,6 +528,7 @@ function Overview({
         </Section>
       </div>
       <div className="flex min-w-0 flex-col gap-6">
+        {canSeeCra && <CraOverviewPanel />}
         <Section title={t('Upcoming interviews')} detail={t('Send calendar invitations manually after scheduling.')}>
           {interviews.length ? <Queue>
             {interviews.slice(0, 5).map(interview => {

@@ -19,7 +19,7 @@ const eighteen = WEEKDAYS.filter((d) => d !== 11).slice(0, 18).map(entry);
 function input(over = {}) {
   return {
     month: "2026-11", startMonth: "2026-11-01", employees: [employee],
-    craByEmployee: { e1: { version: 4, entries: eighteen } },
+    craByEmployee: { e1: { version: 4, entries: eighteen, validated: true } },
     assignments: [assignment], projects: [project], extensionsByProject: {},
     clients: [{ id: "c1", name: "Client One" }, { id: "c2", name: "Intermediary" }],
     linkedClientIds: new Set(["c1"]),
@@ -67,4 +67,18 @@ test("intermediary is billed and must be linked", () => {
 test("missing working days excludes holidays", () => {
   const entries = WEEKDAYS.filter((d) => d !== 11 && d !== 12).map(entry);
   assert.deepEqual(missingWorkingDays("2026-11", entries, { start_date: "2020-01-01", end_date: null }), ["2026-11-12"]);
+});
+
+test("a CRA not validated blocks the row unless an invoice already covers it", () => {
+  const open = { e1: { version: 4, entries: eighteen, validated: false } };
+  assert.deepEqual(toInvoiceRows(input({ craByEmployee: open }))[0].blockers, ["cra_not_validated"]);
+  const draft = { id: "i1", project_id: "p1", employee_id: "e1", period_month: "2026-11-01", status: "draft", source: "cra", cra_version: 4, total_ht: 11700, number: null };
+  assert.deepEqual(toInvoiceRows(input({ craByEmployee: open, invoices: [draft] }))[0].blockers, []);
+});
+
+test("missingWorkingDays can stop at a day, for a month in progress", () => {
+  const emp = { start_date: "2020-01-01", end_date: null };
+  assert.equal(missingWorkingDays("2026-11", [], emp).length, 20);
+  assert.deepEqual(missingWorkingDays("2026-11", [], emp, "2026-11-04"), ["2026-11-02", "2026-11-03", "2026-11-04"]);
+  assert.deepEqual(missingWorkingDays("2026-11", [{ day: "2026-11-02", part: "am" }, { day: "2026-11-02", part: "pm" }], emp, "2026-11-03"), ["2026-11-03"]);
 });

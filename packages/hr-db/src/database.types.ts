@@ -1171,6 +1171,9 @@ export type Database = {
       ops_share_directory: { Args: Record<PropertyKey, never>; Returns: { email: string; full_name: string }[] };
       cra_month_snapshot: { Args: { target_employee: string; target_month: string }; Returns: Json };
       cra_save_month: { Args: { target_employee: string; target_month: string; expected_version: number; entries: Json }; Returns: Json };
+      cra_validate_month: { Args: { target_employee: string; target_month: string; expected_version: number }; Returns: Json };
+      cra_unvalidate_month: { Args: { target_employee: string; target_month: string }; Returns: Json };
+      cra_team_month: { Args: { target_month: string }; Returns: Json };
       employee_leave_balances: {
         Args: Record<PropertyKey, never>
         Returns: { employee_id: string; kind: string; accrued: number; consumed: number; available: number }[]

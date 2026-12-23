@@ -24,7 +24,7 @@ const employees = [
   { id: employeeId, full_name: 'Sam Rivera', role: 'Engineer', start_date: '2026-01-01', end_date: null },
   { id: otherEmployeeId, full_name: 'Jordan Lee', role: 'Designer', start_date: '2026-10-12', end_date: null },
 ];
-async function mock(page: Page, { admin = false, failSave = false, conflict = false, invoiced = false, freelance = false, assignments }: { admin?: boolean; failSave?: boolean; conflict?: boolean; invoiced?: boolean; freelance?: boolean; assignments?: unknown[] } = {}) {
+async function mock(page: Page, { admin = false, failSave = false, conflict = false, invoiced = false, freelance = false, validated = false, assignments }: { admin?: boolean; failSave?: boolean; conflict?: boolean; invoiced?: boolean; freelance?: boolean; validated?: boolean; assignments?: unknown[] } = {}) {
   const saves: z.infer<typeof saveSchema>[] = [];
   const months = new Map<string, Snapshot>();
   const contextAssignments = assignments ?? [{ id: '33000000-0000-4000-8000-000000000001', employee_id: employeeId, project_id: projectId, title: 'Client platform', client_name: 'Acme', start_date: '2026-10-05', end_date: '2026-10-16', status: 'active' }];
@@ -38,9 +38,11 @@ async function mock(page: Page, { admin = false, failSave = false, conflict = fa
     });
     // Leave-balance strip: no balances and default accrual rates.
     if (path.endsWith('/employee_leave_balances') || path.endsWith('/leave_accrual_settings')) return reply([]);
+    // The admin screen's invoices panel reads other endpoints: not part of these tests.
+    if (!route.request().postDataJSON()) return reply({ message: `Unexpected endpoint ${path}` }, 404);
     const input = z.object({ target_employee: z.uuid(), target_month: z.iso.date() }).parse(route.request().postDataJSON());
     const key = `${input.target_employee}:${input.target_month}`;
-    const snapshot = months.get(key) || { version: 0, entries: [], updated_at: null, updated_by: null, invoiced };
+    const snapshot = months.get(key) || { version: validated ? 1 : 0, entries: [], updated_at: validated ? '2026-11-02T09:00:00Z' : null, updated_by: null, invoiced, validated_at: validated ? '2026-11-03T09:00:00Z' : null, validated_by: validated ? 'hr@example.invalid' : null };
     if (path.endsWith('/cra_month_snapshot')) return reply(snapshot);
     if (path.endsWith('/cra_save_month')) {
       const save = saveSchema.parse(route.request().postDataJSON());
@@ -311,6 +313,22 @@ test('invoiced month is read-only for the consultant', async ({ page }) => {
   await expect(dayCell(page, '2026-10-05')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: /^Fill .* empty$/ })).toHaveCount(0);
+});
+
+test('validated month is read-only for the consultant', async ({ page }) => {
+  await mock(page, { validated: true });
+  await openOctober(page);
+  await expect(page.getByText(/^Validated on .*\. Ask an admin or HR to reopen it\.$/)).toBeVisible();
+  await expect(dayCell(page, '2026-10-05')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+});
+
+test('admin/HR see who validated and can reopen', async ({ page }) => {
+  await mock(page, { admin: true, validated: true });
+  await openOctober(page, true);
+  await expect(page.getByText(/^Validated by hr@example\.invalid on /)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reopen' })).toBeEnabled();
+  await expect(dayCell(page, '2026-10-05')).toBeEnabled();
 });
 
 test('invoiced month warns admin/HR but stays editable', async ({ page }) => {

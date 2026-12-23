@@ -34,8 +34,8 @@ export const contextSchema = z.object({
 });
 // Snapshots written before half-day support have no `part` — treat those
 // entries as full days so old months keep loading until the migration runs.
-const storedEntrySchema = z.preprocess(value => typeof value === 'object' && value !== null && !('part' in value) ? { part: 'full', ...value } : value, entrySchema);
-export const snapshotSchema = z.object({ version: z.number().int().nonnegative(), entries: z.array(storedEntrySchema), updated_at: z.string().nullable(), updated_by: z.string().nullable(), invoiced: z.boolean().default(false) });
+export const storedEntrySchema = z.preprocess(value => typeof value === 'object' && value !== null && !('part' in value) ? { part: 'full', ...value } : value, entrySchema);
+export const snapshotSchema = z.object({ version: z.number().int().nonnegative(), entries: z.array(storedEntrySchema), updated_at: z.string().nullable(), updated_by: z.string().nullable(), invoiced: z.boolean().default(false), validated_at: z.string().nullable().default(null), validated_by: z.string().nullable().default(null) });
 export type Entry = z.infer<typeof entrySchema>;
 export type Context = z.infer<typeof contextSchema>;
 export type Employee = Context['employees'][number];
@@ -102,6 +102,40 @@ export function frenchHolidays(year: number) {
     [`${year}-11-11`]: 'Armistice 1918',
     [`${year}-12-25`]: 'Noël',
   } as Record<string, string>;
+}
+/**
+ * Working days of `month` (YYYY-MM) inside the employment that no entry fully
+ * covers (a full day, or both halves). Weekends and French public holidays
+ * don't count. `until` (YYYY-MM-DD) stops the count early, for a month in progress.
+ * Shared by invoicing (server) and the team CRA pages.
+ */
+export function missingWorkingDays(
+  month: string,
+  entries: { day: string; part: 'full' | 'am' | 'pm' }[],
+  employment: { start_date: string; end_date: string | null },
+  until?: string,
+): string[] {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const holidays = frenchHolidays(year);
+  const cover = new Map<string, { full: boolean; am: boolean; pm: boolean }>();
+  for (const entry of entries) {
+    const covered = cover.get(entry.day) ?? { full: false, am: false, pm: false };
+    covered[entry.part] = true;
+    cover.set(entry.day, covered);
+  }
+  const out: string[] = [];
+  for (let d = 1; d <= last; d++) {
+    const day = `${month}-${String(d).padStart(2, '0')}`;
+    if (until && day > until) break;
+    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+    if (weekday === 0 || weekday === 6 || holidays[day]) continue;
+    if (day < employment.start_date || (employment.end_date && day > employment.end_date)) continue;
+    const covered = cover.get(day);
+    if (covered && (covered.full || (covered.am && covered.pm))) continue;
+    out.push(day);
+  }
+  return out;
 }
 export function monthDays(month: string) {
   const parsed = monthSchema.parse(month);

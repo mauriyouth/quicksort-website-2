@@ -5,7 +5,7 @@ import type { StatusLabel } from "./format";
 
 export type InvoiceStatus = "draft" | "finalized" | "paid" | "canceled";
 
-export type Blocker = "client_not_linked" | "no_pricing_line" | "no_rate" | "product_not_linked";
+export type Blocker = "cra_not_validated" | "client_not_linked" | "no_pricing_line" | "no_rate" | "product_not_linked";
 export type RowWarning = "cra_incomplete";
 
 export type ToInvoiceRow = {

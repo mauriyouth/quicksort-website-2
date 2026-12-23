@@ -1,3 +1,4 @@
+import { monthPath as craMonthPath } from "../../cra/team";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, X } from "lucide-react";
@@ -236,7 +237,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
                           {[...r.blockers, ...r.warnings].map((b) => (
                             <Link key={b}
                               className={cn("mt-1.5 block text-xs underline-offset-4 hover:underline", r.blockers.includes(b as never) ? "text-destructive" : "text-muted-foreground")}
-                              to={b === "client_not_linked" || b === "product_not_linked" ? `/sales/invoicing/settings` : b === "cra_incomplete" ? "/hr/cra" : `/sales/projects/${projectId}`}>
+                              to={b === "client_not_linked" || b === "product_not_linked" ? `/sales/invoicing/settings` : b === "cra_incomplete" || b === "cra_not_validated" ? craMonthPath(r.month) : `/sales/projects/${projectId}`}>
                               {blockerLabel(b, issueWith)}
                             </Link>
                           ))}

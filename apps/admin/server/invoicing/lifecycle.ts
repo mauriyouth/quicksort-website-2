@@ -31,6 +31,7 @@ export class HttpError extends Error {
 type Row = Record<string, any>;
 const nameOf = (id: unknown) => PROVIDER_NAMES[id as ProviderId] ?? "the provider";
 const blockerMessages = (name: string): Record<string, string> => ({
+  cra_not_validated: "Validate this consultant's CRA for the month first.",
   no_days: "This consultant has no CRA days on this project for that month.",
   client_not_linked: `Link this client to ${name} first.`,
   no_pricing_line: "Pick a pricing line on the staffing first.",
@@ -190,7 +191,7 @@ async function loadSources(
   const skip = employeeIds !== null && employeeIds.length === 0;
   const [entries, craMonths, extensions, people] = await Promise.all([
     skip ? [] : many(scoped(client.from("cra_entries").select("employee_id,month,day,part,status,project_id")), "Could not read CRA entries."),
-    skip ? [] : many(scoped(client.from("cra_months").select("employee_id,month,version")), "Could not read CRA months."),
+    skip ? [] : many(scoped(client.from("cra_months").select("employee_id,month,version,validated_at")), "Could not read CRA months."),
     projectIds.length ? many(client.from("sales_project_extensions").select("project_id,status,start_date,end_date,tjm_profiles").in("project_id", projectIds), "Could not read extensions.") : [],
     personIds.length ? many(client.from("hr_people").select("id,full_name").in("id", personIds), "Could not read people.") : [],
   ]);
@@ -201,12 +202,12 @@ async function loadSources(
   return { projects, employees, entries, craMonths, assignments, extensions, clients, clientLinks, productLinks, invoices };
 }
 
-function craFor(src: Sources, employeeId: string, month: string): { version: number; entries: CraEntry[] } | null {
+function craFor(src: Sources, employeeId: string, month: string): { version: number; entries: CraEntry[]; validated: boolean } | null {
   const entries = src.entries.filter((e) => e.employee_id === employeeId && ym(e.month) === month)
     .map((e) => ({ day: e.day, part: e.part, status: e.status, project_id: e.project_id ?? null }));
   const meta = src.craMonths.find((m) => m.employee_id === employeeId && ym(m.month) === month);
   if (!meta && !entries.length) return null;
-  return { version: Number(meta?.version ?? 0), entries };
+  return { version: Number(meta?.version ?? 0), entries, validated: !!meta?.validated_at };
 }
 function productsByProject(src: Sources): Record<string, Record<string, ProductRef>> {
   const out: Record<string, Record<string, ProductRef>> = {};
@@ -216,7 +217,7 @@ function productsByProject(src: Sources): Record<string, Record<string, ProductR
   return out;
 }
 function rowsForMonth(ctx: LifecycleCtx, src: Sources, month: string): ToInvoiceRow[] {
-  const craByEmployee: Record<string, { version: number; entries: CraEntry[] }> = {};
+  const craByEmployee: Record<string, { version: number; entries: CraEntry[]; validated: boolean }> = {};
   for (const e of src.employees) {
     const cra = craFor(src, e.id, month);
     if (cra) craByEmployee[e.id] = cra;
@@ -236,7 +237,7 @@ function buildFor(src: Sources, projectId: string, employeeId: string, month: st
   if (!project) throw new HttpError("Project not found, or not billed in régie.", 404);
   const employee = src.employees.find((e) => e.id === employeeId);
   if (!employee) throw new HttpError("Consultant not found.", 404);
-  const cra = craFor(src, employeeId, month) ?? { version: 0, entries: [] };
+  const cra = craFor(src, employeeId, month) ?? { version: 0, entries: [], validated: false };
   const built = buildDraftLines({
     month, consultantName: employee.full_name, projectId, entries: cra.entries,
     assignments: src.assignments.filter((a) => a.employee_id === employeeId) as any, project: project as any,
@@ -530,6 +531,8 @@ export async function createDraft(ctx: LifecycleCtx, input: { projectId: string;
   const name = nameOf(issueWith);
   const src = await loadSources(ctx, { from: month, to: month, projectId, employeeId, provider: issueWith });
   const { project, cra, built } = buildFor(src, projectId, employeeId, month);
+  // The UI hides the button too, but the gate holds here: only a validated CRA is invoiced.
+  if (!cra.validated) return blocked(name, "cra_not_validated");
   if (!built.ok) return blocked(name, built.blocker, built.pricingLine);
   const billedClientId = project.intermediary_client_id ?? project.client_id;
   const link = src.clientLinks.find((l) => l.client_id === billedClientId);

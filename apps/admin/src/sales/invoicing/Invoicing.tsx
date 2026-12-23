@@ -1,3 +1,4 @@
+import { monthPath as craMonthPath } from "../../cra/team";
 import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import {
@@ -395,7 +396,7 @@ export function Invoicing() {
   const fixLink = (r: ToInvoiceRow, b: string) => {
     if (b === "client_not_linked") return `${TAB_PATHS.settings}?focus=client-${r.billedClientId}`;
     if (b === "product_not_linked") return `${TAB_PATHS.settings}?focus=project-${r.projectId}`;
-    if (b === "cra_incomplete") return "/hr/cra";
+    if (b === "cra_incomplete" || b === "cra_not_validated") return craMonthPath(month);
     return `/sales/projects/${r.projectId}`;
   };
 

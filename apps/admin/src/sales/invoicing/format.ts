@@ -44,6 +44,7 @@ export function sourceLabel(source: Invoice["source"], provider?: string): strin
 }
 
 const BLOCKERS: Record<Blocker | RowWarning, (provider: string) => string> = {
+  cra_not_validated: () => t("Validate the CRA first"),
   client_not_linked: (p) => t("Link this client to {provider}", { provider: p }),
   no_pricing_line: () => t("Pick a pricing line on the staffing"),
   no_rate: () => t("No TJM for these dates"),

@@ -76,6 +76,9 @@ const PayslipImport = lazy(() =>
 const PayslipsMonth = lazy(() =>
   import("./payslips/PayslipsMonth").then((m) => ({ default: m.PayslipsMonth })),
 );
+const TeamCraPage = lazy(() =>
+  import("./cra/TeamCra").then((m) => ({ default: m.TeamCraPage })),
+);
 const Checks = lazy(() => import("./ops/checks/Checks.tsx").then((m) => ({ default: m.Checks })));
 const BusinessPlan = lazy(() =>
   import("./ops/business-plan/BusinessPlan").then((m) => ({ default: m.BusinessPlan })),
@@ -137,6 +140,7 @@ const nav = [
       { id: "hr-overview", href: "/hr", label: t("Overview") },
       { id: "recruiting", href: "/hr/recruiting", label: t("Recruiting") },
       { id: "hr-people", href: "/hr/people", label: t("People") },
+      { id: "hr-cra", href: "/hr/cra", label: t("CRA") },
       { id: "journeys", href: "/hr/journeys", label: t("Journeys") },
       { id: "hr-documents", href: "/hr/documents", label: t("Documents") },
       { id: "hr-payslips", href: "/hr/payslips", label: t("Payslips") },
@@ -275,7 +279,6 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       item.children ? [item, ...item.children] : [item],
     ),
     { id: "hr-people", href: "/hr/staffing" },
-    { id: "hr-people", href: "/hr/cra" },
     { id: "hr-people", href: "/hr/employees" },
     ...LEGACY_RECRUITING_PATHS.map((href) => ({ id: "recruiting", href })),
     { id: "journeys", href: "/hr/onboarding" },
@@ -538,7 +541,7 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
   const hrTabIds = [
     "hr",
     "hr-overview", "recruiting", "hr-people", "journeys",
-    "hr-documents", "hr-payslips",
+    "hr-documents", "hr-payslips", "hr-cra",
   ];
   const isHr = hrTabIds.includes(tab);
   const isOps = tab === "operations" || tab === "ops-business-plan" || tab === "ops-checks" || tab === "ops-admin";
@@ -606,6 +609,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         <Route path="/" element={<Navigate to={workspaceNav[0].href} replace />} />
         {/* Legacy links and bookmarks keep working after the HR merge. */}
         <Route path="/hr/staffing/*" element={<Navigate to="/hr/people" replace />} />
+        <Route path="/hr/cra" element={<Suspense fallback={null}><TeamCraPage /></Suspense>} />
+        <Route path="/hr/cra/:year/:month" element={<Suspense fallback={null}><TeamCraPage /></Suspense>} />
         <Route path="/hr/cra/*" element={<Navigate to="/hr/people" replace />} />
         <Route path="/hr/employees/*" element={<Navigate to="/hr/people" replace />} />
         {LEGACY_RECRUITING_PATHS.map((p) => (

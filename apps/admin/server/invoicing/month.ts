@@ -1,7 +1,9 @@
-import { frenchHolidays } from "../../src/cra/domain.ts";
-import { buildDraftLines, monthPeriod, projectDayAmounts } from "./draft.ts";
+import { missingWorkingDays } from "../../src/cra/domain.ts";
+import { buildDraftLines, projectDayAmounts } from "./draft.ts";
 import type { AssignmentRef, CraEntry, ExtensionRef, ProductRef, ProjectRef } from "./draft.ts";
 import type { InvoiceStatus } from "./provider.ts";
+
+export { missingWorkingDays };
 
 export type InvoiceRowRef = {
   id: string; project_id: string | null; employee_id: string | null; period_month: string | null;
@@ -11,43 +13,15 @@ export type ToInvoiceRow = {
   projectId: string; projectTitle: string; employeeId: string; personId: string | null; consultantName: string;
   billedClientId: string; billedClientName: string; days: number; amountHt: string | null;
   status: "not_invoiced" | InvoiceStatus; invoiceId: string | null; craChanged: boolean;
-  blockers: ("client_not_linked" | "no_pricing_line" | "no_rate" | "product_not_linked")[];
+  blockers: ("cra_not_validated" | "client_not_linked" | "no_pricing_line" | "no_rate" | "product_not_linked")[];
   warnings: "cra_incomplete"[];
 };
-
-export function missingWorkingDays(
-  month: string,
-  entries: CraEntry[],
-  employment: { start_date: string; end_date: string | null },
-): string[] {
-  const { start, end } = monthPeriod(month);
-  const holidays = frenchHolidays(Number(month.slice(0, 4)));
-  const cover = new Map<string, { full: boolean; am: boolean; pm: boolean }>();
-  for (const e of entries) {
-    const c = cover.get(e.day) ?? { full: false, am: false, pm: false };
-    c[e.part] = true;
-    cover.set(e.day, c);
-  }
-  const out: string[] = [];
-  const last = Number(end.slice(8, 10));
-  for (let d = 1; d <= last; d++) {
-    const day = `${month}-${String(d).padStart(2, "0")}`;
-    const dow = new Date(`${day}T00:00:00Z`).getUTCDay();
-    if (dow === 0 || dow === 6) continue;
-    if (holidays[day]) continue;
-    if (day < employment.start_date || (employment.end_date && day > employment.end_date)) continue;
-    const c = cover.get(day);
-    if (c && (c.full || (c.am && c.pm))) continue;
-    out.push(day);
-  }
-  return out;
-}
 
 export function toInvoiceRows(input: {
   month: string;
   startMonth: string | null;
   employees: { id: string; person_id?: string | null; full_name: string; start_date: string; end_date: string | null }[];
-  craByEmployee: Record<string, { version: number; entries: CraEntry[] }>;
+  craByEmployee: Record<string, { version: number; entries: CraEntry[]; validated?: boolean }>;
   assignments: AssignmentRef[];
   projects: (ProjectRef & { title: string; pricing_model: string; client_id: string; intermediary_client_id: string | null })[];
   extensionsByProject: Record<string, ExtensionRef[]>;
@@ -86,6 +60,8 @@ export function toInvoiceRows(input: {
       const covers = (i: InvoiceRowRef) => i.status !== "canceled" && i.project_id === project.id &&
         i.employee_id === emp.id && (i.period_month ?? "").slice(0, 7) === input.month;
       const invoice = input.invoices.find((i) => i.source === "cra" && covers(i)) ?? input.invoices.find((i) => i.source === "imported" && covers(i));
+      // An admin/HR signs the CRA off before it is invoiced; invoices made before that rule stand.
+      if (!cra.validated && !invoice) blockers.unshift("cra_not_validated");
       rows.push({
         projectId: project.id,
         projectTitle: project.title,

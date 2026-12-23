@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Lock, RefreshCw, Save, Search } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Lock, RefreshCw, Save, Search } from 'lucide-react';
 import { Alert, AlertDescription, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Field, FieldLabel, InputGroup, InputGroupAddon, InputGroupInput } from '@quicksort-sas/ui';
 import { cn } from 'cn';
 import { useAssistant, useAssistantPage } from '../assistant/AssistantProvider';
@@ -8,7 +8,7 @@ import { errorMessage } from '@quicksort/hr-db';
 import { formatDate, locale, t, tn } from '@quicksort/i18n';
 import { z } from 'zod';
 import { EmptyState, PageAlerts } from '../ui';
-import { loadContext, loadMonth, saveMonth } from './data';
+import { loadContext, loadMonth, saveMonth, unvalidateMonth, validateMonth } from './data';
 import { balanceFor, fmtDays, useLeaveBalances } from './balances';
 import { assignedProjects, currentMonth, dayHalves, entrySchema, entryValue, listMonths, setDayPart, shiftMonth, monthDays, monthSchema, sortEntries, statusLabels, freelanceStatusLabels, isFreelance, accruesLeave, withinEmployment, type StatusLabels, type ActivityValue, type Assignment, type Context, type Employee, type Entry, type Part, type Snapshot } from './domain';
 
@@ -364,7 +364,9 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
   // A validated invoice covers this consultant-month: consultants are locked
   // out (the server enforces it too), admin/HR get a warning and keep editing.
   const invoiced = !!snapshot?.invoiced;
-  const invoiceLocked = invoiced && audience === 'employee';
+  // A validated CRA is locked the same way for the consultant; admin/HR keep editing and it stays validated.
+  const validated = !!snapshot?.validated_at;
+  const invoiceLocked = (invoiced || validated) && audience === 'employee';
   const dirty = !!snapshot && JSON.stringify(entries) !== JSON.stringify(snapshot.entries);
   const monthLabel = formatDate(`${month}-01T12:00:00`, { month: 'long', year: 'numeric' });
   // Six-month window strip (design): the viewed month sits near the middle,
@@ -433,6 +435,14 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
     finally { setBusy(false); }
   }
   function discard() { storeDraft(draftKey, null); setReload(value => value + 1); }
+  async function signOff(validate: boolean) {
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const result = validate ? await validateMonth({ employeeId: employee.id, month, version: snapshot?.version ?? version }) : await unvalidateMonth({ employeeId: employee.id, month });
+      setSnapshot(result); setVersion(result.version);
+    } catch (failure) { setError(errorMessage(failure)); }
+    finally { setBusy(false); }
+  }
 
   const workdays = days.filter(day => !day.weekend && !day.holiday);
   const holidayCount = days.filter(day => day.holiday).length;
@@ -609,8 +619,16 @@ function MonthEditor({ employee, month, months, onMonth, assignments, draftOwner
     {snapshot && <>
       {invoiceLocked && <Alert>
         <Lock aria-hidden="true" />
-        <AlertDescription>{t('This month has been invoiced and is locked. Ask an admin to change it.')}</AlertDescription>
+        <AlertDescription>{invoiced ? t('This month has been invoiced and is locked. Ask an admin to change it.') : t('Validated on {date}. Ask an admin or HR to reopen it.', { date: formatDate(snapshot.validated_at!, { day: 'numeric', month: 'long' }) })}</AlertDescription>
       </Alert>}
+      {audience === 'admin' && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-2.5">
+        <span className="flex items-center gap-2 text-sm">
+          {validated ? <><Check className="size-4 text-success" aria-hidden="true" />{t('Validated by {who} on {date}', { who: snapshot.validated_by ?? t('migration'), date: formatDate(snapshot.validated_at!, { day: 'numeric', month: 'long' }) })}</> : <span className="text-muted-foreground">{t('Not validated yet: it can’t be invoiced until an admin or HR validates it.')}</span>}
+        </span>
+        {validated
+          ? <Button variant="outline" size="sm" disabled={busy || invoiced} title={invoiced ? t('Invoiced: the CRA stays validated.') : undefined} onClick={() => void signOff(false)}>{t('Reopen')}</Button>
+          : <Button size="sm" disabled={busy || dirty || !snapshot.updated_at} title={dirty ? t('Save your changes before validating.') : undefined} onClick={() => void signOff(true)}><Check data-icon="inline-start" aria-hidden="true" />{t('Validate')}</Button>}
+      </div>}
       {audience === 'admin' && <Suspense fallback={null}><CraInvoices employeeId={employee.id} month={month} entries={snapshot.entries} /></Suspense>}
 
       <section className="flex items-center gap-2" aria-label={t('Months')}>

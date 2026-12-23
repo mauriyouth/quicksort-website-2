@@ -141,7 +141,7 @@ function fixture({ admin = true, saved = true, pennylaneToken = null, secret = S
     invoicing_client_links: [{ client_id: CLIENT, provider: "qonto", provider_client_id: "qc-1", provider_client_name: "Acme" }],
     invoicing_product_links: productLinked ? [{ project_id: PROJECT, pricing_line: "Data Engineer", provider: "qonto", provider_product_id: "prod-1", title: "Prestation de conseil", description: "Assistance technique", unit: "jour", vat_rate: 0.2 }] : [],
     employee_project_assignments: [{ employee_id: EMP, project_id: PROJECT, pricing_line: "Data Engineer", start_date: "2026-08-01", end_date: null, status: "active" }],
-    cra_months: [{ employee_id: EMP, month: "2026-09-01", version: 3 }],
+    cra_months: [{ employee_id: EMP, month: "2026-09-01", version: 3, validated_at: "2026-10-01T09:00:00Z" }],
     cra_entries: septemberDays().map((day) => ({ employee_id: EMP, month: "2026-09-01", day, part: "full", status: "client_project", project_id: PROJECT })),
     invoices: invoices.map((r) => ({ provider: "qonto", ignored: false, sent_at: null, currency: "EUR", total_ht: 0, total_vat: 0, total_ttc: 0, purchase_order: "", ...r })),
     invoice_lines: [],
@@ -334,6 +334,15 @@ test("blocked draft returns 422", async () => {
   const r = await f.request("POST", { body: DRAFT_REQUEST });
   assert.equal(r.code, 422);
   assert.equal(r.body.blocker, "product_not_linked");
+  assert.equal(f.count("createDraft"), 0);
+  assert.equal(f.tables.invoices.length, 0);
+});
+test("draft for a CRA not validated returns 422 and calls no provider", async () => {
+  const f = fixture();
+  f.tables.cra_months[0].validated_at = null;
+  const r = await f.request("POST", { body: DRAFT_REQUEST });
+  assert.equal(r.code, 422);
+  assert.equal(r.body.blocker, "cra_not_validated");
   assert.equal(f.count("createDraft"), 0);
   assert.equal(f.tables.invoices.length, 0);
 });

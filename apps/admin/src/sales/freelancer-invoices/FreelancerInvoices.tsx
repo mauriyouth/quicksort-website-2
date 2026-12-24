@@ -27,7 +27,7 @@ import { craCheck, dayMonth, euro, statusCell } from "./format";
 import { InvoiceDetail, toneClass } from "./InvoiceDetail";
 import { MailboxSettings } from "./MailboxSettings";
 
-const BASE = "/sales/freelancer-invoices";
+const BASE = "/finance/freelancer-invoices";
 type Filter = "all" | "to-check" | "to-pay" | "paid" | "missing";
 const FILTERS: [Filter, string][] = [["all", t("All||invoices")], ["to-check", t("To check")], ["to-pay", t("To pay")], ["paid", t("Paid||invoices")], ["missing", t("Missing||invoices")]];
 

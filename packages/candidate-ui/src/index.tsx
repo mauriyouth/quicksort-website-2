@@ -229,7 +229,12 @@ export function AuthGate({
   if (auth.error)
     return (
       <AuthLayout admin={admin}>
-        <Notice error>{auth.error}</Notice>
+        {/* sync_clerk_profile() rejects a sign-in that no admin has linked to a workspace account yet. */}
+        <Notice error>
+          {auth.error.includes("workspace user id (uuid)")
+            ? "Your account is not set up yet. Ask Quicksort to create your portal account, then retry."
+            : auth.error}
+        </Notice>
         <button className="btn" onClick={() => location.reload()}>
           Retry
         </button>

@@ -9,6 +9,7 @@ import type { ToInvoiceRow } from "./month.ts";
 import { PROVIDER_NAMES, ProviderError } from "./provider.ts";
 import type { DraftLine, InvoiceDraft, InvoicingProvider, ProviderId, ProviderInvoice } from "./provider.ts";
 import { linkCandidates, queryInvoices } from "./list.ts";
+import { financeSummary } from "./finance.ts";
 import type { ListParams } from "./list.ts";
 import { reconcile } from "./sync.ts";
 import { isConfigured } from "./settings.ts";
@@ -415,6 +416,27 @@ export async function listInvoices(ctx: LifecycleCtx, refresh: boolean, params: 
   // Names are joined on every row first: search matches client, project and consultant names.
   const rows = await decorate(ctx, await allInvoices(ctx));
   return { ...queryInvoices(rows, params, parisToday(ctx.now())), lastSyncedAt, ...(syncError ? { syncError } : {}) };
+}
+
+/**
+ * Operations → Finance and the Sales dashboard's late payers: this month's
+ * invoicing, last month's consultant-months still to invoice (the To invoice
+ * tab's default month) and unpaid invoices by end client. Reads local rows
+ * only; the Invoicing page's Refresh pulls new payments from the providers.
+ */
+export async function financeOverview(ctx: LifecycleCtx) {
+  const today = parisToday(ctx.now());
+  const toInvoiceMonth = shiftMonth(today.slice(0, 7), -1);
+  const [invoices, projects, clients, toInvoice] = await Promise.all([
+    allInvoices(ctx),
+    many(ctx.client.from("sales_projects").select("id,client_id,intermediary_client_id"), "Could not read projects."),
+    many(ctx.client.from("sales_clients").select("id,name"), "Could not read clients."),
+    monthRows(ctx, toInvoiceMonth).then((r) => r.rows),
+  ]);
+  return {
+    ...financeSummary({ invoices, projects: projects as never, clients: clients as never, toInvoice, toInvoiceMonth, today }),
+    lastSyncedAt: ctx.settings.lastSyncedAt,
+  };
 }
 
 export async function invoiceLinkCandidates(ctx: LifecycleCtx, target: { projectId: string; billedClientId: string | null; month: string }) {

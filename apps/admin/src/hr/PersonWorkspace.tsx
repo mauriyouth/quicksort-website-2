@@ -252,7 +252,7 @@ export function PersonWorkspace({
         setOpenedApplication(id);
         onNavigate('applications');
       }} craCount={craCount ?? 0} />}
-      {activeTab === 'applications' && <Applications person={person} context={context} initialId={openedApplication ?? initialApplication} />}
+      {activeTab === 'applications' && <Applications person={person} context={context} initialId={openedApplication ?? initialApplication} onOpenProfile={() => onNavigate('profile')} />}
       {activeTab === 'employment' && <Employments person={person} context={context} initialId={initialEmployment} />}
       {activeTab === 'projects' && <Assignments person={person} context={context} />}
       {activeTab === 'cra' && <PersonCra reloadSignal={craReload} person={person} context={context} />}
@@ -488,8 +488,8 @@ function Profile({
         }}
       />
     </form>
-    {/* Kept out of the form: these cards save on their own. */}
-    {engaged && <ResumeBackground person={person} context={context} />}
+    {/* Kept out of the form: these cards save on their own. The Applications tab links here for the full CV. */}
+    <ResumeBackground person={person} context={context} />
     </div>
     <aside className="flex min-w-0 flex-col gap-6">
       <Card size="sm">
@@ -706,13 +706,15 @@ function AccountLinker({ person, workspace, run, busy }: {
 function Applications({
   person,
   context,
-  initialId
+  initialId,
+  onOpenProfile
 }: {
   person: Person;
   context: RecordContext;
   initialId?: string | null;
+  onOpenProfile?: () => void;
 }) {
-  return <CandidateApplication person={person} context={context} initialId={initialId} records={application => <ApplicationDetail key={application.id} application={application} person={person} context={context} />} />;
+  return <CandidateApplication person={person} context={context} initialId={initialId} onOpenProfile={onOpenProfile} records={application => <ApplicationDetail key={application.id} application={application} person={person} context={context} />} />;
 }
 export function Readiness({
   applicationId,
@@ -815,6 +817,9 @@ function ApplicationDetail({
   const opportunity = workspace.opportunities.find(item => item.id === application.opportunity_id);
   const interviews = workspace.interviews.filter(interview => interview.application_id === application.id);
   const offers = workspace.offers.filter(offer => offer.application_id === application.id);
+  const stageIndex = stages.indexOf(application.stage);
+  const offerOpen = offers.some(offer => offer.status !== 'accepted' && offer.status !== 'declined' && offer.status !== 'cancelled' && offer.status !== 'expired') || (application.status === 'active' && application.stage === 'decision');
+  const contractOpen = stageIndex >= stages.indexOf('offer') || offers.some(offer => offer.status === 'accepted');
   return <>
     <Section title={t("Interviews")} detail={t("Scheduling records the interview. Calendar invitations are sent manually.")}>
       {!interviews.length && <Empty>{t("No interview has been scheduled for this application.")}</Empty>}
@@ -857,24 +862,13 @@ function ApplicationDetail({
           </div>
         </Disclosure>}
       </RecordCard>)}
-      {application.status === 'active' && <Disclosure summary={t("Schedule an interview")}>
-        <Form run={run} busy={busy} button={t("Schedule interview")} success={t("Interview recorded. Send the calendar invitation manually.")} submit={data => ({
-          kind: 'schedule_interview',
-          application_id: application.id,
-          interview_kind: text(data, 'interview_kind'),
-          scheduled_at: new Date(text(data, 'scheduled_at')).toISOString(),
-          panel: panelText(workspace, data),
-          location: text(data, 'location')
-        })}>
-          <Field name="interview_kind" label={t("Interview type")} options={options(['hr', 'technical', 'client'])} required />
-          <Field name="scheduled_at" label={t("Date and time")} type="datetime-local" required />
-          <SearchMultiField name="panel" label={t("Interview panel")} options={teamOptions(workspace)} placeholder={t("Search the Quicksort team…")} empty={t("No interviewer added yet.")} hint={t("Search and add one or several team members.")} />
-          <Field name="location" label={t("Meeting link or location")} />
-        </Form>
-      </Disclosure>}
+      {/* Scheduling opens from the application header's Schedule interview button. */}
       <AiPanel person={person} workspace={workspace} run={run} reload={reload} application={application} kind="interview_prep" />
     </Section>
-    <Section title={t("Employment offers")} detail={t("Compensation and margin use deterministic calculations. Approvals use your actual permissions.")}>
+    <section aria-labelledby={`later-${application.id}`} className="flex min-w-0 flex-col rounded-xl border border-border bg-card px-5 pt-4 pb-1 text-card-foreground">
+    <h2 id={`later-${application.id}`} className="label-mono m-0 pb-1 text-muted-foreground">{t("Later stages")}</h2>
+    <LaterStage title={t("Employment offer")} status={offers.length ? tn(offers.length, '{count} offer · {status}', '{count} offers · {status}', { status: label(offers[offers.length - 1].status) }) : application.stage === 'decision' ? t('Ready to draft') : t('Opens at Decision, after the interview evidence')} open={offerOpen}>
+      <p className={QUIET}>{t("Compensation and margin use deterministic calculations. Approvals use your actual permissions.")}</p>
       {offers.map(offer => <RecordCard key={offer.id} title={offer.title} badges={<Tag tone={offer.status === 'accepted' ? 'good' : ''}>
           {label(offer.status)}
         </Tag>}>
@@ -911,7 +905,7 @@ function ApplicationDetail({
         </Form>}
       </RecordCard>)}
       {!offers.length && <Empty>{t("No employment offer yet.")}</Empty>}
-      {application.status === 'active' && application.stage !== 'decision' && <p className={QUIET}>{t("Complete the interview evidence and move to Decision before drafting an employment offer.")}</p>}
+      {application.status === 'active' && application.stage !== 'decision' && !offers.length && <p className={QUIET}>{t("Complete the interview evidence and move to Decision before drafting an employment offer.")}</p>}
       {application.status === 'active' && application.stage === 'decision' && <Disclosure summary={t("Draft an employment offer")}>
         <Form run={run} busy={busy} button={t("Create offer draft")} success={t("Offer drafted for approval.")} submit={data => ({
           kind: 'create_offer',
@@ -931,13 +925,15 @@ function ApplicationDetail({
           <Field name="valid_until" label={t("Valid until")} type="date" />
         </Form>
       </Disclosure>}
-    </Section>
-    <Section title={t("Contract signature")} detail={t("The hiring contract for this application. Once signed in Youtrust, the person can be hired.")}>
+    </LaterStage>
+    <LaterStage title={t("Contract signature")} status={t("Signed in Youtrust once an offer is accepted")} open={contractOpen}>
+      <p className={QUIET}>{t("The hiring contract for this application. Once signed in Youtrust, the person can be hired.")}</p>
       {workspace.capabilities.admin
         ? <PersonSignatures personId={person.id} person={{ name: person.full_name, email: person.email }} applicationId={application.id} />
         : <ContractSigned key={`signed-${workspace.events.length}`} applicationId={application.id} />}
-    </Section>
-    {application.status === 'active' && <Section title={t("Hire and start preboarding")} detail={t("The person keeps all prior applications and employment periods.")}>
+    </LaterStage>
+    {application.status === 'active' && <LaterStage title={t("Hire and start preboarding")} status={t("Check the prerequisites and confirm the start date")} open={application.stage === 'contract'}>
+      <p className={QUIET}>{t("The person keeps all prior applications and employment periods.")}</p>
       <div className="grid items-start gap-4 @3xl:grid-cols-[16rem_minmax(0,1fr)]">
         <Card size="sm">
           <CardHeader>
@@ -968,8 +964,22 @@ function ApplicationDetail({
           </CardContent>
         </Card>
       </div>
-    </Section>}
+    </LaterStage>}
+    </section>
   </>;
+}
+/** One later stage of an application (offer, contract, hire): a row that opens when it becomes relevant. */
+function LaterStage({ title, status, open, children }: { title: string; status: string; open: boolean; children: ReactNode }) {
+  return <details open={open || undefined} className="group/stage border-t border-border">
+    <summary className="flex cursor-pointer list-none items-center gap-3 py-3.5 select-none outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <h3 className="m-0 text-sm font-medium">{title}</h3>
+        <span className="text-[13px] text-muted-foreground">{status}</span>
+      </div>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open/stage:rotate-90" aria-hidden="true" />
+    </summary>
+    <div className="flex min-w-0 flex-col gap-4 pb-5">{children}</div>
+  </details>;
 }
 function Employments({
   person,

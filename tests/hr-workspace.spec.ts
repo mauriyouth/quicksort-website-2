@@ -739,15 +739,15 @@ test('Import from resume reads the CV and saves it to the record in one click, w
   expect(requests.filter((item) => item.kind === 'update_person')[1]).toMatchObject({ person_id: SAM, summary: '', degrees: 'BSc Mathematics — Sorbonne — 2013', skills: 'TypeScript, PostgreSQL', experience: [] });
 });
 
-test('education shows the start and end year of each degree', async ({ page }) => {
+test('the application shows the highest degree in the candidate card, the full list on the profile', async ({ page }) => {
   const { snapshot } = await mock(page);
   Object.assign(snapshot.people.find((person) => person.id === SAM)!, { degrees: 'MSc Computer Science — Sorbonne — 2013–2015\nLicence Maths — Lyon 1 — 2010 - 2013\nBac S — Lycée Henri-IV — 2010' });
   await openSamApplication(page);
-  const education = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Education' }) });
-  await expect(education.getByText('2013–2015', { exact: true })).toBeVisible();
-  await expect(education.getByText('2010–2013', { exact: true })).toBeVisible();
-  await expect(education.getByText('2010', { exact: true })).toBeVisible();
-  await expect(education.getByText('Lyon 1', { exact: true })).toBeVisible();
+  const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'At a glance' }) });
+  await expect(card.getByText('MSc Computer Science · Sorbonne', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Full profile →' }).click();
+  await expect(page.getByRole('tab', { name: /Profile/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('group', { name: 'Degree 3' })).toBeVisible();
 });
 
 test('the profile edits education, certifications and languages as one field per part', async ({ page }, info) => {

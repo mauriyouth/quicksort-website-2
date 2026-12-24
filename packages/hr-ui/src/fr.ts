@@ -73,6 +73,7 @@ export default {
   "Your account": "Votre compte",
   "Manage your Google connection and active sessions.": "Gérez votre connexion Google et vos sessions actives.",
   "Manage account": "Gérer le compte",
+  "Your account is not set up yet. Ask a Quicksort administrator to create your portal account, then retry.": "Votre compte n’est pas encore configuré. Demandez à un administrateur Quicksort de créer votre compte portail, puis réessayez.",
   "Admin access": "Accès admin",
   "Awaiting approval.": "En attente de validation.",
   "Access revoked.": "Accès révoqué.",

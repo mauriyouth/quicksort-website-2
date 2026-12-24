@@ -26,7 +26,6 @@ type PortalCommand = z.infer<typeof commandSchema>;
 type PortalFixture = {
   profiles: Table<'profiles'>[];
   candidate_documents: Table<'candidate_documents'>[];
-  tool_requests: Table<'tool_requests'>[];
   my_applications: View<'my_applications'>[];
   my_application_events: View<'my_application_events'>[];
   my_employment: View<'my_employment'>[];
@@ -40,7 +39,7 @@ type PortalFixture = {
 function portalFixture(): PortalFixture {
   return {
     profiles: [{ id: userId, email, full_name: 'Alex Morgan', created_at: now }],
-    candidate_documents: [], tool_requests: [],
+    candidate_documents: [],
     my_applications: [
       { id: firstApplication, person_id: personId, opportunity_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', full_name: 'Alex Morgan', title: 'Platform engineer', stage: 'screening', status: 'active', created_at: now, updated_at: now },
       { id: secondApplication, person_id: personId, opportunity_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', full_name: 'Alex Morgan', title: 'Data engineer', stage: 'technical_interview', status: 'active', created_at: now, updated_at: now },
@@ -74,7 +73,7 @@ function addEmployment(state: PortalFixture) {
     { id: hrTaskId, employee_id: employmentId, phase: 'preboarding', title: 'Provision equipment', assignee: 'hr@example.test', due_date: '2026-10-05', required: true, dependency_id: null, evidence: '', completed_at: null, version: 1 },
   );
 }
-const tables = z.enum(['profiles', 'candidate_documents', 'tool_requests', 'my_applications', 'my_application_events', 'my_employment', 'my_onboarding_items', 'my_offers', 'my_payslips', 'my_documents', 'my_document_types']);
+const tables = z.enum(['profiles', 'candidate_documents', 'my_applications', 'my_application_events', 'my_employment', 'my_onboarding_items', 'my_offers', 'my_payslips', 'my_documents', 'my_document_types']);
 async function portalApi(page: Page, state: PortalFixture, failFirstCommand = false) {
   const commands: PortalCommand[] = [];
   let shouldFail = failFirstCommand;
@@ -146,7 +145,6 @@ test('pre-hire portal has no in-app contract signing; contracts go through Youtr
   await expect(page.getByRole('link', { name: 'My application', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'My contracts', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'My onboarding', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Tool access', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'My CRA', exact: true })).toHaveCount(0);
   await page.goto(new URL('/contracts', harness.url).href);
   await expect(page.getByText('Page not found').first()).toBeVisible();

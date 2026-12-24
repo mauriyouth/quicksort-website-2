@@ -49,6 +49,7 @@ function apiRoutes(): Plugin {
     '/api/analysis-history': '/api/analysis-history.ts',
     '/api/sales-pipeline': '/api/sales-pipeline.ts',
     '/api/invoicing': '/api/invoicing.ts',
+    '/api/market': '/api/market.ts',
     '/api/bank-transactions': '/api/bank-transactions.ts',
     '/api/bank-transactions-cron': '/api/bank-transactions-cron.ts',
     '/api/freelancer-invoices': '/api/freelancer-invoices.ts',

@@ -12,6 +12,7 @@ import type { DocumentStorage } from "../server/documents/storage/types.ts";
 import { displayStatus, expectedCraCents, monthCheck } from "../server/freelancer-invoices/check.ts";
 import { ingestInvoicePdf, type IngestInput } from "../server/freelancer-invoices/intake.ts";
 import { debitIban } from "../server/freelancer-invoices/match.ts";
+import { outstandingBills } from "../server/freelancer-invoices/outstanding.ts";
 import {
   INVOICE_COLUMNS,
   POLL_BUDGET_MS,
@@ -414,6 +415,24 @@ const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     return { months: months.map((month, i) => ({ month, rows: loaded[i].rows })), unassigned: [...unassigned.values()] };
   },
 
+  /** Operations → Finance: every bill not paid yet, whatever its month. */
+  async outstanding({ client, deps }) {
+    const rows = await paged<FullRow>(
+      (from, to) => client.from("freelancer_invoices").select(COLUMNS).is("paid_at", null).neq("review", "rejected").order("id").range(from, to),
+      "read unpaid invoices",
+    );
+    const employeeIds = [...new Set(rows.map((r) => r.employee_id))];
+    const employees = employeeIds.length
+      ? await paged<{ id: string; person_id: string | null }>((from, to) => client.from("employees").select("id,person_id").in("id", employeeIds).order("id").range(from, to), "read freelancers")
+      : [];
+    const personIds = [...new Set(employees.map((e) => e.person_id).filter((id): id is string => !!id))];
+    const people = personIds.length
+      ? await paged<{ id: string; full_name: string | null }>((from, to) => client.from("hr_people").select("id,full_name").in("id", personIds).order("id").range(from, to), "read people")
+      : [];
+    const personName = new Map(people.map((p) => [p.id, p.full_name ?? ""]));
+    const names = new Map(employees.map((e) => [e.id, (e.person_id && personName.get(e.person_id)) || ""]));
+    return outstandingBills(rows, names, parisDay.format(nowOf(deps)));
+  },
   async settings({ client }) {
     const { data, error } = await client.from("freelancer_mailbox_settings").select("address,backfill_from,last_polled_at,last_error").eq("id", "mailbox").maybeSingle();
     check(error, "read mailbox settings");

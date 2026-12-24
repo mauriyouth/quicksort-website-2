@@ -17,7 +17,7 @@ import { PipelineBoard } from "./sales/PipelineBoard";
 import { SalesDashboard } from "./sales/SalesDashboard";
 import { AdminShell } from "./AdminShell";
 import { AssistantProvider } from "./assistant/AssistantProvider";
-import { SectionHeader, SALES_TABS, HR_TABS, OPS_TABS, type SectionTab } from "./SectionHeader";
+import { SectionHeader, SALES_TABS, HR_TABS, OPS_TABS, FINANCE_TABS, type SectionTab } from "./SectionHeader";
 import { SettingsPage } from "./SettingsPage";
 import { Clients } from "./sales/Clients";
 import { People } from "./sales/People";
@@ -37,7 +37,6 @@ import {
 import {
   Users,
   FileText,
-  KeyRound,
   LayoutDashboard,
   CalendarDays,
   Plus,
@@ -51,15 +50,18 @@ import {
   DoorOpen,
   Briefcase,
   KanbanSquare,
+  Landmark,
   TrendingUp,
   Euro,
   UserCheck,
   ArrowLeftRight,
+  ChevronRight,
 } from "lucide-react";
 import { kEur } from "./ops/business-plan/model";
 import type { Turnover } from "./ops/business-plan/turnover";
 import { OnMissionPanel, onMission, type MissionContract } from "./OnMissionPanel";
 import { MovesChart, SalesChurnStat, TurnoverChart } from "./OverviewCharts";
+import { WatchedAccountsPanel } from "./WatchedAccountsPanel";
 import { SalesChurnPanel } from "./SalesChurnPanel";
 import { TurnoverMonthPanel } from "./TurnoverMonthPanel";
 import { Sheet } from "@quicksort-sas/ui";
@@ -80,6 +82,7 @@ const TeamCraPage = lazy(() =>
   import("./cra/TeamCra").then((m) => ({ default: m.TeamCraPage })),
 );
 const Checks = lazy(() => import("./ops/checks/Checks.tsx").then((m) => ({ default: m.Checks })));
+const Finance = lazy(() => import("./ops/finance/Finance.tsx").then((m) => ({ default: m.Finance })));
 const BusinessPlan = lazy(() =>
   import("./ops/business-plan/BusinessPlan").then((m) => ({ default: m.BusinessPlan })),
 );
@@ -115,8 +118,6 @@ const nav = [
       { id: "sales-clients", href: "/sales/clients", label: t("Clients") },
       { id: "sales-people", href: "/sales/people", label: t("Contacts") },
       { id: "sales-projects", href: "/sales/projects", label: t("Projects") },
-      { id: "sales-invoicing", href: "/sales/invoicing", label: t("Invoicing") },
-      { id: "sales-freelancer-invoices", href: "/sales/freelancer-invoices", label: t("Freelancer invoices") },
     ],
   },
   {
@@ -126,9 +127,20 @@ const nav = [
     icon: KanbanSquare,
     children: [
       { id: "operations", href: "/operations", label: t("Board") },
-      { id: "ops-business-plan", href: "/operations/business-plan", label: t("Business plan") },
-      { id: "ops-checks", href: "/operations/checks", label: t("Checks") },
       { id: "ops-admin", href: "/operations/admin", label: t("Admin") },
+    ],
+  },
+  {
+    id: "finance",
+    href: "/finance",
+    label: t("Finance"),
+    icon: Landmark,
+    children: [
+      { id: "finance", href: "/finance", label: t("Overview") },
+      { id: "finance-invoicing", href: "/finance/invoicing", label: t("Invoicing") },
+      { id: "finance-freelancer-invoices", href: "/finance/freelancer-invoices", label: t("Freelancer invoices") },
+      { id: "finance-business-plan", href: "/finance/business-plan", label: t("Business plan") },
+      { id: "finance-checks", href: "/finance/checks", label: t("Checks") },
     ],
   },
   {
@@ -148,7 +160,6 @@ const nav = [
   },
   { id: "events", href: "/events", label: t("Events"), icon: CalendarDays },
   { id: "blogs", href: "/blog-posts", label: t("Blog posts"), icon: FileText },
-  { id: "requests", href: "/tool-requests", label: t("Tool requests"), icon: KeyRound },
   { id: "account", href: "/settings", label: t("Settings"), icon: Settings },
 ];
 /* Settings sub-screens, shown as the top-menu tabs when /settings is
@@ -303,7 +314,6 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     [salesPeople, setSalesPeople] = useState<SpotlightSalesContact[]>([]),
     [userRoles, setUserRoles] = useState<Row<"user_roles">[]>([]),
     [documents, setDocuments] = useState<Row<"candidate_documents">[]>([]),
-    [requests, setRequests] = useState<Row<"tool_requests">[]>([]),
     [opportunities, setOpportunities] = useState<Row<"opportunities">[]>([]),
     [hr, setHr] = useState<Workspace | null>(null),
     [turnover, setTurnover] = useState<Turnover | null>(null),
@@ -336,10 +346,6 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
           .from("candidate_documents")
           .select("*")
           .order("created_at", { ascending: false }),
-        db()
-          .from("tool_requests")
-          .select("*")
-          .order("created_at", { ascending: false }),
         db().from("opportunities").select("*").order("created_at", { ascending: false }),
         loadWorkspace(),
         db().from("candidate_requests").select("*").order("created_at", { ascending: false }),
@@ -349,11 +355,10 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       setJobs(results[0].data || []);
       setPeople(results[1].data || []);
       setDocuments(results[2].data || []);
-      setRequests(results[3].data || []);
-      setOpportunities(results[4].data || []);
-      setHr(results[5]);
-      setCandidateRequests(results[6].data || []);
-      setUserRoles(results[7].data || []);
+      setOpportunities(results[3].data || []);
+      setHr(results[4]);
+      setCandidateRequests(results[5].data || []);
+      setUserRoles(results[6].data || []);
       // Delivery projects back the Spotlight "Projects" group. The table
       // arrives with its own migration, so a missing table must never block
       // the whole workspace — degrade to an empty list instead.
@@ -534,8 +539,6 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     "sales-clients",
     "sales-people",
     "sales-projects",
-    "sales-invoicing",
-    "sales-freelancer-invoices",
   ];
   const isSales = salesTabIds.includes(tab);
   const hrTabIds = [
@@ -544,7 +547,8 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
     "hr-documents", "hr-payslips", "hr-cra",
   ];
   const isHr = hrTabIds.includes(tab);
-  const isOps = tab === "operations" || tab === "ops-business-plan" || tab === "ops-checks" || tab === "ops-admin";
+  const isOps = tab === "operations" || tab === "ops-admin";
+  const isFinance = tab === "finance" || tab.startsWith("finance-");
   // One shared top menu on every page: the section name plus its screens
   // as tabs. Section landing routes resolve to their first screen
   // ("/sales" → Dashboard, "/hr" → Pipeline); single-screen pages show the
@@ -557,7 +561,9 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       ? t("HR")
       : isOps
         ? t("Operations")
-        : (workspaceNav.find((item) => item.id === tab)?.label ??
+        : isFinance
+          ? t("Finance")
+          : (workspaceNav.find((item) => item.id === tab)?.label ??
           t("Page"));
   const headerTabs = isSales
     ? SALES_TABS
@@ -565,7 +571,9 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
       ? HR_TABS
       : isOps
         ? OPS_TABS
-        : tab === "account"
+        : isFinance
+          ? FINANCE_TABS
+          : tab === "account"
           ? settingsTabs
           : [];
   const spotlightEmployees = (hr?.employees || []).map(e => ({ id: e.id, person_id: e.person_id, full_name: hrPeople.find(p => p.id === e.person_id)?.full_name || t("Person"), email: hrPeople.find(p => p.id === e.person_id)?.email || "", stage: e.status, status: e.status, start_date: e.start_date }));
@@ -597,7 +605,6 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         employees={spotlightEmployees}
         opportunities={opportunities}
         jobs={jobs}
-        requests={requests}
         projects={projects}
       />
       <Notice error>{error}</Notice>
@@ -628,23 +635,24 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
         <Route path="/hr/documents" element={<DocumentAlerts />} />
         <Route path="/hr/payslips" element={<Suspense fallback={null}><PayslipsMonth /></Suspense>} />
         <Route path="/hr/payslips/import" element={<Suspense fallback={null}><PayslipImport /></Suspense>} />
-        <Route path="/sales" element={<SalesDashboard actorEmail={email} onOpenClient={(id) => routerNavigate(`/sales/clients/${id}`)} />} />
+        <Route path="/sales" element={<SalesDashboard actorEmail={email} onOpenClient={(id) => routerNavigate(`/sales/clients/${id}`)} onOpenMarket={(id) => routerNavigate(`/sales/clients/${encodeURIComponent(id)}/market`)} />} />
         <Route path="/sales/pipeline" element={<PipelineBoard />} />
         <Route path="/sales/clients/*" element={<Clients actorEmail={email} />} />
         <Route path="/sales/people" element={<People actorEmail={email} />} />
         <Route path="/sales/opportunities" element={<Navigate to={POSITIONS_LIST} replace />} />
         <Route path="/sales/projects" element={<Projects actorEmail={email} />} />
         <Route path="/sales/projects/:projectId" element={<Projects actorEmail={email} />} />
-        <Route path="/sales/invoicing/*" element={<Invoicing />} />
-        <Route path="/sales/freelancer-invoices/*" element={<FreelancerInvoices />} />
+        {role === "admin" && <Route path="/finance" element={<Suspense fallback={null}><Finance /></Suspense>} />}
+        <Route path="/finance/invoicing/*" element={<Invoicing />} />
+        <Route path="/finance/freelancer-invoices/*" element={<FreelancerInvoices />} />
+        <Route
+          path="/finance/business-plan"
+          element={<Suspense fallback={null}><BusinessPlan actorEmail={email} /></Suspense>}
+        />
+        <Route path="/finance/checks" element={<Suspense fallback={null}><Checks /></Suspense>} />
         <Route path="/operations" element={<OpsBoard actorEmail={email} actorId={userId} isAdmin={role === "admin"} />} />
         {/* Employees reach their boards at /operations/board in the portal. */}
         <Route path="/operations/board" element={<Navigate to="/operations" replace />} />
-        <Route
-          path="/operations/business-plan"
-          element={<Suspense fallback={null}><BusinessPlan actorEmail={email} /></Suspense>}
-        />
-        <Route path="/operations/checks" element={<Suspense fallback={null}><Checks /></Suspense>} />
         {role === "admin" && <Route path="/operations/admin" element={<CompanyAdmin />} />}
         <Route path="/blog-posts" element={<BlogManager />} />
         {role === "admin" && <Route path="/settings/administration" element={<AdminSettings />} />}
@@ -724,6 +732,12 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
               <MovesChart hr={hr} year={new Date().getFullYear()} currentMonth={new Date().getMonth()} headingId="overview-moves" />
             </section>
           </div>
+          <section className="panel" aria-labelledby="overview-watched" style={{ marginBottom: 26 }}>
+            <WatchedAccountsPanel
+              headingId="overview-watched"
+              onOpenClient={(id) => routerNavigate(`/sales/clients/${encodeURIComponent(id)}/market`)}
+            />
+          </section>
           <Sheet
             open={turnoverMonth !== null && !!turnover}
             onOpenChange={(open) => {
@@ -810,15 +824,23 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
               </div>
               {opportunities.length ? (
                 opportunities.slice(0, 4).map((r) => (
-                  <div className="list-row" key={r.id}>
-                    <div>
+                  <button
+                    type="button"
+                    className="list-row -mx-2 w-[calc(100%+1rem)] rounded-md bg-transparent px-2 text-left text-inherit hover:bg-muted/50"
+                    key={r.id}
+                    onClick={() => routerNavigate(positionUrl(r.id))}
+                  >
+                    <div className="min-w-0">
                       <h3>{r.title}</h3>
                       <p className="muted small-text">
                         {r.hiring_mode === "sur_mission" ? t("Sur mission") : t("Sur profil")}
                       </p>
                     </div>
-                    <Pill status={r.status} />
-                  </div>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <Pill status={r.status} />
+                      <ChevronRight size={16} aria-hidden className="text-muted-foreground" />
+                    </span>
+                  </button>
                 ))
               ) : (
                 <Empty title={t("No opportunities yet")}>
@@ -996,72 +1018,6 @@ function Admin({ email, userId, isOwner, role }: { email: string; userId: string
           </section>
         </>
         )} />}
-        <Route path="/tool-requests" element={(
-          <>
-          <section className="panel">
-            {!requests.length && (
-              <Empty title={t("All clear")}>
-                {t("New access requests will appear here for review.")}
-              </Empty>
-            )}
-            {requests.map((r) => (
-              <div className="list-row" key={r.id}>
-                <div>
-                  <h3>{r.tool_name}</h3>
-                  <p className="muted">
-                    {name(r.candidate_id)} · {formatDate(r.created_at)}
-                  </p>
-                  <p className="wrap">{r.reason}</p>
-                  <Pill status={r.status} />
-                  {r.admin_note && (
-                    <p className="small-text">{t("Your response: {note}", { note: r.admin_note })}</p>
-                  )}
-                </div>
-                <form
-                  className="form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const f = new FormData(e.currentTarget);
-                    void action(async () => {
-                      const result = await db()
-                        .from("tool_requests")
-                        .update({
-                          status: String(f.get("status")),
-                          admin_note: String(f.get("note")),
-                        })
-                        .eq("id", r.id)
-                        .select("id")
-                        .single();
-                      if (result.error) throw result.error;
-                    }, t("Request updated."));
-                  }}
-                >
-                  <label>
-                    {t("Decision")}
-                    <select name="status" defaultValue={r.status}>
-                      <option value="pending">{t("Pending")}</option>
-                      <option value="approved">{t("Approved")}</option>
-                      <option value="declined">{t("Declined")}</option>
-                    </select>
-                  </label>
-                  <label>
-                    {t("Response to candidate")}
-                    <input
-                      name="note"
-                      defaultValue={r.admin_note}
-                      maxLength={1000}
-                      placeholder={t("Next steps or a short explanation")}
-                    />
-                  </label>
-                  <button className="btn secondary small" disabled={busy}>
-                    {t("Save response")}
-                  </button>
-                </form>
-              </div>
-            ))}
-          </section>
-        </>
-        )} />
         <Route path="/settings" element={<SettingsPage section="account" isOwner={isOwner} email={email} />} />
         <Route path="/settings/ai" element={<SettingsPage section="ai" isOwner={isOwner} email={email} />} />
         <Route path="/settings/drive" element={<SettingsPage section="drive" isOwner={isOwner} email={email} />} />

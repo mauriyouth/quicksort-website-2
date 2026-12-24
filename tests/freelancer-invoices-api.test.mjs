@@ -667,3 +667,18 @@ test("a PDF read ends 60 s after it starts, and never past the poll budget + 15 
   assert.equal(extractDeadline(1_000, 500_000), 61_000);
   assert.equal(extractDeadline(149_000, 150_000), 165_000);
 });
+
+test("GET outstanding lists unpaid bills across months, with names; admins only", async () => {
+  const f = fixture({ extra: { freelancer_invoices: [
+    invoice(),
+    invoice({ id: "00000000-0000-4000-8000-000000000002", employee_id: "emp-bob", review: "ok", due_date: "2026-11-01", period_month: "2026-10-01", amount_ttc_cents: 500000 }),
+    invoice({ id: "00000000-0000-4000-8000-000000000003", review: "ok", paid_at: "2026-11-05" }),
+    invoice({ id: "00000000-0000-4000-8000-000000000004", review: "rejected" }),
+  ] } });
+  const res = await f.get({ resource: "outstanding" });
+  assert.equal(res.code, 200);
+  assert.deepEqual(res.body.bills.map((b) => [b.name, b.status, b.overdue]), [["Bob Martin", "to_pay", true], ["Ana Lopez", "to_check", false]]);
+  assert.deepEqual(res.body.overdue, { count: 1, ttcCents: 500000 });
+  assert.equal(res.body.today, "2026-11-11");
+  assert.equal((await fixture({ role: "member" }).get({ resource: "outstanding" })).code, 403);
+});

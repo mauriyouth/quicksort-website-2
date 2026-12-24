@@ -15,8 +15,6 @@ export const SALES_TABS: SectionTab[] = [
   { id: "sales-clients", href: "/sales/clients", label: t("Clients") },
   { id: "sales-people", href: "/sales/people", label: t("Contacts") },
   { id: "sales-projects", href: "/sales/projects", label: t("Projects") },
-  { id: "sales-invoicing", href: "/sales/invoicing", label: t("Invoicing") },
-  { id: "sales-freelancer-invoices", href: "/sales/freelancer-invoices", label: t("Freelancer invoices") },
 ];
 
 export const HR_TABS: SectionTab[] = [
@@ -30,9 +28,15 @@ export const HR_TABS: SectionTab[] = [
 
 export const OPS_TABS: SectionTab[] = [
   { id: "operations", href: "/operations", label: t("Board") },
-  { id: "ops-business-plan", href: "/operations/business-plan", label: t("Business plan") },
-  { id: "ops-checks", href: "/operations/checks", label: t("Checks") },
   { id: "ops-admin", href: "/operations/admin", label: t("Admin") },
+];
+
+export const FINANCE_TABS: SectionTab[] = [
+  { id: "finance", href: "/finance", label: t("Overview") },
+  { id: "finance-invoicing", href: "/finance/invoicing", label: t("Invoicing") },
+  { id: "finance-freelancer-invoices", href: "/finance/freelancer-invoices", label: t("Freelancer invoices") },
+  { id: "finance-business-plan", href: "/finance/business-plan", label: t("Business plan") },
+  { id: "finance-checks", href: "/finance/checks", label: t("Checks") },
 ];
 
 export function SectionHeader({

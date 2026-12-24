@@ -769,7 +769,7 @@ export default {
   "Fill your month day by day, or paint whole ranges, then save. Mornings and afternoons can be filled separately.": "Remplissez votre mois jour par jour, ou sélectionnez des périodes entières, puis enregistrez. Les matins et après-midi peuvent être saisis séparément.",
   "For freelancers": "Pour les freelances",
   "Freelancers send their monthly invoices here.": "Les freelances envoient ici leurs factures mensuelles.",
-  "Keep your documents, agreements and access requests together. Your Quicksort team is here to help along the way.": "Retrouvez au même endroit vos documents, vos contrats et vos demandes d’accès. Votre équipe Quicksort vous accompagne à chaque étape.",
+  "Keep your documents and agreements together. Your Quicksort team is here to help along the way.": "Retrouvez au même endroit vos documents et vos contrats. Votre équipe Quicksort vous accompagne à chaque étape.",
   "Upload your documents": "Déposer vos documents",
   "Securely shared with your team": "Partagés en toute sécurité avec votre équipe",
   "Tool requests": "Demandes d’outils",

@@ -3,7 +3,6 @@ import {
   LayoutDashboard,
   Upload,
   FileText,
-  KeyRound,
   Settings,
   ArrowUpRight,
   Check,
@@ -130,11 +129,10 @@ const nav = [
   { id: "cra", href: "/cra", label: t("My CRA"), icon: CalendarDays },
   { id: "invoices", href: "/invoices", label: t("My invoices"), icon: Receipt },
   { id: "board", href: "/operations/board", label: t("Board"), icon: KanbanSquare },
-  { id: "requests", href: "/tool-access", label: t("Tool access"), icon: KeyRound },
   { id: "account", href: "/account", label: t("Account"), icon: Settings },
 ];
 
-const GATED_TABS = ["overview", "requests", "board"];
+const GATED_TABS = ["overview", "board"];
 
 /**
  * Candidate/employee self-service portal ("HR portal"). Rendered by the app
@@ -172,8 +170,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
     [profile, setProfile] = useState<Row<"profiles"> | null>(null),
     [documents, setDocuments] = useState<Row<"candidate_documents">[]>([]),
     [docTypes, setDocTypes] = useState<MyDocumentType[]>([]),
-    [nameFromHr, setNameFromHr] = useState(false),
-    [requests, setRequests] = useState<Row<"tool_requests">[]>([]);
+    [nameFromHr, setNameFromHr] = useState(false);
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -221,16 +218,10 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
           .select("*")
           .eq("candidate_id", userId)
           .order("created_at", { ascending: false }),
-        db()
-          .from("tool_requests")
-          .select("*")
-          .eq("candidate_id", userId)
-          .order("created_at", { ascending: false }),
       ]);
       for (const r of results) if (r.error) throw r.error;
       setProfile(results[0].data);
       setDocuments(results[1].data || []);
-      setRequests(results[2].data || []);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -350,7 +341,7 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
           <Card>
             <CardContent className="flex flex-col items-start gap-3 py-2">
               <p className="m-0 max-w-xl text-sm text-muted-foreground">
-                {t("Keep your documents, agreements and access requests together. Your Quicksort team is here to help along the way.")}
+                {t("Keep your documents and agreements together. Your Quicksort team is here to help along the way.")}
               </p>
               <Button className="mt-2" onClick={() => navigate("documents")}>
                 {t("Upload your documents")}
@@ -360,7 +351,6 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
           </Card>
           <StatGroup>
             <PortalStat label={t("Documents")} value={folderRows.length} detail={t("Securely shared with your team")} icon={Upload} />
-            <PortalStat label={t("Tool requests")} value={requests.filter((r) => r.status === "pending").length} detail={t("Awaiting a team response")} icon={KeyRound} />
           </StatGroup>
           <div className="@container grid items-start gap-6 lg:grid-cols-2">
             <Card>
@@ -462,90 +452,6 @@ export function HrPortal({ userId, email }: { userId: string; email: string }) {
             onDownload={(p) => void action(() => downloadOwnPayslip(p), t("Payslip downloaded."))}
             onDownloadAll={(rows) => void action(async () => { for (const p of rows) await downloadOwnPayslip(p); }, rows.length === 1 ? t("Payslip downloaded.") : t("Payslips downloaded."))}
           />
-        </>
-      )}
-      {tab === "requests" && onboardingOpen && (
-        <>
-          <PageHeading title={t("Tool access")} />
-          <Card>
-            <CardHeader>
-              <PortalCardTitle>{t("Request a tool")}</PortalCardTitle>
-            </CardHeader>
-            <CardContent>
-            <form
-              className="flex flex-col gap-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const f = new FormData(form);
-                void action(async () => {
-                  const { error } = await db()
-                    .from("tool_requests")
-                    .insert({
-                      tool_name: String(f.get("tool")).trim(),
-                      reason: String(f.get("reason")).trim(),
-                    });
-                  if (error) throw error;
-                  form.reset();
-                }, t("Request sent to your Quicksort team."));
-              }}
-            >
-              <LabelledField label={t("Tool or service")}>
-                {(id) => <Input
-                  id={id}
-                  name="tool"
-                  required
-                  maxLength={100}
-                  placeholder={t("e.g. GitHub, Notion, Figma")}
-                />}
-              </LabelledField>
-              <LabelledField label={t("What do you need it for?")}>
-                {(id) => <Textarea
-                  id={id}
-                  name="reason"
-                  required
-                  maxLength={2000}
-                  className="min-h-24 resize-y"
-                  placeholder={t("Tell us about the project and access you need…")}
-                />}
-              </LabelledField>
-              <div>
-                <Button type="submit" disabled={busy}>
-                  {t("Send request")}
-                </Button>
-              </div>
-            </form>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <PortalCardTitle>{t("Your requests")}</PortalCardTitle>
-            </CardHeader>
-            <CardContent>
-            {!requests.length && !loading && (
-              <EmptyState title={t("No requests yet")}>
-                {t("Need a tool to get started? Let your team know above.")}
-              </EmptyState>
-            )}
-            <ul className={LIST}>
-            {requests.map((r) => (
-              <li className={ROW} key={r.id}>
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <h3 className="m-0 text-[15px] font-medium">{r.tool_name}</h3>
-                  <p className={cn(QUIET, "whitespace-pre-wrap [overflow-wrap:anywhere]")}>{r.reason}</p>
-                  {r.admin_note && (
-                    <p className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{t("Team response: {note}", { note: r.admin_note })}</p>
-                  )}
-                  <span className="text-xs text-muted-foreground">
-                    {formatDate(r.created_at)}
-                  </span>
-                </div>
-                <StatusBadge status={r.status} />
-              </li>
-            ))}
-            </ul>
-            </CardContent>
-          </Card>
         </>
       )}
       {tab === "account" && (

@@ -1163,3 +1163,19 @@ test("imported Pennylane lines keep their VAT code", async () => {
   await f.request("GET", { query: { resource: "invoices", refresh: "1" } });
   assert.deepEqual(f.tables.invoice_lines.map((l) => [l.vat_code, l.vat_rate]), [["XX_999", 0]]);
 });
+
+test("finance sums this month, last month to invoice and unpaid invoices by end client; admins only", async () => {
+  const f = fixture({ invoices: [
+    craInvoice({ status: "finalized", period_month: "2026-10-01", total_ht: 1000, total_ttc: 1200, due_date: "2026-09-01" }),
+    craInvoice({ id: "inv-2", status: "paid", period_month: "2026-10-01", total_ht: 500, total_ttc: 600 }),
+  ] });
+  const r = await f.request("GET", { query: { resource: "finance" } });
+  assert.equal(r.code, 200);
+  assert.equal(r.body.month, "2026-10");
+  assert.deepEqual(r.body.invoiced, { count: 2, ht: 1500 });
+  assert.equal(r.body.toInvoice.month, "2026-09");
+  assert.equal(r.body.receivables.ttc, 1200);
+  assert.equal(r.body.receivables.clients[0].clientId, CLIENT);
+  assert.equal(r.body.receivables.clients[0].daysLate, 57);
+  assert.equal((await fixture({ admin: false }).request("GET", { query: { resource: "finance" } })).code, 403);
+});

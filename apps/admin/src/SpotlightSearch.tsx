@@ -7,7 +7,6 @@ import {
   Target,
   UserCheck,
   Users,
-  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -71,7 +70,6 @@ export type SpotlightJob = {
   department: string;
   location: string;
 };
-export type SpotlightRequest = { id: string; tool_name: string; status: string };
 export type SpotlightProject = {
   id: string;
   title: string;
@@ -99,7 +97,6 @@ const GROUP_ORDER = [
   "Opportunities",
   "Projects",
   "Job posts",
-  "Tool requests",
 ];
 
 /** Group headings as shown; the English names above stay the group keys. */
@@ -111,7 +108,6 @@ const GROUP_LABELS: Record<string, string> = {
   Opportunities: t("Opportunities"),
   Projects: t("Projects"),
   "Job posts": t("Job posts"),
-  "Tool requests": t("Tool requests"),
 };
 
 
@@ -132,7 +128,6 @@ export function SpotlightSearch({
   employees = [],
   opportunities,
   jobs,
-  requests,
   projects = [],
 }: {
   open: boolean;
@@ -144,7 +139,6 @@ export function SpotlightSearch({
   employees?: SpotlightEmployee[];
   opportunities: SpotlightOpportunity[];
   jobs: SpotlightJob[];
-  requests: SpotlightRequest[];
   projects?: SpotlightProject[];
 }) {
   const [query, setQuery] = useState("");
@@ -293,19 +287,8 @@ export function SpotlightSearch({
         params: { need: position.id, tab: "post" },
       });
     });
-    requests.forEach((r) =>
-      out.push({
-        key: `request:${r.id}`,
-        group: "Tool requests",
-        title: r.tool_name,
-        meta: statusLabel(r.status),
-        haystack: `${r.tool_name} ${r.status}`,
-        icon: Wrench,
-        target: "requests",
-      }),
-    );
     return out;
-  }, [nav, salesPeople, candidates, employees, opportunities, projects, jobs, requests]);
+  }, [nav, salesPeople, candidates, employees, opportunities, projects, jobs]);
 
   const results = useMemo(() => {
     const q = norm(query.trim());

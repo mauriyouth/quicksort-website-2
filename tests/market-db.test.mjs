@@ -22,7 +22,9 @@ async function database() {
     create table public.sales_contacts(id uuid primary key default gen_random_uuid(), client_id uuid);
     insert into public.sales_clients values ('${CLIENT}'),('${OTHER}');
   `);
-  await db.exec(await readFile(new URL("../supabase/migrations/20270110090000_account_map.sql", import.meta.url), "utf8"));
+  for (const file of ["20270110090000_account_map.sql", "20270112090000_account_map_second_domain.sql"]) {
+    await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), "utf8"));
+  }
   const as = async (role, admin = false) => {
     await db.exec("reset role");
     await db.query("select set_config('test.admin',$1,false)", [String(admin)]);
@@ -98,5 +100,10 @@ test("only admins and the service role get in, and bad values are refused", asyn
   await assert.rejects(sync({ people: [row(2)] }), (e) => e.code === "42501");
   await as("authenticated", true);
   await assert.rejects(db.query("insert into public.market_accounts(client_id,domain) values($1,$2)", [CLIENT, 'x") or']), (e) => e.code === "23514");
+  await db.query("insert into public.market_accounts(client_id,domain,second_domain) values($1,'cms.law','cms-fl.com')", [OTHER]);
+  for (const bad of ['x") or', "cms.law"]) {
+    await assert.rejects(db.query("update public.market_accounts set second_domain = $1 where client_id = $2", [bad, OTHER]), (e) => e.code === "23514", bad);
+  }
+  await db.query("delete from public.market_accounts where client_id = $1", [OTHER]);
   await assert.rejects(sync({ people: [row(2, { linkedin_url: "javascript:alert(1)" })] }), (e) => e.code === "23514");
 });

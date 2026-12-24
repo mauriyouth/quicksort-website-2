@@ -60,7 +60,7 @@ import type { StatusLabel } from "./format";
 import type { DraftResponse, Invoice, InvoiceSort, InvoicesList, SortDir, InvoicingSettings as Settings, InvoiceResponse, ToInvoiceRow } from "./types";
 
 type Tab = "to-invoice" | "invoices" | "unassigned" | "payments" | "settings";
-const BASE = "/sales/invoicing";
+const BASE = "/finance/invoicing";
 const TAB_PATHS: Record<Tab, string> = { "to-invoice": BASE, invoices: `${BASE}/invoices`, unassigned: `${BASE}/unassigned`, payments: `${BASE}/payments`, settings: `${BASE}/settings` };
 const STATUS_FILTERS: StatusLabel[] = ["Draft", "Validated", "Paid", "Overdue", "Canceled"];
 // "Unpaid" (Validated + Overdue) has no chip of its own: the Not paid KPI toggles it.
@@ -95,7 +95,7 @@ function tabFromPath(pathname: string): Tab {
   if (rest.startsWith("/settings")) return "settings";
   return "to-invoice";
 }
-// The To invoice month lives in the path, like the CRA: /sales/invoicing/2026/10.
+// The To invoice month lives in the path, like the CRA: /finance/invoicing/2026/10.
 function monthFromPath(pathname: string): string | null {
   const m = pathname.slice(BASE.length).match(/^\/(\d{4})\/(0[1-9]|1[0-2])\/?$/);
   return m ? `${m[1]}-${m[2]}` : null;

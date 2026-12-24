@@ -102,7 +102,7 @@ async function mock(page: Page, answers: Record<string, { status?: number; body:
 
 test('tabs count each kind of invoice and the mismatch shows what the CRA says', async ({ page }) => {
   const { gets } = await mock(page);
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await expect(page.getByRole('tab', { name: 'To check (1)' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'To pay (1)' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Paid (1)' })).toBeVisible();
@@ -126,7 +126,7 @@ test('tabs count each kind of invoice and the mismatch shows what the CRA says',
 
 test('confirming a suggested payment posts both ids', async ({ page }) => {
   const { posts } = await mock(page);
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await page.getByRole('row', { name: /Bob Durand ·/ }).click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByText('BOB DURAND CONSEIL')).toBeVisible();
@@ -136,7 +136,7 @@ test('confirming a suggested payment posts both ids', async ({ page }) => {
 
 test('a refused payment says the debit is already used', async ({ page }) => {
   await mock(page, { confirm_match: { status: 409, body: { error: 'This debit already pays another invoice. Unlink it there first.' } } });
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await page.getByRole('row', { name: /Bob Durand ·/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('dialog').getByText('This payment is already linked to another invoice. Unlink it there, or record it as one payment for several invoices.')).toBeVisible();
@@ -144,7 +144,7 @@ test('a refused payment says the debit is already used', async ({ page }) => {
 
 test('accepting a difference needs a note of 3 characters', async ({ page }) => {
   const { posts } = await mock(page);
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await page.getByRole('row', { name: /Bob Durand ·/ }).click();
   const panel = page.getByRole('dialog');
   const accept = panel.getByRole('button', { name: 'Accept difference' });
@@ -162,13 +162,13 @@ test('without a daily rate the CRA check says so', async ({ page }) => {
   const noRate = structuredClone(MONTH);
   Object.assign(noRate.rows[1], { missingRate: true });
   await page.route('**/api/freelancer-invoices?resource=year**', (route) => json(route, asYear(noRate)));
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await expect(page.getByRole('row', { name: /Bob Durand ·/ })).toContainText('No TJM on file');
 });
 
 test('settings show the mailbox and the delegation setup', async ({ page }) => {
   const { posts } = await mock(page);
-  await page.goto(new URL('/sales/freelancer-invoices/settings', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices/settings', harness.url).href);
   await expect(page.getByLabel('Mailbox address')).toHaveValue('mohamed@quicksort.fr');
   await expect(page.getByText('drive-bot@quicksort.iam.gserviceaccount.com')).toBeVisible();
   await expect(page.getByText('https://www.googleapis.com/auth/gmail.readonly')).toBeVisible();
@@ -179,7 +179,7 @@ test('settings show the mailbox and the delegation setup', async ({ page }) => {
 test('no horizontal scroll at 1155px', async ({ page }) => {
   await mock(page);
   await page.setViewportSize({ width: 1155, height: 900 });
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await expect(page.getByRole('row', { name: /Bob Durand ·/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('row', { name: /Bob Durand ·/ }).click();
@@ -190,7 +190,7 @@ test('no horizontal scroll at 1155px', async ({ page }) => {
 test('a narrow page folds columns instead of scrolling the table', async ({ page }) => {
   await mock(page);
   await page.setViewportSize({ width: 800, height: 900 });
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   const row = page.getByRole('row', { name: /Bob Durand ·/ });
   await expect(row).toContainText('Oct 2026');
   await expect(row).toContainText('CRA says €8,450 (13 d × €650)');
@@ -205,7 +205,7 @@ test('one debit can pay several invoices of the same freelancer', async ({ page 
   const twoInvoices = structuredClone(MONTH);
   twoInvoices.rows[1].invoices.push(invoice(BOB_SECOND, BOB, { number: 'BD-8', amountHtCents: 100000, vatCents: 20000, amountTtcCents: 120000 }));
   await page.route('**/api/freelancer-invoices?resource=year**', (route) => json(route, asYear(twoInvoices)));
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await page.getByRole('row', { name: /Bob Durand · BD-7/ }).click();
   const panel = page.getByRole('dialog');
   await panel.getByRole('checkbox', { name: /BD-8/ }).click();
@@ -222,7 +222,7 @@ test('an invoice with no period waits under To check; a rejected one does not', 
     { ...invoice('72000000-0000-4000-8000-0000000000e2', ALICE, { number: 'NP-2', periodMonth: null, review: 'rejected', display: { status: 'rejected', warning: true, overdue: false } }), name: 'Alice Martin' },
   ] as never[];
   await page.route('**/api/freelancer-invoices?resource=year**', (route) => json(route, asYear(withUnassigned)));
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await page.getByRole('tab', { name: 'To check (2)' }).click();
   await expect(page.getByRole('row', { name: /Alice Martin · NP-1/ })).toContainText('No period set');
   await expect(page.getByRole('row', { name: /NP-2/ })).toHaveCount(0);
@@ -230,7 +230,7 @@ test('an invoice with no period waits under To check; a rejected one does not', 
 
 test('an admin uploads the missing invoice from the freelancer panel', async ({ page }) => {
   const { posts } = await mock(page, { upload: { body: { received: true, duplicate: false } } });
-  await page.goto(new URL('/sales/freelancer-invoices', harness.url).href);
+  await page.goto(new URL('/finance/freelancer-invoices', harness.url).href);
   await page.getByRole('row', { name: /David Roux ·/ }).click();
   const panel = page.getByRole('dialog');
   const chooser = page.waitForEvent('filechooser');

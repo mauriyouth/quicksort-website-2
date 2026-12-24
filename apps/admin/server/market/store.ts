@@ -27,9 +27,9 @@ export function createSupabaseMarketStore(client: SupabaseClient): MarketStore {
         .update({ locked_until: untilIso, last_attempt_at: nowIso })
         .eq("client_id", clientId)
         .or(`locked_until.is.null,locked_until.lt."${nowIso}"`)
-        .select("domain");
+        .select("domain, second_domain");
       check(error, "lock account");
-      return data?.[0] ? { domain: data[0].domain } : null;
+      return data?.[0] ? { domains: [data[0].domain, data[0].second_domain].filter(Boolean) as string[] } : null;
     },
     async people(clientId) {
       return allRows<StoredPerson>((from, to) =>

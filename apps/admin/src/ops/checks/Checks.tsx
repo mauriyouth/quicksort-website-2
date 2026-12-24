@@ -106,13 +106,13 @@ function fixLink(issue: Issue): { to: string; label: string } | null {
     case "invoice_draft":
     case "invoice_cra_changed":
     case "invoice_without_days":
-      return { to: `/sales/invoicing/${m}`, label: t("Invoicing") };
+      return { to: `/finance/invoicing/${m}`, label: t("Invoicing") };
     case "payslip_missing":
       return { to: `/hr/payslips?month=${issue.month}`, label: t("Payslips") };
     case "invoice_unassigned":
-      return { to: "/sales/invoicing/unassigned", label: t("Link it") };
+      return { to: "/finance/invoicing/unassigned", label: t("Link it") };
     case "invoice_overdue":
-      return { to: "/sales/invoicing/invoices", label: t("Invoices") };
+      return { to: "/finance/invoicing/invoices", label: t("Invoices") };
   }
 }
 

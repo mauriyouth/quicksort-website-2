@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowUpDown, LayoutGrid, List, Plus, RefreshCw, Search } from "lucide-react";
 import { db, type Row } from "@quicksort/hr-db";
@@ -13,6 +13,15 @@ import {
   Button,
   Card,
   CardContent,
+  Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxValue,
   Dialog,
   DialogContent,
   DialogFooter,
@@ -41,6 +50,7 @@ import {
   Toggle,
   ToggleGroup,
   ToggleGroupItem,
+  useComboboxAnchor,
 } from "@quicksort-sas/ui";
 import { ClientDetail } from "./ClientDetail";
 import { ClientPicker } from "./ClientPicker";
@@ -128,7 +138,8 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   const { data, loading, busy, error, message, action } = sales;
   const [search, setSearch] = useState("");
   const [health, setHealth] = useState("");
-  const [industry, setIndustry] = useState("");
+  const [selectedIndustries, setSelectedIndustries] = useState<string[]>([]);
+  const industryAnchor = useComboboxAnchor();
   const [size, setSize] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
   const [sort, setSort] = useState<string>("hot");
@@ -189,7 +200,7 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
   const rows = data.clients
     .filter((c) => {
       if (health && c.health !== health) return false;
-      if (industry && c.industry !== industry) return false;
+      if (selectedIndustries.length && !selectedIndustries.includes(c.industry)) return false;
       if (size && c.size !== size) return false;
       const open = data.opportunities.some((o) => o.client_id === c.id && isOpen(o));
       if (openOnly && !open) return false;
@@ -410,10 +421,28 @@ export function Clients({ actorEmail }: { actorEmail: string }) {
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect size="sm" aria-label={t("Industry")} value={industry} onChange={(e) => setIndustry(e.target.value)}>
-              <NativeSelectOption value="">{t("All industries")}</NativeSelectOption>
-              {industries.map((i) => <NativeSelectOption key={i} value={i}>{i}</NativeSelectOption>)}
-            </NativeSelect>
+            <Combobox multiple items={industries} value={selectedIndustries} onValueChange={(v) => setSelectedIndustries(v as string[])}>
+              <ComboboxChips ref={industryAnchor} className="min-h-8 min-w-56 max-w-xl py-0.5 text-sm">
+                <ComboboxValue>
+                  {(values: string[]) => (
+                    <Fragment>
+                      {values.map((v) => <ComboboxChip key={v}>{v}</ComboboxChip>)}
+                      <ComboboxChipsInput
+                        aria-label={t("Industry")}
+                        placeholder={values.length ? "" : t("All industries")}
+                        className="h-6 w-auto rounded-none border-0 p-0 pl-1 shadow-none focus-visible:shadow-none md:text-sm"
+                      />
+                    </Fragment>
+                  )}
+                </ComboboxValue>
+              </ComboboxChips>
+              <ComboboxContent anchor={industryAnchor}>
+                <ComboboxEmpty>{t("No industry found")}</ComboboxEmpty>
+                <ComboboxList>
+                  {(i: string) => <ComboboxItem key={i} value={i}>{i}</ComboboxItem>}
+                </ComboboxList>
+              </ComboboxContent>
+            </Combobox>
             <NativeSelect size="sm" aria-label={t("Size")} value={size} onChange={(e) => setSize(e.target.value)}>
               <NativeSelectOption value="">{t("Any size")}</NativeSelectOption>
               {sizes.map((v) => <NativeSelectOption key={v} value={v}>{v}</NativeSelectOption>)}

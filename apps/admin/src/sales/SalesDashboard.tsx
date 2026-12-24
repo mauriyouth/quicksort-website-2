@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowUpRight, CalendarClock, HeartPulse, Target, Users, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, CalendarClock, Eye, HeartPulse, Target, Users, type LucideIcon } from "lucide-react";
 import {
   Alert,
   AlertDescription,
@@ -36,6 +36,8 @@ import {
 } from "./data";
 import { pastActivities } from "./activity-time";
 import { EmptyState } from "../ui";
+import { WatchedIndustries } from "./WatchedIndustries";
+import { LatePayers } from "./LatePayers";
 
 /**
  * Sales dashboard (sales.md §8.1): the command center. Open pipeline,
@@ -46,9 +48,11 @@ import { EmptyState } from "../ui";
  * Built on @quicksort-sas/ui: the lime pivot marks the weighted forecast,
  * the one number that matters on this view.
  */
-export function SalesDashboard({ actorEmail, onOpenClient }: {
+export function SalesDashboard({ actorEmail, onOpenClient, onOpenMarket }: {
   actorEmail: string;
   onOpenClient: (id: string) => void;
+  /** A watched account opens on its client's Market tab. */
+  onOpenMarket: (id: string) => void;
 }) {
   const { data, loading, error, message } = useSales(actorEmail);
   const { clients, opportunities } = data;
@@ -112,6 +116,9 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
           </StatGroup>
         </CardContent>
       </Card>
+      <Panel icon={Eye} title={t("Watched accounts by industry")}>
+        <WatchedIndustries onOpenClient={onOpenMarket} />
+      </Panel>
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel icon={CalendarClock} title={t("Closing in the next 30 days")}>
           {closingSoon.length ? (
@@ -161,6 +168,7 @@ export function SalesDashboard({ actorEmail, onOpenClient }: {
               </ItemGroup>
             </div>
           )}
+          <LatePayers onOpenClient={onOpenClient} />
         </Panel>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">

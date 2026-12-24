@@ -15,10 +15,11 @@ import { groupSkills } from './skillFamilies';
 import { CREDENTIAL_FORMS, Dialog, Empty, Field, Form, SearchMultiField, date, initials, label, text } from './ui';
 
 /**
- * Applications tab of a person record: one application at a time, its
- * pipeline stepper, the candidate context (resume, experience, skills,
- * credentials, activity) and the stage decision panel. The application's
- * interviews, offers, contract and hire sections render below (`records`).
+ * Applications tab of a person record, built around the next action: one
+ * application at a time, its pipeline, the stage decision, then the
+ * application's interviews and later stages (`records`) and one timeline of
+ * notes and activity. A compact candidate card and the resumes sit beside
+ * it; the full CV is edited on the Profile tab.
  */
 
 const card = 'rounded-xl border border-border bg-card text-card-foreground';
@@ -156,11 +157,13 @@ export function ResumeBackground({ person, context }: { person: Person; context:
   </>;
 }
 
-export function CandidateApplication({ person, context, initialId, records }: {
+export function CandidateApplication({ person, context, initialId, records, onOpenProfile }: {
   person: Person;
   context: RecordContext;
   initialId?: string | null;
   records: (application: Application) => ReactNode;
+  /** Opens the Profile tab, where the full CV (experience, skills, credentials) is edited. */
+  onOpenProfile?: () => void;
 }) {
   const { workspace, run, busy } = context;
   const applications = workspace.applications.filter(application => application.person_id === person.id);
@@ -199,30 +202,36 @@ export function CandidateApplication({ person, context, initialId, records }: {
   });
   const age = daysSince(current.stage_entered_at);
 
+  const save: SaveProfile = fields => run({ kind: 'update_person', person_id: person.id, expected_version: person.version, full_name: person.full_name, ...fields }, '').then(() => undefined);
+
   return <div className="flex min-w-0 flex-col gap-5">
-    <section aria-label={t('Application')} className={cn(card, 'overflow-hidden')}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2">
-          <label htmlFor={`application-${person.id}`} className="label-mono">{t('Application')}</label>
-          <NativeSelect id={`application-${person.id}`} className="min-w-0 font-semibold" value={current.id} onChange={event => setSelected(event.target.value)}>
-            {applications.map(application => <NativeSelectOption value={application.id} key={application.id}>
-              {workspace.opportunities.find(item => item.id === application.opportunity_id)?.title ?? t('Hiring need')}{applications.length > 1 ? ` · ${date(application.created_at)}` : ''}
-            </NativeSelectOption>)}
-          </NativeSelect>
-          <StatusTag status={current.status} />
+    <section aria-label={t('Application')} className={cn(card, 'flex flex-col gap-4 p-5')}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            {applications.length > 1 ? <>
+              <label htmlFor={`application-${person.id}`} className="sr-only">{t('Application')}</label>
+              <NativeSelect id={`application-${person.id}`} className="min-w-0 font-semibold" value={current.id} onChange={event => setSelected(event.target.value)}>
+                {applications.map(application => <NativeSelectOption value={application.id} key={application.id}>
+                  {workspace.opportunities.find(item => item.id === application.opportunity_id)?.title ?? t('Hiring need')} · {date(application.created_at)}
+                </NativeSelectOption>)}
+              </NativeSelect>
+            </> : <h2 className="m-0 font-heading text-lg leading-tight font-medium tracking-[-0.02em]">{opportunity?.title ?? t('Hiring need')}</h2>}
+            <StatusTag status={current.status} />
+          </div>
+          <div className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-1', quiet)}>
+            <span>{t('Opened {date}', { date: date(current.created_at) })}</span>
+            {active && <span>· {tn(age, '{count} day in current stage', '{count} days in current stage')}</span>}
+            <span>·</span>
+            <OwnerControl application={current} context={context} />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {person.email && <a className={linkButton({ variant: 'outline', size: 'sm' })} href={`mailto:${person.email}`}>{t('Email')}</a>}
+          {person.email && <a className={linkButton({ variant: 'ghost', size: 'sm' })} href={`mailto:${person.email}`}>{t('Email')}</a>}
           {active && <Button variant="outline" size="sm" onClick={() => setScheduling(true)}>{t('Schedule interview')}</Button>}
         </div>
       </div>
-      <div className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border px-5 py-2.5', quiet)}>
-        <span>{t('Opened {date}', { date: date(current.created_at) })}</span>
-        {active && <span>· {tn(age, '{count} day in current stage', '{count} days in current stage')}</span>}
-        <span>·</span>
-        <OwnerControl application={current} context={context} />
-      </div>
-      <ol aria-label={t('Pipeline stages')} className="m-0 grid list-none grid-cols-[repeat(8,minmax(112px,1fr))] gap-1.5 overflow-x-auto p-4 px-5">
+      <ol aria-label={t('Pipeline stages')} className="m-0 grid list-none grid-cols-[repeat(8,minmax(84px,1fr))] gap-1.5 overflow-x-auto p-0">
         {stages.map((stage, index) => {
           const isDone = index < stageIndex || current.status === 'hired';
           const isCurrent = index === stageIndex && current.status !== 'hired';
@@ -230,12 +239,12 @@ export function CandidateApplication({ person, context, initialId, records }: {
           const pickable = active && index > stageIndex;
           const tag = isDone ? t('Done') : isCurrent ? active ? t('Current') : t('Closed') : isTarget ? t('Moving to') : t('Step {number}', { number: index + 1 });
           return <li key={stage} className="min-w-0">
-            <button type="button" aria-disabled={!pickable || undefined} aria-current={isCurrent ? 'step' : undefined} onClick={() => {
+            <button type="button" aria-disabled={!pickable || undefined} aria-current={isCurrent ? 'step' : undefined} title={pickable ? t('Move to {stage}', { stage: label(stage) }) : undefined} onClick={() => {
               if (pickable) setTarget(stage);
-            }} className={cn('flex min-h-16 w-full flex-col gap-0.5 rounded-lg px-2.5 pb-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring', isCurrent && (active ? 'bg-pivot/15' : 'bg-destructive/5'), isTarget && 'bg-muted', pickable ? 'cursor-pointer hover:bg-muted' : 'cursor-default', !isDone && !isCurrent && !isTarget && 'text-muted-foreground')}>
-              <span aria-hidden="true" className={cn('mb-2 block h-1 rounded-sm', isDone ? 'bg-foreground' : isCurrent ? active ? 'bg-pivot' : 'bg-destructive' : isTarget ? 'bg-[repeating-linear-gradient(90deg,var(--foreground)_0_6px,transparent_6px_10px)]' : 'bg-border')} />
-              <span className="label-mono">{tag}</span>
-              <span className="text-sm font-semibold">{label(stage)}</span>
+            }} className={cn('flex w-full flex-col gap-2 rounded-md px-1 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring', pickable ? 'cursor-pointer hover:bg-muted' : 'cursor-default')}>
+              <span aria-hidden="true" className={cn('block h-1 rounded-sm', isDone ? 'bg-foreground/70' : isCurrent ? active ? 'bg-pivot' : 'bg-destructive' : isTarget ? 'bg-[repeating-linear-gradient(90deg,var(--foreground)_0_6px,transparent_6px_10px)]' : 'bg-border')} />
+              <span className={cn('text-xs leading-tight', isCurrent ? 'font-semibold text-foreground' : isTarget ? 'font-medium text-foreground' : 'text-muted-foreground')}>{label(stage)}</span>
+              <span className="sr-only">{tag}</span>
             </button>
           </li>;
         })}
@@ -250,18 +259,19 @@ export function CandidateApplication({ person, context, initialId, records }: {
       </div>
     </div>}
 
-    <div className="grid items-start gap-5 @min-[46rem]:grid-cols-[minmax(0,1fr)_minmax(18rem,21rem)]">
-      <div className="order-2 flex min-w-0 flex-col gap-5 @min-[46rem]:order-1">
-        <CandidateContext person={person} context={context} application={current} />
-      </div>
-      <div className="order-1 flex min-w-0 flex-col gap-5 @min-[46rem]:sticky @min-[46rem]:top-20 @min-[46rem]:order-2">
+    <div className="grid items-start gap-5 @min-[46rem]:grid-cols-[minmax(0,1fr)_minmax(17rem,20rem)]">
+      <div className="flex min-w-0 flex-col gap-5">
         {active
           ? <DecisionPanel key={current.id} application={current} context={context} target={moveTarget} setTarget={setTarget} onAdvanced={advanced} onClosed={closed} />
           : <ClosedPanel application={current} context={context} onReopened={() => setDone(null)} />}
+        {records(current)}
+        <Timeline person={person} application={current} context={context} />
       </div>
+      <aside aria-label={t('Candidate')} className="flex min-w-0 flex-col gap-5">
+        <Snapshot person={person} application={current} onOpenProfile={onOpenProfile} />
+        <Resumes person={person} save={save} busy={busy} />
+      </aside>
     </div>
-
-    {records(current)}
 
     {scheduling && <Dialog title={t('Schedule an interview · {name}', { name: person.full_name })} close={() => setScheduling(false)}>
       <Form run={async (input, success) => {
@@ -323,6 +333,7 @@ function DecisionPanel({ application, context, target, setTarget, onAdvanced, on
 }) {
   const { workspace, run, busy } = context;
   const [mode, setMode] = useState<'advance' | 'reject'>('advance');
+  const [choosing, setChoosing] = useState(false);
   const [signals, setSignals] = useState<string[]>([]);
   const [comment, setComment] = useState('');
   const [disposition, setDisposition] = useState<'rejected' | 'withdrawn'>('rejected');
@@ -337,7 +348,6 @@ function DecisionPanel({ application, context, target, setTarget, onAdvanced, on
   const targets = stages.slice(stageIndex + 1);
   const canAdvance = !!target && comment.trim().length > 0 && ready !== false && !saving && !busy;
   const canClose = (!!reason || details.trim().length > 0) && !saving && !busy;
-  const tab = (on: boolean) => cn('min-h-10 rounded-[7px] text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring', on ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground');
   async function submit(action: () => Promise<unknown>, after: () => void) {
     setSaving(true);
     setError('');
@@ -350,24 +360,20 @@ function DecisionPanel({ application, context, target, setTarget, onAdvanced, on
       setSaving(false);
     }
   }
-  return <section aria-label={t('Stage decision')} className={cn(card, 'flex flex-col gap-[18px] border-faint p-5')}>
-    <div className="flex flex-col gap-1">
-      <h2 className={cardTitle}>{t('Decision')}</h2>
-      <span className={quiet}>{tNode('Currently in {stage}', { stage: <strong className="font-semibold text-foreground">{label(application.stage)}</strong> })}</span>
-    </div>
-    <div role="tablist" aria-label={t('Decision type')} className="grid grid-cols-2 gap-1 rounded-[10px] bg-muted p-1">
-      <button type="button" role="tab" aria-selected={mode === 'advance'} className={tab(mode === 'advance')} onClick={() => setMode('advance')}>{t('Advance')}</button>
-      <button type="button" role="tab" aria-selected={mode === 'reject'} className={tab(mode === 'reject')} onClick={() => setMode('reject')}>{t('Reject or close')}</button>
-    </div>
-
-    {mode === 'advance' && (targets.length ? <div className="flex flex-col gap-[18px]">
-      <div className="flex flex-col gap-2">
-        <span className="text-[13px] font-semibold">{t('Move to||hr stage')}</span>
-        <div className="flex flex-wrap gap-1.5">
-          {targets.map((stage, index) => <Pill key={stage} selected={stage === target} onClick={() => setTarget(stage)}>{label(stage)}{index === 0 ? `  ·  ${t('next')}` : ''}</Pill>)}
-        </div>
-      </div>
-      {target && <div className="flex flex-col gap-2">
+  const heading = (eyebrow: string, title: string) => <div className="flex flex-col gap-1">
+    <span className="label-mono text-muted-foreground">{eyebrow}</span>
+    <h2 className="m-0 font-heading text-xl leading-tight font-medium tracking-[-0.02em]">{title}</h2>
+  </div>;
+  return <section aria-label={t('Stage decision')} className={cn(card, 'flex flex-col gap-5 p-5')}>
+    {mode === 'advance' && (targets.length ? <>
+      {heading(t('Next step'), target ? t('Move to {stage}', { stage: label(target) }) : t('Choose the next stage'))}
+      {choosing && <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Move to||hr stage')}>
+        {targets.map((stage, index) => <Pill key={stage} selected={stage === target} onClick={() => {
+          setTarget(stage);
+          setChoosing(false);
+        }}>{label(stage)}{index === 0 ? `  ·  ${t('next')}` : ''}</Pill>)}
+      </div>}
+      {target && <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-muted/30 p-4">
         <span className="text-[13px] font-semibold">{t('Required for {stage}', { stage: label(target) })}</span>
         <Readiness key={`${target}-${workspace.events.length}`} applicationId={application.id} stage={target} onLoaded={onLoaded} />
       </div>}
@@ -378,24 +384,34 @@ function DecisionPanel({ application, context, target, setTarget, onAdvanced, on
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={`advance-${application.id}`} className="text-[13px] font-semibold">{t('Comment')} <span className="text-destructive">*</span></label>
-        <Textarea id={`advance-${application.id}`} rows={4} className="resize-y" value={comment} onChange={event => setComment(event.target.value)} placeholder={t('Factual evidence for the move, e.g. what you saw in the CV or call.')} />
-        <span className="text-xs text-muted-foreground">{t('Internal. Saved to the candidate record, never shared with them.')}</span>
+        <label htmlFor={`advance-${application.id}`} className="text-[13px] font-semibold">{t('Comment')} <span className="text-destructive">*</span> <span className="font-normal text-muted-foreground">· {t('Internal. Saved to the candidate record, never shared with them.')}</span></label>
+        <Textarea id={`advance-${application.id}`} rows={3} className="resize-y" value={comment} onChange={event => setComment(event.target.value)} placeholder={t('Factual evidence for the move, e.g. what you saw in the CV or call.')} />
       </div>
       {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
-      <Button size="lg" className="h-12 text-[15px]" disabled={!canAdvance} onClick={() => {
-        if (!target) return;
-        const to = target, from = application.stage;
-        const rationale = [signals.join(' · '), comment.trim()].filter(Boolean).join(' — ');
-        void submit(() => run({ kind: 'move_application', application_id: application.id, expected_version: application.version, to_stage: to, rationale }, ''), () => {
-          setSignals([]);
-          setComment('');
-          onAdvanced(from, to);
-        });
-      }}>{saving ? t('Recording…') : t('Move to {stage} →', { stage: target ? label(target) : '…' })}</Button>
-    </div> : <p className={cn('m-0', quiet)}>{t('This application is at the last stage. Hire the candidate from the section below once the contract is signed.')}</p>)}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={!canAdvance} onClick={() => {
+            if (!target) return;
+            const to = target, from = application.stage;
+            const rationale = [signals.join(' · '), comment.trim()].filter(Boolean).join(' — ');
+            void submit(() => run({ kind: 'move_application', application_id: application.id, expected_version: application.version, to_stage: to, rationale }, ''), () => {
+              setSignals([]);
+              setComment('');
+              onAdvanced(from, to);
+            });
+          }}>{saving ? t('Recording…') : t('Move to {stage} →', { stage: target ? label(target) : '…' })}</Button>
+          {targets.length > 1 && <Button variant="outline" aria-expanded={choosing} onClick={() => setChoosing(value => !value)}>{t('Other stage…')}</Button>}
+        </div>
+        <Button variant="ghost" className="text-muted-foreground" onClick={() => setMode('reject')}>{t('Reject or close')}</Button>
+      </div>
+    </> : <>
+      {heading(t('Last stage'), t('Ready to hire'))}
+      <p className={cn('m-0', quiet)}>{t('This application is at the last stage. Hire the candidate from the section below once the contract is signed.')}</p>
+      <Button variant="ghost" className="self-start text-muted-foreground" onClick={() => setMode('reject')}>{t('Reject or close')}</Button>
+    </>)}
 
-    {mode === 'reject' && <div className="flex flex-col gap-[18px]">
+    {mode === 'reject' && <>
+      {heading(t('Close application'), t('Reject or close'))}
       <div className="flex flex-col gap-2">
         <span className="text-[13px] font-semibold">{t('Disposition')}</span>
         <div className="flex flex-wrap gap-1.5">
@@ -414,11 +430,14 @@ function DecisionPanel({ application, context, target, setTarget, onAdvanced, on
         <span className="text-xs text-muted-foreground">{t('History is kept. The application can be reopened later.')}</span>
       </div>
       {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
-      <Button size="lg" variant="destructive" className="h-12 text-[15px]" disabled={!canClose} onClick={() => {
-        const status = disposition;
-        void submit(() => run({ kind: 'dispose_application', application_id: application.id, expected_version: application.version, status, reason: [reason, details.trim()].filter(Boolean).join(' — ') }, ''), () => onClosed(status));
-      }}>{saving ? t('Recording…') : t('Record disposition')}</Button>
-    </div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="destructive" disabled={!canClose} onClick={() => {
+          const status = disposition;
+          void submit(() => run({ kind: 'dispose_application', application_id: application.id, expected_version: application.version, status, reason: [reason, details.trim()].filter(Boolean).join(' — ') }, ''), () => onClosed(status));
+        }}>{saving ? t('Recording…') : t('Record disposition')}</Button>
+        <Button variant="ghost" onClick={() => setMode('advance')}>{t('Back')}</Button>
+      </div>
+    </>}
   </section>;
 }
 
@@ -472,8 +491,95 @@ function CandidateContext({ person, context, application }: {
       <SkillsLanguages person={person} experience={experience} save={save} busy={busy} />
       <EducationCertifications person={person} save={save} busy={busy} />
     </div>
-    {application && <Activity events={workspace.events.filter(event => event.application_id === application.id)} />}
+    <Notes person={person} application={application} context={context} />
+    {application && <Activity events={workspace.events.filter(event => event.application_id === application.id && event.kind !== 'add_note')} />}
   </>;
+}
+
+/**
+ * The candidate in one card beside the decision: current role, experience,
+ * education, languages, source and top skills. The full CV is on the Profile tab.
+ */
+function Snapshot({ person, application, onOpenProfile }: { person: Person; application: Application; onOpenProfile?: () => void }) {
+  const experience = newestFirst(person.experience);
+  const now = experience.find(item => !item.end);
+  const total = experience.reduce((sum, item) => sum + months(item.start, item.end), 0);
+  const degree = credentialLines('degrees', person.degrees)[0];
+  const school = degree ? educationEntry(degree) : null;
+  const languages = credentialLines('languages', person.languages).map(line => languageEntry(line).language).filter(Boolean);
+  const skills = listed(person.skills);
+  const rows: [string, ReactNode][] = [
+    [t('Current title'), now ? `${now.title}${now.company ? ` · ${now.company}` : ''}` : person.headline || '—'],
+    [t('Location||hr'), person.location || '—'],
+    [t('Experience'), total ? duration(total) : '—'],
+    [t('Education'), school ? [school.degree, school.school].filter(Boolean).join(' · ') : '—'],
+    [t('Languages'), languages.length ? languages.join(', ') : '—'],
+    [t('Applied via'), <>
+      {person.linkedin_url && application.source === 'linkedin' ? <a href={person.linkedin_url} target="_blank" rel="noopener noreferrer">LinkedIn</a> : label(application.source)}
+      {application.referrer && ` (${application.referrer})`} · {date(application.created_at)}
+    </>]
+  ];
+  return <section className={cn(card, 'flex flex-col gap-4 p-5')}>
+    <CardHead title={t('At a glance')} action={onOpenProfile && <Button variant="link" size="xs" className="h-auto px-0 text-[13px] text-foreground" onClick={onOpenProfile}>{t('Full profile →')}</Button>} />
+    <dl className="m-0 grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13px]">
+      {rows.map(([term, value]) => <div key={term} className="contents">
+        <dt className="text-muted-foreground">{term}</dt>
+        <dd className="m-0 break-words">{value}</dd>
+      </div>)}
+    </dl>
+    {skills.length > 0 && <div className="flex flex-wrap gap-1.5">
+      {skills.slice(0, 8).map(skill => <span key={skill} className="inline-flex min-h-7 items-center rounded-full bg-muted px-2.5 text-xs">{skill}</span>)}
+      {skills.length > 8 && (onOpenProfile
+        ? <Button variant="link" size="xs" className="h-7 px-1.5 text-xs text-muted-foreground" onClick={onOpenProfile}>{t('+{count} more', { count: skills.length - 8 })}</Button>
+        : <span className="inline-flex min-h-7 items-center px-1.5 text-xs text-muted-foreground">{t('+{count} more', { count: skills.length - 8 })}</span>)}
+    </div>}
+  </section>;
+}
+
+/** Notes on the person and the application's stage movements, newest first, in one list. */
+function Timeline({ person, application, context: { workspace, run, busy } }: { person: Person; application: Application; context: RecordContext }) {
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const items = workspace.events
+    .filter(event => event.kind === 'add_note' ? event.person_id === person.id : event.application_id === application.id)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const shown = showAll ? items : items.slice(0, 8);
+  const add = () => {
+    const rationale = draft.trim();
+    if (!rationale) return;
+    setError('');
+    void run({ kind: 'add_note', person_id: person.id, application_id: application.id, rationale }, t('Note saved.')).then(() => setDraft(''), failure => setError(errorMessage(failure)));
+  };
+  return <section className={cn(card, 'flex flex-col gap-4 p-5')}>
+    <CardHead title={t('Notes and activity')} />
+    <div className="flex flex-col gap-2">
+      <div className="flex items-start gap-2">
+        <Textarea aria-label={t('Add a note')} rows={1} className="min-h-10 flex-1 resize-y" value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) add();
+        }} placeholder={t('Add a note about this candidate…')} />
+        <Button variant="outline" disabled={busy || !draft.trim()} onClick={add}>{t('Add note')}</Button>
+      </div>
+      {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
+    </div>
+    {items.length ? <ol className="m-0 flex list-none flex-col divide-y divide-border p-0">
+      {shown.map(event => {
+        const note = event.kind === 'add_note';
+        return <li key={event.id} className="flex gap-3 py-3 first:pt-0 last:pb-0">
+          <span aria-hidden="true" className={cn('mt-1.5 size-2 flex-none rounded-full', note ? 'bg-foreground' : 'bg-foreground/30')} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <span className={note ? quiet : 'text-sm'}>{note ? t('Note by {author}', { author: event.actor_email }) : eventTitle(event)}</span>
+            {note
+              ? <p className="m-0 rounded-lg bg-muted/50 px-3.5 py-3 text-sm whitespace-pre-line">{event.rationale}</p>
+              : event.rationale && <span className="text-[13px] whitespace-pre-line text-muted-foreground">“{event.rationale}”</span>}
+            {!note && <span className="text-xs text-muted-foreground">{event.actor_email}</span>}
+          </div>
+          <time dateTime={event.created_at} className="flex-none text-xs text-muted-foreground">{formatDateTime(event.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</time>
+        </li>;
+      })}
+    </ol> : <p className={cn('m-0', quiet)}>{t('No notes or activity yet.')}</p>}
+    {items.length > 8 && <Button variant="link" size="xs" className="h-auto self-start px-0 text-[13px] text-foreground" onClick={() => setShowAll(value => !value)}>{showAll ? t('Show fewer') : t('Show all {count}', { count: items.length })}</Button>}
+  </section>;
 }
 
 function Glance({ term, children }: { term: string; children: ReactNode }) {
@@ -541,7 +647,7 @@ function Resumes({ person, save, busy }: { person: Person; save: SaveProfile; bu
   return <section className={cn(card, 'flex flex-col gap-3 px-5 py-4')} aria-label={t('Resumes')}>
     <div className="flex flex-col gap-0.5">
       <h2 className={cardTitle}>{t('Resumes')}</h2>
-      <span className={quiet}>{t("One English and one French resume, filed on Google Drive. Uploading replaces that language's resume.")}</span>
+
     </div>
     <input ref={input} type="file" accept="application/pdf,.pdf" hidden onChange={event => {
       const file = event.target.files?.[0];
@@ -929,6 +1035,33 @@ function eventTitle(event: Event) {
     case 'hire': return t('Hired');
     default: return label(event.kind);
   }
+}
+
+/** Free-text notes on the person, kept apart from the stage movements in Activity. */
+function Notes({ person, application, context: { workspace, run, busy } }: { person: Person; application?: Application; context: RecordContext }) {
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+  const notes = workspace.events.filter(event => event.person_id === person.id && event.kind === 'add_note').sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const add = () => {
+    const rationale = draft.trim();
+    if (!rationale) return;
+    setError('');
+    void run({ kind: 'add_note', person_id: person.id, ...(application ? { application_id: application.id } : {}), rationale }, t('Note saved.')).then(() => setDraft(''), failure => setError(errorMessage(failure)));
+  };
+  return <section className={cn(card, 'flex flex-col gap-3.5 p-5')}>
+    <h2 className={cardTitle}>{t('Notes')}</h2>
+    <div className="flex flex-col gap-2">
+      <Textarea aria-label={t('Notes')} rows={3} className="resize-y" value={draft} onChange={event => setDraft(event.target.value)} placeholder={t('Write a note about this candidate…')} />
+      <div className="flex justify-end"><Button size="sm" disabled={busy || !draft.trim()} onClick={add}>{t('Add note')}</Button></div>
+      {error && <p role="alert" className="m-0 text-[13px] text-destructive">{error}</p>}
+    </div>
+    {notes.length ? <ol className="m-0 flex list-none flex-col gap-3 p-0">
+      {notes.map(note => <li key={note.id} className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3">
+        <span className="text-sm whitespace-pre-line">{note.rationale}</span>
+        <span className={quiet}>{note.actor_email} · {formatDateTime(note.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+      </li>)}
+    </ol> : <p className={cn('m-0', quiet)}>{t('No notes yet.')}</p>}
+  </section>;
 }
 
 function Activity({ events }: { events: Event[] }) {

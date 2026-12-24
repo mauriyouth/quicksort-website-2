@@ -151,6 +151,7 @@ const resources: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     return lifecycle.invoicePdf(life, query.id);
   },
   async payments({ life }) { return payments.paymentsOverview(life); },
+  async finance({ life }) { return lifecycle.financeOverview(life); },
   async project({ life, query }) {
     if (!z.uuid().safeParse(query.projectId).success) throw new HttpError("Choose a project.", 400);
     return lifecycle.projectSummary(life, query.projectId as string);

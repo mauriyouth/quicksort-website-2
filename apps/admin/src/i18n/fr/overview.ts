@@ -447,4 +447,17 @@ export default {
   "Fixed price||project type": "Forfait",
   "Recruitment||project type": "Recrutement",
   "Product||project type": "Produit",
+  // Watched accounts panel
+  "Watched accounts": "Comptes suivis",
+  "{count} account": "{count} compte",
+  "{count} accounts": "{count} comptes",
+  "{count} with moves in the last 90 days": "{count} avec des mouvements sur 90 jours",
+  "No account is watched yet. Open a client, then its Market tab, to watch who decides there.": "Aucun compte n'est suivi. Ouvrez un client, puis son onglet Marché, pour suivre qui y décide.",
+  "{count} other move": "{count} autre mouvement",
+  "{count} other moves": "{count} autres mouvements",
+  "No move in the last 90 days": "Aucun mouvement sur 90 jours",
+  "Refresh failed": "Mise à jour en échec",
+  "All||accounts": "Tous",
+  "No industry": "Sans secteur",
+  "Industries": "Secteurs",
 } satisfies Record<string, string>;

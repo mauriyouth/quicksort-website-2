@@ -237,7 +237,7 @@ export function ProjectInvoices({ projectId, onTotals }: {
                           {[...r.blockers, ...r.warnings].map((b) => (
                             <Link key={b}
                               className={cn("mt-1.5 block text-xs underline-offset-4 hover:underline", r.blockers.includes(b as never) ? "text-destructive" : "text-muted-foreground")}
-                              to={b === "client_not_linked" || b === "product_not_linked" ? `/sales/invoicing/settings` : b === "cra_incomplete" || b === "cra_not_validated" ? craMonthPath(r.month) : `/sales/projects/${projectId}`}>
+                              to={b === "client_not_linked" || b === "product_not_linked" ? `/finance/invoicing/settings` : b === "cra_incomplete" || b === "cra_not_validated" ? craMonthPath(r.month) : `/sales/projects/${projectId}`}>
                               {blockerLabel(b, issueWith)}
                             </Link>
                           ))}

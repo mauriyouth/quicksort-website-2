@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   LayoutDashboard,
   Upload,
-  KeyRound,
   Settings,
   ArrowUpRight,
   Check,
@@ -26,7 +25,6 @@ import {
   Stat,
   Notice,
   Empty,
-  Pill,
   formatDate,
 } from "@quicksort/candidate-ui";
 import { CandidateCapabilityProfile } from "./CandidateCapabilityProfile";
@@ -34,7 +32,6 @@ const nav = [
   { id: "overview", href: "/onboarding", label: "My onboarding", icon: LayoutDashboard },
   { id: "profile", href: "/profile", label: "My profile", icon: UserRound },
   { id: "documents", href: "/documents", label: "My documents", icon: Upload },
-  { id: "requests", href: "/tool-access", label: "Tool access", icon: KeyRound },
   { id: "account", href: "/account", label: "Account", icon: Settings },
 ];
 export default function App() {
@@ -57,8 +54,7 @@ function Candidate({ userId, email }: { userId: string; email: string }) {
     [capabilityProfile, setCapabilityProfile] = useState<Row<"candidate_profiles"> | null>(null),
     [skills, setSkills] = useState<Row<"candidate_skills">[]>([]),
     [projects, setProjects] = useState<Row<"candidate_projects">[]>([]),
-    [documents, setDocuments] = useState<Row<"candidate_documents">[]>([]),
-    [requests, setRequests] = useState<Row<"tool_requests">[]>([]);
+    [documents, setDocuments] = useState<Row<"candidate_documents">[]>([]);
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -76,11 +72,6 @@ function Candidate({ userId, email }: { userId: string; email: string }) {
           .select("*")
           .eq("candidate_id", userId)
           .order("created_at", { ascending: false }),
-        db()
-          .from("tool_requests")
-          .select("*")
-          .eq("candidate_id", userId)
-          .order("created_at", { ascending: false }),
       ]);
       for (const r of results) if (r.error) throw r.error;
       setProfile(results[0].data);
@@ -88,7 +79,6 @@ function Candidate({ userId, email }: { userId: string; email: string }) {
       setSkills(results[2].data || []);
       setProjects(results[3].data || []);
       setDocuments(results[4].data || []);
-      setRequests(results[5].data || []);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -174,7 +164,7 @@ function Candidate({ userId, email }: { userId: string; email: string }) {
             <div className="eyebrow">Let’s get you ready</div>
             <h2>Great work starts with a thoughtful beginning.</h2>
             <p>
-              Keep your documents, agreements and access requests together. Your
+              Keep your documents and agreements together. Your
               Quicksort team is here to help along the way.
             </p>
             <button className="btn lime" onClick={() => navigate("documents")}>
@@ -188,12 +178,6 @@ function Candidate({ userId, email }: { userId: string; email: string }) {
               value={documents.length}
               detail="Securely shared with your team"
               icon={Upload}
-            />
-            <Stat
-              label="Tool requests"
-              value={requests.filter((r) => r.status === "pending").length}
-              detail="Awaiting a team response"
-              icon={KeyRound}
             />
           </div>
           <div className="grid-two">
@@ -211,12 +195,6 @@ function Candidate({ userId, email }: { userId: string; email: string }) {
                   text: "Upload the documents requested by your team.",
                   done: documents.length > 0,
                   target: "documents",
-                },
-                {
-                  title: "Get the right tools",
-                  text: "Request access to the tools you need.",
-                  done: requests.some((r) => r.status === "approved"),
-                  target: "requests",
                 },
               ].map((s, i) => (
                 <div className="step" key={s.title}>
@@ -348,82 +326,6 @@ function Candidate({ userId, email }: { userId: string; email: string }) {
                     Remove
                   </button>
                 </div>
-              </div>
-            ))}
-          </section>
-        </>
-      )}
-      {tab === "requests" && (
-        <>
-          <Heading eyebrow="Ready to work" title="Tool access">
-            Tell us what you need. Your team will review your request and share
-            the next steps.
-          </Heading>
-          <section className="panel">
-            <h2>Request a tool</h2>
-            <form
-              className="form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const f = new FormData(form);
-                void action(async () => {
-                  const { error } = await db()
-                    .from("tool_requests")
-                    .insert({
-                      tool_name: String(f.get("tool")).trim(),
-                      reason: String(f.get("reason")).trim(),
-                    });
-                  if (error) throw error;
-                  form.reset();
-                }, "Request sent to your Quicksort team.");
-              }}
-            >
-              <label>
-                Tool or service
-                <input
-                  name="tool"
-                  required
-                  maxLength={100}
-                  placeholder="e.g. GitHub, Notion, Figma"
-                />
-              </label>
-              <label>
-                What do you need it for?
-                <textarea
-                  name="reason"
-                  required
-                  maxLength={2000}
-                  placeholder="Tell us about the project and access you need…"
-                />
-              </label>
-              <div>
-                <button className="btn" disabled={busy}>
-                  Send request
-                </button>
-              </div>
-            </form>
-          </section>
-          <section className="panel">
-            <h2>Your requests</h2>
-            {!requests.length && !loading && (
-              <Empty title="No requests yet">
-                Need a tool to get started? Let your team know above.
-              </Empty>
-            )}
-            {requests.map((r) => (
-              <div className="list-row" key={r.id}>
-                <div>
-                  <h3>{r.tool_name}</h3>
-                  <p className="wrap muted">{r.reason}</p>
-                  {r.admin_note && (
-                    <p className="wrap">Team response: {r.admin_note}</p>
-                  )}
-                  <span className="muted small-text">
-                    {formatDate(r.created_at)}
-                  </span>
-                </div>
-                <Pill status={r.status} />
               </div>
             ))}
           </section>

@@ -127,7 +127,7 @@ function fixture({ role = "admin", extra = {} } = {}) {
     ...extra,
   };
   const ops = [];
-  const state = { profile: "user-1", ingested: [], cycles: [] };
+  const state = { profile: "user-1", ingested: [], cycles: [], order: [] };
   const rpcs = {
     sync_clerk_profile: () => ({ data: state.profile, error: null }),
     // The checks of public.freelancer_invoice_mark_paid (tests/freelancer-invoices.sql covers the SQL itself).
@@ -155,7 +155,8 @@ function fixture({ role = "admin", extra = {} } = {}) {
     createClient: () => client,
     now: () => new Date("2026-11-11T09:00:00Z"),
     ingest: async (_client, input) => { state.ingested.push(input); return { invoiceId: "inv-new", duplicate: false }; },
-    runCycle: async (_client, options) => { state.cycles.push(options); return { poll: { skipped: "off" }, matched: 0, suggested: 0, reviewed: 0 }; },
+    runCycle: async (_client, options) => { state.cycles.push(options); state.order.push("cycle"); return { poll: { skipped: "off" }, matched: 0, suggested: 0, reviewed: 0 }; },
+    syncBank: async () => { state.order.push("bank"); return { status: "ok", fetched: 3, classified: 0, remaining: 0 }; },
   };
   const api = createFreelancerInvoicesHandler(deps);
   const cron = createFreelancerInvoicesCronHandler(deps);
@@ -405,6 +406,23 @@ test("portal_upload above 3 MB is refused (400)", async () => {
   const big = Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(3 * 1024 * 1024)]).toString("base64");
   assert.equal((await f.post({ action: "portal_upload", fileName: "facture.pdf", mimeType: "application/pdf", data: big })).code, 400);
   assert.equal(f.state.ingested.length, 0);
+});
+
+test("manual sync imports Qonto debits before the cycle and reports them", async () => {
+  const f = fixture();
+  const r = await f.post({ action: "sync" });
+  assert.equal(r.code, 200);
+  assert.deepEqual(f.state.order, ["bank", "cycle"]);
+  assert.deepEqual(r.body.bank, { status: "ok", fetched: 3 });
+});
+
+test("manual sync still matches when the Qonto import fails", async () => {
+  const f = fixture();
+  f.deps.syncBank = async () => { throw new Error("Qonto is down"); };
+  const r = await f.post({ action: "sync" });
+  assert.equal(r.code, 200);
+  assert.deepEqual(f.state.order, ["cycle"]);
+  assert.deepEqual(r.body.bank, { error: "Qonto is down" });
 });
 
 test("the cron without the secret is refused (401); with it the cycle runs", async () => {

@@ -27,7 +27,11 @@ function syncSummary(r: SyncResult): string {
       + (r.poll.failed ? `, ${tn(r.poll.failed, "{count} failed", "{count} failed")}` : "")
       + (r.poll.partial ? ` ${t("(more left for the next run)")}` : "")
     : t("Mailbox not read: {reason}", { reason: r.poll.skipped });
-  return t("{poll}. {matched} paid from Qonto, {suggested} to confirm, {reviewed} approved.", {
+  const bank = !r.bank ? ""
+    : "error" in r.bank ? `${t("Qonto transactions not imported: {reason}", { reason: r.bank.error })} `
+    : r.bank.status === "locked" ? `${t("A Qonto import is already running.")} `
+    : `${tn(r.bank.fetched, "{count} new Qonto transaction.", "{count} new Qonto transactions.")} `;
+  return bank + t("{poll}. {matched} paid from Qonto, {suggested} to confirm, {reviewed} approved.", {
     poll,
     matched: r.matched,
     suggested: tn(r.suggested, "{count} payment", "{count} payments"),

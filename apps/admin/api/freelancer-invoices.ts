@@ -25,10 +25,12 @@ import {
 } from "../server/freelancer-invoices/run.ts";
 import { createSupabaseFreelancerInvoiceStore } from "../server/freelancer-invoices/store.ts";
 import type { CraDay, FreelancerInvoice, RateRow } from "../server/freelancer-invoices/types.ts";
+import { NotConfiguredError, syncWithSettings } from "../server/bank/run.ts";
+import type { BankSyncResult } from "../server/bank/sync.ts";
 import { HttpError } from "../server/invoicing/lifecycle.ts";
 import { MAX_EXTRACT_BYTES } from "./documents-extract.ts";
 
-// The cycle (sync) may poll the mailbox for up to 150 s, then match.
+// The manual sync imports Qonto debits (45 s budget), polls the mailbox for up to 150 s, then matches.
 export const config = { maxDuration: 300 };
 type Request = { method?: string; query?: Record<string, string | string[] | undefined>; headers: Record<string, string | string[] | undefined>; body: unknown };
 type Response = { setHeader(name: string, value: string): void; status(code: number): Response; json(body: unknown): void };
@@ -37,6 +39,8 @@ type Deps = Pick<CycleDeps, "fetch" | "now"> & {
   /** Files one portal PDF (default: ingestInvoicePdf with the saved Drive and Kimi settings). */
   ingest?: (service: SupabaseClient, input: IngestInput) => Promise<{ invoiceId: string; duplicate: boolean }>;
   runCycle?: (service: SupabaseClient, deps: CycleDeps) => Promise<CycleResult>;
+  /** Imports new Qonto debits before matching (default: syncWithSettings, the bank cron's import). */
+  syncBank?: (service: SupabaseClient) => Promise<BankSyncResult>;
   storage?: (client: SupabaseClient) => Promise<DocumentStorage | null>;
 };
 type Ctx = { client: SupabaseClient; service: () => SupabaseClient; userId: string; email: string; deps: Deps; query: Record<string, string | undefined> };
@@ -626,9 +630,21 @@ const actions: Record<string, (ctx: Ctx, input: any) => Promise<Result>> = {
     return { status: 200, body: { saved: true } };
   },
 
+  // Imports Qonto debits first, so a payment made since the daily bank cron can be matched now.
+  // A failed import never stops the cycle: matching still runs on the debits already stored.
   async sync({ service, deps }) {
+    const client = service();
+    let bank: { status: BankSyncResult["status"]; fetched: number } | { error: string };
+    try {
+      const r = await (deps.syncBank ?? ((c) => syncWithSettings(c, { fetch: deps.fetch })))(client);
+      bank = { status: r.status, fetched: r.fetched };
+    } catch (e) {
+      if (!(e instanceof NotConfiguredError)) console.error("Freelancer invoice sync: Qonto import failed.", e);
+      bank = { error: e instanceof Error ? e.message : String(e) };
+    }
     const run = deps.runCycle ?? runFreelancerInvoicesCycle;
-    return { status: 200, body: await run(service(), { fetch: deps.fetch, now: deps.now, pollBudgetMs: POLL_BUDGET_MS }) };
+    const cycle = await run(client, { fetch: deps.fetch, now: deps.now, pollBudgetMs: POLL_BUDGET_MS });
+    return { status: 200, body: { ...cycle, bank } };
   },
 
   // An invoice the freelancer could not send (portal closed, mail missed), filed by an admin.

@@ -561,6 +561,10 @@ export default {
   "{count} failed": "{count} en échec",
   "{count} payment": "{count} paiement",
   "{count} payments": "{count} paiements",
+  "{count} new Qonto transaction.": "{count} nouvelle opération Qonto.",
+  "{count} new Qonto transactions.": "{count} nouvelles opérations Qonto.",
+  "Qonto transactions not imported: {reason}": "Opérations Qonto non importées : {reason}",
+  "A Qonto import is already running.": "Un import Qonto est déjà en cours.",
 
   // ---- Account map (Market tab) ----
   "Client pages": "Pages du client",

@@ -124,4 +124,6 @@ export type SyncResult = {
   matched: number;
   suggested: number;
   reviewed: number;
+  /** The Qonto import run before matching: new debits fetched, or why it failed. */
+  bank?: { status: "ok" | "locked" | "partial"; fetched: number } | { error: string };
 };
